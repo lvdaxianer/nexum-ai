@@ -1091,12 +1091,13 @@ input[aria-invalid="true"]:focus {
   padding: 22px 30px 18px;
 }
 
-/* 侧栏与聊天区中缝的拖拽把手：拖动自定义聊天列宽度，双击恢复全宽。 */
+/* 侧栏与聊天区中缝的拖拽把手（位于 app-main 内、贴其左缘）：拖动自定义
+   聊天列宽度，双击恢复全宽。 */
 .chat-col-resizer {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -5px;
+  left: 0;
   z-index: 90;
   width: 10px;
   cursor: col-resize;
@@ -1117,6 +1118,39 @@ input[aria-invalid="true"]:focus {
 .chat-col-resizer:hover::after,
 .chat-col-resizer.is-dragging::after {
   background: #138b8b;
+}
+
+/* 中缝顶部的宽度预设按钮：点击在 390/520/720/全宽 间循环，便于测试自适应。
+   位于把手内部，阻止 pointerdown 冒泡以免触发拖拽。 */
+.chat-width-preset {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  z-index: 95;
+  min-width: 34px;
+  padding: 3px 7px;
+  border: 1px solid #d9e0e8;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #637287;
+  box-shadow: 0 2px 8px rgba(30, 40, 60, 0.1);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.chat-width-preset:hover {
+  border-color: #138b8b;
+  color: #138b8b;
+  transform: translateY(-1px);
+}
+
+@media (max-width: 720px) {
+  .chat-width-preset {
+    display: none;
+  }
 }
 
 @media (max-width: 720px) {

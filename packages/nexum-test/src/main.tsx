@@ -680,6 +680,14 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     document.documentElement.style.setProperty("--chat-col-px", col || "100vw")
   })
 
+  /** 聊天区测试宽度预设：点击中缝按钮在 390/520/720/全宽 间循环，便于验证自适应。 */
+  const chatWidthPresets = ["390px", "520px", "720px", ""] as const
+  const chatWidthLabel = (value: string) => (value ? `${Number.parseInt(value, 10)}` : "全宽")
+  function cycleChatWidth() {
+    const index = (chatWidthPresets as readonly string[]).indexOf(chatCol())
+    setChatCol(chatWidthPresets[(index + 1) % chatWidthPresets.length] ?? "")
+  }
+
   /**
    * 中缝拖拽把手：把聊天列宽度设为指针到侧栏右缘的距离（最小 360px），
    * 双击把手恢复默认全宽。
@@ -1536,14 +1544,23 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
         </div>
       </aside>
 
-      <div
-        class="chat-col-resizer"
-        title="拖动调整聊天区宽度，双击恢复全宽"
-        onDblClick={() => setChatCol("")}
-        onPointerDown={startChatColDrag}
-      />
-
       <section class="app-main" id="workspace">
+        <div
+          class="chat-col-resizer"
+          title="拖动调整聊天区宽度，双击恢复全宽"
+          onDblClick={() => setChatCol("")}
+          onPointerDown={startChatColDrag}
+        >
+          <button
+            type="button"
+            class="chat-width-preset"
+            title="点击循环切换聊天区测试宽度（390 / 520 / 720 / 全宽）"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={cycleChatWidth}
+          >
+            {chatWidthLabel(chatCol())}
+          </button>
+        </div>
         <section class="main-grid chat-surface-host">
           <ChatSurface
             sessionID={sessionID()}
