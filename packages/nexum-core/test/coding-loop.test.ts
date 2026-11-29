@@ -5,6 +5,7 @@ import { join } from "node:path"
 import {
   NexumModelError,
   type EventSink,
+  type ModelToolDefinition,
   type ModelPort,
   type PermissionPort,
   type ToolRequest,
@@ -149,6 +150,49 @@ test("limits Plan mode tools and injects the current plan path", async () => {
     content: `当前是 Plan 模式。只允许读取项目，或写入当前 Session 的计划文件 .nexum/plans/${session.sessionID}.md；禁止修改业务文件、执行 Shell、调用 MCP 或管理 Skill。`,
     sourceID: "runtime:agent-mode",
   })
+})
+
+test("resolves the Session Tool catalog before each model request", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-session-tools-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory })
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const resolverCalls: string[] = []
+  const globalTool: ModelToolDefinition = { name: "global", description: "global", parameters: {} }
+  const sessionTool: ModelToolDefinition = { name: "session_tool", description: "session", parameters: {} }
+  const newSessionTool: ModelToolDefinition = { name: "new_session_tool", description: "new", parameters: {} }
+  const model: ModelPort = {
+    async *prompt(input) {
+      prompts.push(input)
+      if (input.toolResults?.length) {
+        yield { type: "completed" }
+        return
+      }
+      yield { type: "tool-call", toolName: "session_tool", toolInput: {} }
+    },
+  }
+
+  await createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "done" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    tools: [globalTool],
+    toolCatalog: {
+      async resolve(input) {
+        resolverCalls.push(input.sessionID)
+        return resolverCalls.length === 1 ? [globalTool, sessionTool] : [globalTool, sessionTool, newSessionTool]
+      },
+    },
+  }).run({ sessionID: session.sessionID, text: "调用 Session Tool" })
+
+  expect(resolverCalls).toEqual([session.sessionID, session.sessionID])
+  expect(prompts.map((prompt) => prompt.tools?.map((tool) => tool.name))).toEqual([
+    ["global", "session_tool"],
+    ["global", "session_tool", "new_session_tool"],
+  ])
 })
 
 test("rejects a Plan mode business write before permission and tool execution", async () => {

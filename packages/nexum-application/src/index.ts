@@ -40,6 +40,7 @@ import {
   type NexumRolePromptStore,
   type NexumSkillRegistrationStore,
   type NexumSkillToolProvider,
+  type NexumToolCatalogResolver,
   type NexumRuntime,
   type ModelMessage,
   type SessionStore,
@@ -213,6 +214,9 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     globalTool: tools.port,
     events: eventHub,
   })
+  const sessionToolCatalog: NexumToolCatalogResolver = {
+    resolve: async (input) => (await sessionToolRuntime.resolveCatalog(input)).definitions,
+  }
   const memory = options.memory ?? persistence.memory
   const loopOptions = {
     tool: sessionToolRuntime.port,
@@ -222,6 +226,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     messageStore,
     executionStore,
     tools: tools.definitions,
+    toolCatalog: sessionToolCatalog,
     question,
     skills: skillInvocation,
     rolePrompt,

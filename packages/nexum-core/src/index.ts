@@ -38,7 +38,7 @@ export type { NexumSkillRegistryErrorCode } from "./skill-registry.js"
 import type { MessageStore } from "./message-store.js"
 import { normalizeNexumToolRequest } from "./tools.js"
 import { NexumSkillInvocationError } from "./skill-invocation.js"
-import type { NexumSkillInvocationPort, NexumSkillReference } from "./skill-invocation.js"
+import type { NexumSkillActivationTools, NexumSkillInvocationPort, NexumSkillReference } from "./skill-invocation.js"
 export {
   NEXUM_DEFAULT_ROLE_PROMPT,
   NexumRolePromptError,
@@ -135,6 +135,15 @@ export interface ToolResult {
 /** 工具端口负责执行已经通过权限判断的工具调用。 */
 export interface ToolPort {
   readonly execute: (request: ToolRequest) => Promise<ToolResult>
+}
+
+/** 每次模型请求前解析当前 Session 可见 Tool catalog 的端口。 */
+export interface NexumToolCatalogResolver {
+  readonly resolve: (input: {
+    readonly sessionID: string
+    readonly globalDefinitions: readonly ModelToolDefinition[]
+    readonly activations?: readonly NexumSkillActivationTools[]
+  }) => Promise<readonly ModelToolDefinition[]>
 }
 
 /** Provider 返回的 Session Tool 执行绑定。 */
@@ -524,6 +533,7 @@ export interface NexumCodingLoopOptions {
   readonly messageStore: MessageStore
   readonly executionStore?: NexumExecutionStore
   readonly tools?: readonly ModelToolDefinition[]
+  readonly toolCatalog?: NexumToolCatalogResolver
   readonly contextCompaction?: ContextCompactionPort
   /** 仅用于遥测的上下文 token 估算器：不触发压缩，结算时随 run.usage 事件上报。 */
   readonly estimateContextTokens?: (messages: readonly ModelMessage[]) => number
@@ -633,7 +643,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       throw new NexumSessionError("session_not_found", "Session 不存在", input.sessionID)
     }
     const agentMode = session.mode === "plan" ? "plan" : "build"
-    const toolDefinitions = selectAgentTools(agentMode, options.tools)
+    let toolDefinitions: readonly ModelToolDefinition[] | undefined
 
     const history = await messageStore.load(input.sessionID)
     const continuation = "mode" in input && (input.mode === "continue" || input.mode === "recovery")
@@ -774,6 +784,16 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       }
       skillSystemMessages = skillPrompt.systemMessages
       modelMessages = await injectTemporaryContext(canonicalHistory)
+      const resolveToolDefinitions = async (): Promise<void> => {
+        const definitions = options.toolCatalog
+          ? await options.toolCatalog.resolve({
+              sessionID: input.sessionID,
+              globalDefinitions: options.tools ?? [],
+              ...(skillPrompt.toolDeclarations ? { activations: skillPrompt.toolDeclarations } : {}),
+            })
+          : options.tools
+        toolDefinitions = selectAgentTools(agentMode, definitions)
+      }
       prompt = {
         sessionID: input.sessionID,
         text: promptText,
@@ -793,6 +813,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
           await persist()
           modelMessages = await injectTemporaryContext(canonicalHistory)
         }
+        await resolveToolDefinitions()
         prompt = {
           ...prompt,
           text: finalizing ? MAX_STEPS_PROMPT : promptText,
