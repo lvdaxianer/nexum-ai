@@ -3,13 +3,14 @@ import {
   createNexumSkillInvocationPort,
   type EventSink,
   type NexumSkillRegistry,
+  type NexumSkillToolDeclaration,
   type ModelPort,
   type PermissionPort,
   type ToolPort,
 } from "../src/index.ts"
 import { createNexumCodingLoop, createNexumPermissionBroker, createNexumSessionService } from "./test-ports.ts"
 
-function registryFor(ids: readonly string[]): NexumSkillRegistry {
+function registryFor(ids: readonly string[], toolDeclarations: readonly NexumSkillToolDeclaration[] = []): NexumSkillRegistry {
   const packages = new Map(
     ids.map((id) => [
       id,
@@ -23,6 +24,7 @@ function registryFor(ids: readonly string[]): NexumSkillRegistry {
         files: ["SKILL.md"],
         status: "ready" as const,
         diagnostics: [],
+        ...(toolDeclarations.length > 0 ? { toolDeclarations } : {}),
         read: async (relativePath: string) => {
           expect(relativePath).toBe("SKILL.md")
           return `# ${id}\n\nSkill instructions for ${id}`
@@ -95,6 +97,25 @@ test("does not activate a Skill when the text only explains the literal @skill",
 
   expect(prompt.skills).toEqual([])
   expect(prompt.systemMessages).toEqual([])
+})
+
+test("returns Skill Tool declarations with digest without loading a Provider", async () => {
+  const permission: PermissionPort = { async evaluate() { return "allow" } }
+  const declarations = [{ providerID: "dix", names: ["dx_create_dip", "dx_validate_dip"] }]
+  const invocation = createNexumSkillInvocationPort({ registry: registryFor(["known-skill"], declarations), permission })
+
+  const prompt = await invocation.resolve({
+    sessionID: "session-1",
+    text: "执行 @known-skill",
+    skills: [{ id: "known-skill", name: "known-skill", mention: { start: 3, end: 14, text: "@known-skill" } }],
+  })
+
+  expect(prompt.skills[0]).toMatchObject({ id: "known-skill", digest: "digest-known-skill", toolDeclarations: declarations })
+  expect(prompt.toolDeclarations).toEqual([{
+    skillID: "known-skill",
+    skillDigest: "digest-known-skill",
+    declarations,
+  }])
 })
 
 test("returns stable not-found and permission-denied invocation errors", async () => {

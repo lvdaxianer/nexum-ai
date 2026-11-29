@@ -6,6 +6,12 @@ export type NexumSkillSourceType = "local-directory"
 
 export type NexumSkillSourceKind = "builtin" | "registered"
 
+/** Skill frontmatter 中声明的一组 Provider Tool。 */
+export interface NexumSkillToolDeclaration {
+  readonly providerID: string
+  readonly names: readonly string[]
+}
+
 export interface NexumSkillSummary {
   readonly id: string
   readonly name: string
@@ -16,6 +22,7 @@ export interface NexumSkillSummary {
   readonly files: readonly string[]
   readonly status: NexumSkillStatus
   readonly diagnostics: readonly string[]
+  readonly toolDeclarations?: readonly NexumSkillToolDeclaration[]
   readonly sourceType?: NexumSkillSourceType
   readonly sourceKind?: NexumSkillSourceKind
   readonly registeredAt?: string
@@ -50,6 +57,28 @@ export interface NexumSkillRegistrationStore {
   readonly list: () => Promise<readonly NexumSkillRegistration[]>
   readonly save: (registration: NexumSkillRegistration) => Promise<void>
   readonly remove: (address: string) => Promise<void>
+}
+
+/** Session Tool 当前绑定的生命周期状态。 */
+export type NexumSessionToolBindingStatus = "active" | "unavailable"
+
+/** 可持久化的 Session Tool binding 元数据；不包含执行函数、连接或凭据。 */
+export interface NexumSessionToolBinding {
+  readonly sessionID: string
+  readonly skillID: string
+  readonly providerID: string
+  readonly names: readonly string[]
+  readonly skillDigest: string
+  readonly revision: number
+  readonly status: NexumSessionToolBindingStatus
+  readonly updatedAt: string
+}
+
+/** Session Tool binding 的可替换持久化端口。 */
+export interface NexumSessionToolBindingStore {
+  readonly list: (sessionID: string) => Promise<readonly NexumSessionToolBinding[]>
+  readonly replace: (sessionID: string, bindings: readonly NexumSessionToolBinding[]) => Promise<void>
+  readonly delete: (sessionID: string) => Promise<void>
 }
 
 /** 外部 Skill 来源端口；不负责注册生命周期和冲突决策。 */

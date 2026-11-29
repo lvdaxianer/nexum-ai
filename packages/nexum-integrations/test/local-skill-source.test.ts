@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { lstat, mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createLocalSkillSource } from "../src/local-skill-source.ts"
@@ -40,4 +40,63 @@ test("rejects a configured root that is itself a symlink", async () => {
   await expect(source.remove?.(skill)).rejects.toThrow()
   await rm(linkedRoot, { force: true })
   await rm(realRoot, { recursive: true, force: true })
+})
+
+test("parses multiple Skill Tool Provider declarations", async () => {
+  const root = await mkdtemp(join(tmpdir(), "nexum-local-skill-tools-"))
+  const skill = join(root, "dip-skill")
+  await mkdir(skill)
+  await writeFile(
+    join(skill, "SKILL.md"),
+    `---
+name: dip-skill
+description: DIP workflow
+tools:
+  - provider: dix
+    names:
+      - dx_create_dip
+      - dx_validate_dip
+  - provider: mcp
+    names:
+      - search_docs
+---
+
+# DIP workflow
+`,
+  )
+  const [candidate] = await createLocalSkillSource({ roots: [root] }).discover()
+
+  expect(candidate).toMatchObject({
+    status: "ready",
+    toolDeclarations: [
+      { providerID: "dix", names: ["dx_create_dip", "dx_validate_dip"] },
+      { providerID: "mcp", names: ["search_docs"] },
+    ],
+  })
+})
+
+test("changes the Skill digest when Tool declarations change", async () => {
+  const root = await mkdtemp(join(tmpdir(), "nexum-local-skill-digest-"))
+  const skill = join(root, "digest-skill")
+  await mkdir(skill)
+  const file = join(skill, "SKILL.md")
+  await writeFile(file, `---\nname: digest-skill\ndescription: test\ntools:\n  - provider: dix\n    names:\n      - old_tool\n---\n`)
+  const source = createLocalSkillSource({ roots: [root] })
+  const [first] = await source.discover()
+  await writeFile(file, `---\nname: digest-skill\ndescription: test\ntools:\n  - provider: dix\n    names:\n      - new_tool\n---\n`)
+  const [second] = await source.discover()
+
+  expect(first?.digest).not.toBe(second?.digest)
+})
+
+test("rejects a non-array Tool declaration", async () => {
+  const root = await mkdtemp(join(tmpdir(), "nexum-local-skill-invalid-tools-"))
+  const skill = join(root, "invalid-tools")
+  await mkdir(skill)
+  await writeFile(join(skill, "SKILL.md"), "---\nname: invalid-tools\ndescription: test\ntools: dix\n---\n")
+
+  const [candidate] = await createLocalSkillSource({ roots: [root] }).discover()
+
+  expect(candidate?.status).toBe("invalid")
+  expect(candidate?.diagnostics).toContain("skill tools declaration is invalid")
 })

@@ -11,6 +11,7 @@ import type {
   NexumSkillSource,
   NexumSkillSourceType,
   NexumSkillStatus,
+  NexumSkillToolDeclaration,
 } from "@nexum/core"
 
 const defaultMaxFileBytes = 512 * 1024
@@ -62,6 +63,8 @@ interface ParsedFrontmatter {
   readonly name?: string
   readonly description?: string
   readonly version?: string
+  readonly toolDeclarations?: readonly NexumSkillToolDeclaration[]
+  readonly toolsInvalid?: boolean
 }
 
 async function scanRoot(root: string, maxFileBytes: number): Promise<NexumSkillCandidate[]> {
@@ -99,6 +102,7 @@ async function scanSkillDirectory(
     files,
     status,
     diagnostics,
+    ...(metadata?.toolDeclarations ? { toolDeclarations: metadata.toolDeclarations } : {}),
     sourceType: localSourceType,
     sourceKind: registration?.sourceKind ?? "builtin",
     ...(registration?.registeredAt ? { registeredAt: registration.registeredAt } : {}),
@@ -206,21 +210,118 @@ function addMetadataDiagnostics(
   if (!skillIDPattern.test(id)) diagnostics.push("skill id is invalid")
   if (main !== undefined && !metadata?.description) diagnostics.push("missing skill description")
   if (main !== undefined && metadata?.version && !isSafeMetadata(metadata.version)) diagnostics.push("skill version is invalid")
+  if (metadata?.toolsInvalid) diagnostics.push("skill tools declaration is invalid")
 }
 
 function parseFrontmatter(content: string): ParsedFrontmatter | undefined {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (!match) return undefined
+  const lines = match[1]!.split(/\r?\n/)
   const values: Record<string, string> = {}
-  match[1]!.split(/\r?\n/).forEach((line) => {
+  let tools: readonly NexumSkillToolDeclaration[] | undefined
+  let toolsInvalid = false
+  lines.forEach((line) => {
     const separator = line.indexOf(":")
     if (separator <= 0) return
     const key = line.slice(0, separator).trim()
+    if (key === "tools" && line === line.trimStart()) return
     const value = line.slice(separator + 1).trim().replace(/^['"]|['"]$/g, "")
     values[key] = value
   })
   if (!values.name || !values.description) return undefined
-  return { name: values.name, description: values.description, ...(values.version ? { version: values.version } : {}) }
+  const toolsLine = lines.find((line) => /^tools\s*:/u.test(line))
+  if (toolsLine) {
+    const parsed = parseToolDeclarations(lines, lines.indexOf(toolsLine))
+    tools = parsed.declarations
+    toolsInvalid = parsed.invalid
+  }
+  return {
+    name: values.name,
+    description: values.description,
+    ...(values.version ? { version: values.version } : {}),
+    ...(tools ? { toolDeclarations: tools } : {}),
+    ...(toolsInvalid ? { toolsInvalid: true } : {}),
+  }
+}
+
+function parseToolDeclarations(lines: readonly string[], toolsIndex: number): {
+  readonly declarations: readonly NexumSkillToolDeclaration[]
+  readonly invalid: boolean
+} {
+  const toolsLine = lines[toolsIndex]!.slice(lines[toolsIndex]!.indexOf(":") + 1).trim()
+  if (toolsLine === "[]") return { declarations: [], invalid: false }
+  if (toolsLine) return { declarations: [], invalid: true }
+  const declarations: NexumSkillToolDeclaration[] = []
+  let providerID: string | undefined
+  let names: string[] | undefined
+  let invalid = false
+  const flush = () => {
+    if (providerID === undefined && names === undefined) return
+    if (!providerID || !names || names.length === 0) {
+      invalid = true
+      return
+    }
+    declarations.push({ providerID, names: [...names] })
+  }
+  for (const line of lines.slice(toolsIndex + 1)) {
+    if (!line.trim()) continue
+    const indentation = line.length - line.trimStart().length
+    const item = line.trim()
+    if (indentation === 2 && item.startsWith("-")) {
+      flush()
+      providerID = undefined
+      names = undefined
+      const value = item.slice(1).trim()
+      if (!value.startsWith("provider:")) {
+        invalid = true
+        continue
+      }
+      providerID = cleanYamlValue(value.slice("provider:".length))
+      continue
+    }
+    if (indentation === 4 && item.startsWith("names:")) {
+      const value = item.slice("names:".length).trim()
+      if (!value) {
+        names = []
+        continue
+      }
+      const inlineNames = parseInlineNames(value)
+      if (!inlineNames) invalid = true
+      else names = inlineNames
+      continue
+    }
+    if (indentation >= 6 && item.startsWith("-")) {
+      if (!names) {
+        invalid = true
+        continue
+      }
+      names.push(cleanYamlValue(item.slice(1)))
+      continue
+    }
+    if (indentation === 0) break
+    invalid = true
+  }
+  flush()
+  const seen = new Set<string>()
+  if (declarations.some((declaration) => {
+    if (!isSafeToolName(declaration.providerID)) return true
+    return declaration.names.some((name) => !isSafeToolName(name) || seen.has(name) || !seen.add(name))
+  })) invalid = true
+  return { declarations: invalid ? [] : declarations, invalid }
+}
+
+function parseInlineNames(value: string): string[] | undefined {
+  if (!value.startsWith("[") || !value.endsWith("]")) return undefined
+  const body = value.slice(1, -1).trim()
+  return body ? body.split(",").map(cleanYamlValue).filter(Boolean) : []
+}
+
+function cleanYamlValue(value: string): string {
+  return value.trim().replace(/^['"]|['"]$/g, "")
+}
+
+function isSafeToolName(value: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9_.-]*$/u.test(value)
 }
 
 function digestFiles(contents: ReadonlyMap<string, string>): string {
