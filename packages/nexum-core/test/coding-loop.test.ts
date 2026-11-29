@@ -21,6 +21,39 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 })
 
+test("publishes run.usage with accumulated tokens and context estimate before settlement", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory })
+  const usageEvents: Array<Record<string, unknown> | undefined> = []
+  const eventSink: EventSink = {
+    async publish(event) {
+      if (event.type === "run.usage") usageEvents.push(event.data)
+    },
+  }
+  const model: ModelPort = {
+    async *prompt() {
+      yield { type: "text", content: "第一步" }
+      yield { type: "completed", usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110 } }
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: eventSink,
+    estimateContextTokens: (messages) => messages.reduce((sum, message) => sum + (message.content ?? "").length, 0),
+  })
+
+  await loop.run({ sessionID: session.sessionID, text: "统计用量" })
+
+  expect(usageEvents).toHaveLength(1)
+  expect(usageEvents[0]).toMatchObject({ modelCalls: 1, promptTokens: 100, completionTokens: 10 })
+  expect(usageEvents[0]?.contextTokens).toBeGreaterThan(0)
+})
+
 test("runs model text, tool request, tool result, continuation, and completion in order", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-loop-"))
   temporaryDirectories.push(directory)
@@ -72,9 +105,10 @@ test("runs model text, tool request, tool result, continuation, and completion i
     "model.attempt",
     "assistant.text",
     "session.completed",
+    "run.usage",
     "run.settled",
   ])
-  expect(events.map((event) => event.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  expect(events.map((event) => event.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
   expect(events[2]?.data).toMatchObject({ toolName: "read", input: { path: "README.md" } })
   expect(events[3]?.data).toMatchObject({ ok: true, output: "README 内容" })
   expect(permissionRequests[0]).toMatchObject({ action: "read", resource: "README.md" })
@@ -222,6 +256,7 @@ test("publishes streamed reasoning without persisting it as visible assistant te
     "assistant.reasoning",
     "assistant.text",
     "session.completed",
+    "run.usage",
     "run.settled",
   ])
   expect(events[1]?.data).toEqual({ content: "先检查部署环境。" })
@@ -405,6 +440,7 @@ test("keeps reasoning ordered across a tool boundary without mixing it into text
     "assistant.reasoning",
     "assistant.text",
     "session.completed",
+    "run.usage",
     "run.settled",
   ])
   expect(events[1]?.data).toEqual({ content: "先读取 README。" })
@@ -1059,6 +1095,7 @@ test("compacts and resumes when the model reports context overflow", async () =>
     "model.attempt",
     "assistant.text",
     "session.completed",
+    "run.usage",
     "run.settled",
   ])
 })

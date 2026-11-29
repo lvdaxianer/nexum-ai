@@ -505,6 +505,8 @@ export interface NexumCodingLoopOptions {
   readonly executionStore?: NexumExecutionStore
   readonly tools?: readonly ModelToolDefinition[]
   readonly contextCompaction?: ContextCompactionPort
+  /** 仅用于遥测的上下文 token 估算器：不触发压缩，结算时随 run.usage 事件上报。 */
+  readonly estimateContextTokens?: (messages: readonly ModelMessage[]) => number
   readonly projectContext?: ProjectContextPort
   readonly question?: NexumQuestionPort
   readonly skills?: NexumSkillInvocationPort
@@ -627,6 +629,10 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
 
     const runID = executionID
     let settled = false
+    /** 本轮模型用量累计：随 run.usage 在结算时上报。 */
+    let runPromptTokens = 0
+    let runCompletionTokens = 0
+    let runModelCalls = 0
     const publish = async (type: string, data?: Record<string, unknown>) => {
       if (options.events.nextSequence) {
         await options.events.publish({
@@ -656,7 +662,18 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     const publishSettled = async (result: "completed" | "failed" | "cancelled") => {
       if (settled) return
       settled = true
+      await publishRunUsage().catch(() => undefined)
       await publish("run.settled", { result })
+    }
+    /** 结算前回报本轮模型用量与上下文估算体量；遥测失败不影响结算。 */
+    const publishRunUsage = async () => {
+      const contextTokens = options.estimateContextTokens?.(modelMessages)
+      await publish("run.usage", {
+        modelCalls: runModelCalls,
+        ...(runPromptTokens > 0 ? { promptTokens: runPromptTokens } : {}),
+        ...(runCompletionTokens > 0 ? { completionTokens: runCompletionTokens } : {}),
+        ...(contextTokens !== undefined ? { contextTokens } : {}),
+      })
     }
     const publishTerminalEvents = async (
       type: string,
@@ -789,6 +806,11 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                 continue
               }
               if (chunk.type === "completed") {
+                runModelCalls += 1
+                if (chunk.usage) {
+                  runPromptTokens += chunk.usage.promptTokens ?? 0
+                  runCompletionTokens += chunk.usage.completionTokens ?? 0
+                }
                 if (chunk.finishReason === "length" && !finalizing && outputContinuations < maxOutputContinuations) {
                   outputContinuations += 1
                   appendCanonical(appendAssistantMessage([], assistantText, assistantReasoning))

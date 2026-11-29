@@ -95,6 +95,7 @@ test("compacts accumulated tool history before the next model step", async () =>
     "context.compaction.completed",
     "model.attempt",
     "session.completed",
+    "run.usage",
     "run.settled",
   ])
 })
@@ -151,5 +152,5 @@ test("fails safely when context compaction cannot produce a summary", async () =
 
   expect(modelCalls).toBe(0)
   expect(toolCalls).toBe(0)
-  expect(events).toEqual(["context.compaction.started", "context.compaction.failed", "session.failed", "run.settled"])
+  expect(events).toEqual(["context.compaction.started", "context.compaction.failed", "session.failed", "run.usage", "run.settled"])
 })

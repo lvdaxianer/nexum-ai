@@ -142,7 +142,7 @@ test("attaches Skill system message before the user message and publishes activa
       skills: [{ id: "known-skill", name: "known-skill", mention: { start: 3, end: 14, text: "@known-skill" } }],
     },
   ])
-  expect(events).toEqual(["skill.activated", "model.attempt", "session.completed", "run.settled"])
+  expect(events).toEqual(["skill.activated", "model.attempt", "session.completed", "run.usage", "run.settled"])
 })
 
 test("cancels a Skill activation waiting for permission", async () => {
@@ -174,5 +174,5 @@ test("cancels a Skill activation waiting for permission", async () => {
 
   expect(completed.status).toBe("cancelled")
   expect(modelCalled).toBe(false)
-  expect(events).toEqual(["skill.failed", "session.cancelled", "run.settled"])
+  expect(events).toEqual(["skill.failed", "session.cancelled", "run.usage", "run.settled"])
 })

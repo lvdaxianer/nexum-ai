@@ -121,6 +121,7 @@ test("restores project context after compaction before the next model step", asy
     "context.project.loaded",
     "model.attempt",
     "session.completed",
+    "run.usage",
     "run.settled",
   ])
 })
