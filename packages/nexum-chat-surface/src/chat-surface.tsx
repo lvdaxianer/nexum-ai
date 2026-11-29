@@ -124,6 +124,15 @@ export type ChatSurfaceProps = {
   readonly theme?: ChatSurfaceTheme
   /** 宿主注入输入栏的扩展内容（如权限模式入口），渲染在发送键左侧。 */
   readonly composerExtras?: JSX.Element
+  /**
+   * 组件内置的 Agent 模式切换：提供 onModeChange 后在输入栏顶部行渲染
+   * Plan/Build 分段开关，供未注入 composerExtras 的轻量嵌入直接使用。
+   * 实际切换动作由宿主在回调里完成（mode 回显也由宿主传入）。
+   */
+  readonly mode?: "plan" | "build"
+  readonly onModeChange?: (mode: "plan" | "build") => void
+  /** 模式切换进行中（禁用开关并呈现忙碌态）。 */
+  readonly modeBusy?: boolean
   /** 当前生效的模型名；设置后作为 chip 显示在输入栏，便于确认本轮调用走哪个模型。 */
   readonly model?: string
   /** 宿主判定当前不可发送时的提示（如未配置模型）；设置后输入、上传与发送全部禁用并展示该提示。 */
@@ -872,6 +881,32 @@ export function ChatSurface(props: ChatSurfaceProps) {
               </Show>
               <Show when={props.composerExtras}>
                 <span class="nexum-chat-composer-extras">{props.composerExtras}</span>
+              </Show>
+              <Show when={props.onModeChange}>
+                <div class="nexum-chat-mode-toggle" role="group" aria-label="Agent 模式" classList={{ "is-switching": props.modeBusy }}>
+                  <button
+                    type="button"
+                    class="nexum-chat-mode-button"
+                    classList={{ "is-active": props.mode === "plan" }}
+                    aria-pressed={props.mode === "plan"}
+                    title="Plan：只读取项目或写入计划文件"
+                    disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint) || props.modeBusy}
+                    onClick={() => props.onModeChange?.("plan")}
+                  >
+                    Plan
+                  </button>
+                  <button
+                    type="button"
+                    class="nexum-chat-mode-button"
+                    classList={{ "is-active": props.mode === "build" }}
+                    aria-pressed={props.mode === "build"}
+                    title="Build：允许按权限策略执行完整任务"
+                    disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint) || props.modeBusy}
+                    onClick={() => props.onModeChange?.("build")}
+                  >
+                    Build
+                  </button>
+                </div>
               </Show>
             </div>
             <textarea aria-label="Coding Prompt" rows={3} value={prompt()} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setActiveSuggestion(0); setSuggestionsDismissed(false); setPrompt(nextValue) }} onKeyDown={(event) => {

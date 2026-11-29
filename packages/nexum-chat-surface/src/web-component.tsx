@@ -8,13 +8,14 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
   if (registry.get("nexum-chat")) return
 
   class NexumChatElement extends HTMLElement {
-    static observedAttributes = ["session-id", "api-base-url", "title", "theme", "show-header"]
+    static observedAttributes = ["session-id", "api-base-url", "title", "theme", "show-header", "mode"]
     private adapterValue: ChatProtocolAdapter | undefined
     private dispose: (() => void) | undefined
     private setSessionID: ((value: string) => void) | undefined
     private setTitle: ((value: string) => void) | undefined
     private setTheme: ((value: ChatSurfaceTheme | undefined) => void) | undefined
     private setShowHeader: ((value: boolean) => void) | undefined
+    private setMode: ((value: "plan" | "build" | undefined) => void) | undefined
 
     get adapter() {
       return this.adapterValue
@@ -36,6 +37,7 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
       this.setTitle = undefined
       this.setTheme = undefined
       this.setShowHeader = undefined
+      this.setMode = undefined
       this.replaceChildren()
     }
 
@@ -45,6 +47,7 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
       if (name === "title") this.setTitle?.(newValue ?? "")
       if (name === "theme") this.setTheme?.(normalizeTheme(newValue))
       if (name === "show-header") this.setShowHeader?.(newValue !== "false")
+      if (name === "mode") this.setMode?.(newValue === "plan" || newValue === "build" ? newValue : undefined)
       if (name === "api-base-url" && this.isConnected) this.mount()
     }
 
@@ -62,11 +65,13 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
       const [title, setTitle] = createSignal(this.getAttribute("title") ?? undefined)
       const [theme, setTheme] = createSignal<ChatSurfaceTheme | undefined>(normalizeTheme(this.getAttribute("theme")))
       const [showHeader, setShowHeader] = createSignal(this.getAttribute("show-header") !== "false")
+      const [mode, setMode] = createSignal<"plan" | "build" | undefined>(normalizeMode(this.getAttribute("mode")))
       const [adapter] = createSignal<ChatProtocolAdapter | undefined>(this.adapterValue)
       this.setSessionID = setSessionID
       this.setTitle = setTitle
       this.setTheme = setTheme
       this.setShowHeader = setShowHeader
+      this.setMode = setMode
       const client = this.getAttribute("api-base-url") ? { baseUrl: this.getAttribute("api-base-url")! } satisfies NonNullable<ChatSurfaceProps["client"]> : undefined
       this.dispose = render(
         () => (
@@ -78,6 +83,8 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
             showHeader={showHeader()}
             theme={theme()}
             composerExtras={composerExtras}
+            mode={mode()}
+            onModeChange={(next) => this.dispatchEvent(new CustomEvent("mode-change", { detail: { mode: next }, bubbles: true, composed: true }))}
             onOpenPermissionSettings={() => this.dispatchEvent(new CustomEvent("permission-settings", { bubbles: true, composed: true }))}
           />
         ),
@@ -92,6 +99,10 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
 
 function normalizeTheme(value: string | null): ChatSurfaceTheme | undefined {
   return value === "light" || value === "dark" ? value : undefined
+}
+
+function normalizeMode(value: string | null): "plan" | "build" | undefined {
+  return value === "plan" || value === "build" ? value : undefined
 }
 
 if (typeof globalThis.customElements !== "undefined") defineChatSurfaceElement()

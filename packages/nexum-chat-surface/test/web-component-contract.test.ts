@@ -20,7 +20,7 @@ test("nexum-chat observes the embeddable attributes including theme", () => {
 
   defineChatSurfaceElement(registry)
 
-  expect(elementClass?.observedAttributes).toEqual(["session-id", "api-base-url", "title", "theme", "show-header"])
+  expect(elementClass?.observedAttributes).toEqual(["session-id", "api-base-url", "title", "theme", "show-header", "mode"])
 })
 
 test("nexum-chat maps show-header false to the ChatSurface header setting", async () => {

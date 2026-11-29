@@ -999,6 +999,46 @@
   align-items: center;
 }
 
+/* 组件内置的 Agent 模式开关（Plan/Build 分段胶囊），供未注入
+   composerExtras 的轻量嵌入直接使用。 */
+.nexum-chat-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--nexum-chat-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nexum-chat-muted) 9%, transparent);
+}
+
+.nexum-chat-mode-toggle.is-switching {
+  opacity: 0.6;
+}
+
+.nexum-chat-mode-button {
+  min-height: 26px;
+  padding: 3px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nexum-chat-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.nexum-chat-mode-button:hover:not(:disabled) {
+  color: var(--nexum-chat-accent);
+}
+
+.nexum-chat-mode-button.is-active {
+  background: var(--nexum-chat-bubble-agent-bg);
+  color: var(--nexum-chat-accent);
+  box-shadow: 0 1px 5px var(--nexum-chat-shadow-soft);
+}
+
 /* 取消运行的内联确认条 */
 .nexum-chat-confirm {
   gap: 6px;
