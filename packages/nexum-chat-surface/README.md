@@ -6,6 +6,27 @@ Chat Surface 是可嵌入的 Solid 聊天组件和 Web Component，发布入口�
 npm install nexum-ai
 ```
 
+## 兼容性与宿主适配
+
+发布包提供编译后的 ESM JavaScript、完整 `.d.ts` 类型声明和独立 CSS
+入口，可以直接被 Vite、Webpack、Rollup 等前端项目导入。发布构建会将
+Solid JSX 编译为 DOM 代码，并降级到 Chrome 61、Edge 16、Firefox 60 和
+Safari 11；浏览器运行时不需要 Bun。
+
+```ts
+import type { ChatSurfaceProps } from "nexum-ai/chat-surface"
+import { ChatSurface } from "nexum-ai/chat-surface"
+import "nexum-ai/chat-surface/styles.css"
+```
+
+组件只负责聊天界面和协议交互，不负责创建 Runtime 或启动 Server。宿主
+可以通过 `client` 指定 HTTP/SSE 地址，也可以通过 `adapter` 注入自己的
+`ChatProtocolAdapter`，因此可以适配现有网关、鉴权层或其他传输实现。
+
+组件还支持固定 `light`/`dark` 主题、隐藏标题栏、Web Component、CSS 变量
+覆盖和窄容器下的两行操作区布局。完整工作台属于仓库内部的
+`nexum-test`，不会随 ChatSurface 一起被导入。
+
 ```tsx
 import { ChatSurface } from "nexum-ai/chat-surface"
 import "nexum-ai/chat-surface/styles.css"

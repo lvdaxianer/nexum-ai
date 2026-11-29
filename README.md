@@ -38,6 +38,28 @@ import { createFilePersistence } from "nexum-ai/persistence/file"
 See the [module documentation index](docs/modules/README.md) for every public
 entry point and its parameters.
 
+## Compatibility and integration
+
+The published artifact is an ESM package with JavaScript and TypeScript
+declarations for every public subpath. Browser applications can import
+`nexum-ai/chat-surface` and `nexum-ai/chat-surface/styles.css` from common ESM
+bundlers such as Vite, Webpack, or Rollup. The Chat Surface build targets
+Chrome 61, Edge 16, Firefox 60, and Safari 11, and does not require Bun at
+browser runtime.
+
+The current Runtime, Server, and CLI release targets Bun `>=1.4.4`. They use
+Bun-specific runtime APIs for HTTP, SQLite, process execution, and the CLI
+entrypoint, so `nexum-ai/server` and `nexum` are not currently Node.js runtime
+targets. A Node.js deployment requires a separate Node adapter and must not be
+assumed to work from the browser package alone.
+
+Chat Surface is designed for host adaptation rather than a fixed page layout:
+the host supplies the Server URL or a custom `ChatProtocolAdapter`, can force
+the component theme to `light` or `dark`, can hide its header, and can override
+its CSS variables. The component uses its container size to arrange controls in
+one or two rows, so it can be embedded in a narrow panel without importing the
+internal Test Workbench.
+
 ## Build your first complete Agent application
 
 If you are new to Nexum, start with [Build a complete Agent application](docs/examples/full-stack-chat.md).

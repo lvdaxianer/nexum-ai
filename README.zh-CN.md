@@ -26,6 +26,31 @@ import { createFilePersistence } from "nexum-ai/persistence/file"
 
 完整入口和每个模块的使用说明见[模块文档索引](docs/zh-CN/modules/README.md)。
 
+## 兼容性与适配性
+
+发布产物是 ESM 包，每个公共 subpath 都会提供编译后的 JavaScript 和
+TypeScript 类型声明。前端项目可以通过 Vite、Webpack、Rollup 等常见 ESM
+打包器直接导入：
+
+```ts
+import { ChatSurface } from "nexum-ai/chat-surface"
+import "nexum-ai/chat-surface/styles.css"
+```
+
+Chat Surface 的发布构建目标为 Chrome 61、Edge 16、Firefox 60 和 Safari 11，
+浏览器运行时不需要安装 Bun。组件的类型文件会随发布包一起放在 `dist/`
+中，`exports` 同时提供 `import` 和 `types` 入口。
+
+当前 Runtime、Server 和 CLI 的发布运行时要求为 Bun `>=1.4.4`。它们使用了
+Bun 专属的 HTTP、SQLite、进程执行和 CLI 入口能力，因此当前
+`nexum-ai/server` 和 `nexum` 命令不能直接在普通 Node.js 运行时启动；不要
+把“前端 ChatSurface 可以被浏览器项目导入”理解成“Server 已经兼容 Node.js”。
+
+ChatSurface 面向宿主适配设计：宿主可以传入 Server 地址或自定义
+`ChatProtocolAdapter`，强制使用 `light`/`dark` 主题，隐藏标题栏，并通过
+CSS 变量覆盖样式。组件会根据容器宽度自动调整操作区，在窄容器中允许分成
+两行，不需要引入内部 Test Workbench。
+
 ## 手把手构建一个完整 Agent 应用
 
 如果你是第一次使用 Nexum，建议先完成这个案例：后端使用 SQLite 保存数据，Server 提供 HTTP/SSE，前端使用 Nexum 的 Client、Surface Adapter 和 Chat Surface 展示聊天界面。
