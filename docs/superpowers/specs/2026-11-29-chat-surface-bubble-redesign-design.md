@@ -66,7 +66,7 @@ dark 主题映射：用户气泡深色渐变 + 白字；Agent 气泡近黑底 `#
 
 - `ChatItemView` 内按 kind 分派不变；新增气泡包装结构：
   - `user` → `<div class="turn user"><div class="bubble">…</div><div class="meta">…</div></div>`
-  - `assistant`/`reasoning`/`execution` → 共享左头像列：每个 Agent 侧条目都渲染 30px 头像列，但头像圆圈只画在该轮运行的首条（reasoning 或首个条目）上，同轮后续条目的头像列留白，保证气泡始终对齐
+  - `assistant`/`reasoning`/`execution` → 头像画在 Agent 正文条目上（渐变圆 + 白色 "N"）；思考与工具记录不做头像列，统一缩进 42px 与气泡对齐（≤360px 容器缩进归零）——与确认的效果图 D 一致
 - 现有 `orderChatItems` 排序、断点 container query、composer 三段式布局全部保留。
 
 ### 6. 测试与验收
