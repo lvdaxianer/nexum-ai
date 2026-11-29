@@ -212,6 +212,13 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [prompt, setPrompt] = createSignal("")
   const [status, setStatus] = createSignal<SurfaceStatus>("no session")
   const [chatItems, setChatItems] = createSignal<ChatItem[]>([])
+  /** 已经渲染过的条目 id：只有首次出现的条目才播放入场动画，流式更新重挂载不重复播放。 */
+  const renderedItemIDs = new Set<string>()
+  const markItemNew = (id: string) => {
+    if (renderedItemIDs.has(id)) return false
+    renderedItemIDs.add(id)
+    return true
+  }
   const [permissions, setPermissions] = createSignal<PermissionRequest[]>([])
   const [questions, setQuestions] = createSignal<QuestionRequest[]>([])
   const [questionAnswers, setQuestionAnswers] = createSignal<Record<string, string[][]>>({})
@@ -382,6 +389,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setPrompt("")
     setStatus(id ? "idle" : "no session")
     setChatItems([])
+    renderedItemIDs.clear()
     setFollowTail(true)
     setPermissions([])
     setQuestions([])
@@ -789,7 +797,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               <div class="nexum-chat-error" role="alert"><span>{historyError()}</span><button type="button" onClick={() => void initialize(props.sessionID, lifecycle)}>重试</button></div>
             </Show>
             <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? "Session 已就绪" : "等待 Session"}</strong><p>{props.sessionID ? "在下方输入第一个任务，Agent 的输出会实时显示在这里。" : "宿主传入 sessionID 后即可开始聊天。"}</p></div>}>
-              <For each={orderChatItems(chatItems())}>{(item) => <ChatItemView item={item} />}</For>
+              <For each={orderChatItems(chatItems())}>{(item) => <ChatItemView item={item} isNew={markItemNew(item.id)} />}</For>
             </Show>
           </div>
         </div>
@@ -895,10 +903,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
   )
 }
 
-function ChatItemView(props: { readonly item: ChatItem }) {
+function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean }) {
   return <Switch>
     <Match when={props.item.kind === "user"}>
-      <article class={`nexum-chat-item chat-message user status-${props.item.status}`}>
+      <article class={`nexum-chat-item chat-message user status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
         <div class="nexum-chat-user-bubble">
           <MarkdownView content={props.item.content ?? ""} />
           <Show when={props.item.attachmentName}>
@@ -912,7 +920,7 @@ function ChatItemView(props: { readonly item: ChatItem }) {
       </article>
     </Match>
     <Match when={props.item.kind === "assistant"}>
-      <article class={`nexum-chat-item chat-message assistant status-${props.item.status}`}>
+      <article class={`nexum-chat-item chat-message assistant status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
         <div class="nexum-chat-turn">
           <div class="nexum-chat-avatar" aria-hidden="true">N</div>
           <div class="nexum-chat-turn-main">
@@ -933,12 +941,12 @@ function ChatItemView(props: { readonly item: ChatItem }) {
       </article>
     </Match>
     <Match when={props.item.kind === "reasoning"}>
-      <article class={`nexum-chat-item chat-message reasoning status-${props.item.status}`}>
+      <article class={`nexum-chat-item chat-message reasoning status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
         <ReasoningView item={props.item} />
       </article>
     </Match>
     <Match when={props.item.kind === "execution"}>
-      <article class={`nexum-chat-item chat-message execution status-${props.item.status}`}>
+      <article class={`nexum-chat-item chat-message execution status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
         <div class="nexum-chat-execution act-row">
           <span class="nexum-chat-exec-icon" aria-hidden="true">{execIcon(props.item.status)}</span>
           <strong>{props.item.title}</strong>

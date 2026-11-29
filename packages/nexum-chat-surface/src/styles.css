@@ -293,6 +293,10 @@
 
 .nexum-chat-item {
   margin: 0 auto 16px;
+}
+
+/* 仅首次出现的条目播放入场动画；流式更新会重挂载节点，不重复播放 */
+.nexum-chat-item.is-new {
   animation: nexum-chat-rise 0.4s ease both;
 }
 
@@ -384,7 +388,8 @@
   color: var(--nexum-chat-muted);
 }
 
-/* 流式输出光标：Agent 气泡尾部的闪烁竖条，结束后随元素移除 */
+/* 流式输出光标：Agent 气泡尾部的闪烁竖条。负 animation-delay 让闪烁相位
+   跟随绝对时间，流式更新重挂载节点时不会出现亮度跳变。 */
 .nexum-chat-cursor {
   display: inline-block;
   width: 8px;
@@ -392,7 +397,7 @@
   margin-left: 3px;
   vertical-align: -2px;
   background: var(--nexum-chat-accent);
-  animation: nexum-chat-pulse 0.9s ease-in-out infinite;
+  animation: nexum-chat-pulse 0.9s ease-in-out -0.45s infinite;
 }
 
 /* 用户气泡：右侧渐变气泡，右上角小圆角 */
