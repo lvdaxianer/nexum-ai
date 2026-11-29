@@ -30,3 +30,5 @@ export { createFileExecutionStore, NexumExecutionStoreError } from "@nexum/persi
 export type { FileExecutionStoreOptions } from "@nexum/persistence/internal/execution-store"
 export { createFileSkillRegistrationStore } from "@nexum/persistence/internal/skill-registration-store"
 export type { FileSkillRegistrationStoreOptions } from "@nexum/persistence/internal/skill-registration-store"
+export { createFileSessionToolBindingStore } from "@nexum/persistence/internal/session-tool-binding-store"
+export type { FileSessionToolBindingStoreOptions } from "@nexum/persistence/internal/session-tool-binding-store"

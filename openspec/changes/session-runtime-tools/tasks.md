@@ -8,10 +8,10 @@
 
 ## 2. Persistence adapters
 
-- [ ] 2.1 将 Session Tool binding store 加入 `NexumPersistence` 组合，并实现内存适配器；验证保存、替换、按 Session 隔离、删除和旧数据空状态恢复
-- [ ] 2.2 实现文件适配器的 Session Tool binding 元数据持久化，并验证重启恢复、原子替换、敏感字段不落盘；测试从 `packages/nexum-persistence-file` 运行
-- [ ] 2.3 实现 SQLite 适配器的独立表/记录映射，不把 SQLite 类型泄漏到 Core/Application；验证同一数据库重启恢复和不同 Session 隔离
-- [ ] 2.4 更新 persistence composition 契约测试与适配器文档，验证自定义 Port 能替换内置实现且不改变 Application 行为
+- [x] 2.1 将 Session Tool binding store 加入 `NexumPersistence` 组合，并实现内存适配器；验证保存、替换、按 Session 隔离、删除和旧数据空状态恢复
+- [x] 2.2 实现文件适配器的 Session Tool binding 元数据持久化，并验证重启恢复、原子替换、敏感字段不落盘；测试从 `packages/nexum-persistence-file` 运行
+- [x] 2.3 实现 SQLite 适配器的独立表/记录映射，不把 SQLite 类型泄漏到 Core/Application；验证同一数据库重启恢复和不同 Session 隔离
+- [x] 2.4 更新 persistence composition 契约测试与适配器文档，验证自定义 Port 能替换内置实现且不改变 Application 行为
 
 ## 3. Application Session Tool Runtime
 

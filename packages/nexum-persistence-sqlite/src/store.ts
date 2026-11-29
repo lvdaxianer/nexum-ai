@@ -32,6 +32,8 @@ import {
   type NexumRolePromptStore,
   type NexumSkillRegistration,
   type NexumSkillRegistrationStore,
+  type NexumSessionToolBinding,
+  type NexumSessionToolBindingStore,
   type SessionRecord,
   type SessionStore,
 } from "@nexum/core"
@@ -277,6 +279,40 @@ export function createSqliteSkillRegistrationStore(database: Database): NexumSki
       deleteRecord(database, "skill", address)
     },
   }
+}
+
+export function createSqliteSessionToolBindingStore(database: Database): NexumSessionToolBindingStore {
+  return {
+    async list(sessionID) {
+      return readRecords<NexumSessionToolBinding>(database, "session-tool-binding")
+        .filter((binding) => binding.sessionID === sessionID)
+        .sort(sortSessionToolBindings)
+    },
+    async replace(sessionID, bindings) {
+      if (bindings.some((binding) => binding.sessionID !== sessionID)) throw new Error("Session Tool binding 不属于目标 Session")
+      database.transaction(() => {
+        readRecords<NexumSessionToolBinding>(database, "session-tool-binding")
+          .filter((binding) => binding.sessionID === sessionID)
+          .forEach((binding) => deleteRecord(database, "session-tool-binding", sessionToolBindingKey(binding)))
+        bindings.forEach((binding) => writeRecord(database, "session-tool-binding", sessionToolBindingKey(binding), binding))
+      })()
+    },
+    async delete(sessionID) {
+      database.transaction(() => {
+        readRecords<NexumSessionToolBinding>(database, "session-tool-binding")
+          .filter((binding) => binding.sessionID === sessionID)
+          .forEach((binding) => deleteRecord(database, "session-tool-binding", sessionToolBindingKey(binding)))
+      })()
+    },
+  }
+}
+
+function sessionToolBindingKey(binding: NexumSessionToolBinding): string {
+  return `${binding.sessionID}:${binding.skillID}:${binding.providerID}`
+}
+
+function sortSessionToolBindings(left: NexumSessionToolBinding, right: NexumSessionToolBinding): number {
+  return left.skillID.localeCompare(right.skillID) || left.providerID.localeCompare(right.providerID)
 }
 
 export function createSqliteMcpServerConfigStore(database: Database): McpServerConfigStore {
