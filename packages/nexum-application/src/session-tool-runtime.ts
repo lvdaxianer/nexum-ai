@@ -139,7 +139,10 @@ export function createNexumSessionToolRuntime(options: NexumSessionToolRuntimeOp
     const binding = sessionBindings.get(`${request.sessionID}:${request.toolName}`)
     if (!binding) return { ok: false, output: "Session Tool 不可用", errorCode: "tool_failed", status: "failed" }
     await publish(request.sessionID, "skill.tools.requested", { toolName: request.toolName })
-    const result = await binding.execute(request)
+    const result = await binding.execute(request).then(
+      (value) => value,
+      () => ({ ok: false, output: "Session Tool 执行失败", errorCode: "tool_failed" as const, status: "failed" as const }),
+    )
     await publish(request.sessionID, result.ok ? "skill.tools.completed" : "skill.tools.failed", {
       toolName: request.toolName,
       ok: result.ok,
