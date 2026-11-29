@@ -8,12 +8,12 @@
 
 ### Requirement: Runtime SHALL accept a complete persistence composition
 
-运行时 MUST 能够接收一组覆盖其持久化能力的组合对象，并通过统一的领域端口访问数据；Core 和 Application 不得根据运行场景直接判断文件、数据库或内存实现。运行时 MUST 为 CLI、测试和 Web/Server 提供明确且稳定的默认持久化方式，同时允许调用方覆盖默认组合。
+运行时 MUST 能够接收一组覆盖其持久化能力的组合对象，并通过统一的领域端口访问数据；Core 和 Application 不得根据运行场景直接判断文件、数据库或内存实现。运行时 MUST 为 CLI、测试和 Web/Server 提供明确且稳定的默认持久化方式，同时允许调用方覆盖默认组合。组合 MUST 包含 Session Tool binding store，以便恢复 Session 当前绑定元数据，但不得因此把 Tool 实现依赖引入 Core 或 Application 的持久化层。
 
 #### Scenario: CLI uses file persistence
 
 - **WHEN** CLI 创建本地 Runtime 且未显式传入自定义 Store
-- **THEN** Session、消息历史、模型配置、权限策略、交互、事件历史、Memory、Skill 注册和 MCP 配置使用同一个本地数据目录下的文件实现
+- **THEN** Session、消息历史、模型配置、权限策略、交互、事件历史、Memory、Skill 注册、MCP 配置和 Session Tool binding 使用同一个本地数据目录下的文件实现
 
 #### Scenario: Test uses SQLite persistence
 
@@ -72,6 +72,37 @@
 
 - **WHEN** Web 从数据库凭据实现切换到密钥管理服务
 - **THEN** 不需要修改 Core、Session 或消息持久化代码
+
+### Requirement: Session Tool binding persistence SHALL be adapter-neutral
+
+Session Tool binding persistence SHALL be exposed as an abstract Port. Every adapter SHALL preserve Session isolation, replacement semantics, revision ordering, and safe metadata boundaries. Core and Application SHALL NOT import SQLite, file, or memory implementation types.
+
+#### Scenario: File adapter restores binding metadata
+
+- **GIVEN** a File Persistence Runtime stores an active binding for Session A
+- **WHEN** the Runtime restarts with the same data directory
+- **THEN** Session A can restore the binding metadata
+- **AND** no executable function or external connection object is restored from persistence
+
+#### Scenario: Custom adapter is sufficient
+
+- **GIVEN** a caller provides an adapter implementing the Session Tool binding Port
+- **WHEN** the Runtime starts and resolves Session Tool catalogs
+- **THEN** Core and Application use that Port without checking the adapter's storage technology
+
+#### Scenario: Binding revisions are replaceable and ordered
+
+- **GIVEN** a Session binding revision is replaced after Skill reconciliation
+- **WHEN** the adapter commits the replacement
+- **THEN** the current revision is readable by Session ID
+- **AND** the prior revision remains available only through the adapter's audit/event capability when supported by the composition
+
+#### Scenario: Session deletion clears binding state
+
+- **GIVEN** Session A has persisted Session Tool binding metadata
+- **WHEN** the existing Session deletion operation completes
+- **THEN** Session A's current binding metadata is deleted or tombstoned according to the Port contract
+- **AND** Session B's bindings are unchanged
 
 ### Requirement: SQLite persistence SHALL initialize and recover durable state
 
