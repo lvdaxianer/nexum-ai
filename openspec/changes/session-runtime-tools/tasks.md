@@ -22,8 +22,8 @@
 
 ## 4. Coding Loop 与执行边界
 
-- [ ] 4.1 将 Coding Loop 的静态 Tool definitions 改为每次 `model.prompt` 前解析当前 Session catalog，并保留 Plan 模式过滤、权限、超时、取消和现有全局 Tool 行为；添加模型请求级 catalog 测试
-- [ ] 4.2 在 Tool 执行前再次校验 Session binding ownership 和当前可用状态，验证跨 Session、已移除 Tool、未知 Tool 均不会调用 Provider 且返回稳定失败结果
+- [x] 4.1 将 Coding Loop 的静态 Tool definitions 改为每次 `model.prompt` 前解析当前 Session catalog，并保留 Plan 模式过滤、权限、超时、取消和现有全局 Tool 行为；添加模型请求级 catalog 测试
+- [x] 4.2 在 Tool 执行前再次校验 Session binding ownership 和当前可用状态，验证跨 Session、已移除 Tool、未知 Tool 均不会调用 Provider 且返回稳定失败结果
 - [ ] 4.3 为 `skill.tools.*` 生命周期事件补充顺序、revision、added/removed 名称和安全 payload 测试，确保不记录 credentials、connection objects 或完整输入
 
 ## 5. 示例与文档
