@@ -1014,6 +1014,16 @@
   opacity: 0.6;
 }
 
+/* 模式切换失败的内联提示（嵌入方可能没有展示组件 footer notice） */
+.nexum-chat-mode-error {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  color: var(--nexum-chat-danger);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .nexum-chat-mode-button {
   min-height: 26px;
   padding: 3px 13px;
@@ -1531,6 +1541,16 @@
 
   .nexum-chat-composer textarea {
     font-size: 16px;
+  }
+
+  /* 顶部控件行允许折行，并隐藏与开关重复的模式徽章，避免权限 chip 被裁切 */
+  .nexum-chat-composer-top {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .nexum-chat-mode-badge {
+    display: none;
   }
 
   .nexum-chat-composer-bar {

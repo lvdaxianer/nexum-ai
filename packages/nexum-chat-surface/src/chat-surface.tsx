@@ -250,14 +250,24 @@ export function ChatSurface(props: ChatSurfaceProps) {
   /** 会话级 token 用量累计（run.usage 事件累加）与最新上下文估算 token 数。 */
   const [tokenUsage, setTokenUsage] = createSignal({ prompt: 0, completion: 0, calls: 0 })
   const [contextTokens, setContextTokens] = createSignal<number | undefined>(undefined)
-  /** 组件内置控制组状态：Agent 模式与全局权限模式默认由 adapter 驱动，宿主可经 props 接管。 */
-  const [agentMode, setAgentMode] = createSignal<ChatAgentMode>("build")
-  const [internalModeBusy, setInternalModeBusy] = createSignal(false)
   const [permissionMode, setPermissionMode] = createSignal<ChatPermissionMode | undefined>(undefined)
   const [permissionExtraGrants, setPermissionExtraGrants] = createSignal(0)
   const [permissionBusy, setPermissionBusy] = createSignal(false)
   const [permissionError, setPermissionError] = createSignal("")
   const [permissionOpen, setPermissionOpen] = createSignal(false)
+  /** 组件内置控制组状态：Agent 模式与全局权限模式默认由 adapter 驱动，宿主可经 props 接管。 */
+  const [agentMode, setAgentMode] = createSignal<ChatAgentMode>("build")
+  const [internalModeBusy, setInternalModeBusy] = createSignal(false)
+  const [modeError, setModeError] = createSignal("")
+  const [adapterModel, setAdapterModel] = createSignal<string | undefined>(undefined)
+
+  /** 全局模型名经 adapter 加载一次；宿主传入 props.model 时优先。 */
+  createEffect(() => {
+    if (!adapter.loadModel) return
+    void adapter.loadModel().then((model) => {
+      if (model) setAdapterModel(model)
+    }).catch(() => undefined)
+  })
   /** @ 建议列表的高亮项（↑↓ 移动）与 Esc 关闭标记（输入变化时重置）。 */
   const [activeSuggestion, setActiveSuggestion] = createSignal(0)
   const [suggestionsDismissed, setSuggestionsDismissed] = createSignal(false)
@@ -440,8 +450,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
     try {
       await adapter.setMode({ sessionID: props.sessionID, mode })
       setAgentMode(mode)
+      setModeError("")
     } catch (error) {
-      setNotice(messageFrom(error, "Agent 模式切换失败，请稍后重试"))
+      setModeError(messageFrom(error, "Agent 模式切换失败，请稍后重试"))
     } finally {
       setInternalModeBusy(false)
     }
@@ -499,6 +510,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setPermissionExtraGrants(0)
     setPermissionError("")
     setPermissionOpen(false)
+    setModeError("")
     setFollowTail(true)
     setPermissions([])
     setQuestions([])
@@ -964,10 +976,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
             </Show>
             <Show when={activeSkillIDs().length > 0}><div class="nexum-chat-active-skills"><span>已附加</span><For each={activeSkillIDs()}>{(id) => <span class="nexum-chat-chip skill-chip">@{id}<button type="button" class="nexum-chat-file-remove" aria-label={`移除 Skill ${id}`} title="移除 Skill" disabled={busy() || inputLocked()} onClick={() => removeActiveSkill(id)}>✕</button></span>}</For></div></Show>
             <div class="nexum-chat-composer-top">
-              <Show when={props.model}>
-                <span class="nexum-chat-model" title={`当前模型：${props.model}`}>
+              <Show when={props.model ?? adapterModel()}>
+                <span class="nexum-chat-model" title={`当前模型：${props.model ?? adapterModel()}`}>
                   <span aria-hidden="true">◈</span>
-                  {props.model}
+                  {props.model ?? adapterModel()}
                 </span>
               </Show>
               <Show when={props.composerExtras}>
@@ -1002,6 +1014,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
                           Build
                         </button>
                       </div>
+                      <Show when={modeError()}>
+                        <small class="nexum-chat-mode-error" role="alert">{modeError()}</small>
+                      </Show>
                     </Show>
                     <Show when={supportsPermissionControl()}>
                       <button type="button" class="nexum-chat-perm-chip" title="权限设置" onClick={togglePermissionPopover}>

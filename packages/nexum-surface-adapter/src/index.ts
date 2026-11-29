@@ -121,6 +121,8 @@ export interface ChatProtocolAdapter {
   loadPermissionMode?(sessionID: ChatSessionID): Promise<ChatPermissionModeSnapshot>
   /** 应用全局权限模式。 */
   applyPermissionMode?(input: { readonly sessionID: ChatSessionID; readonly mode: ChatPermissionMode }): Promise<void>
+  /** 读取当前全局模型名；提供后输入栏默认显示模型 chip，宿主可经 props.model 覆盖。 */
+  loadModel?(): Promise<string | undefined>
 }
 
 /** ChatSurface 对外暴露的稳定协议错误。 */
@@ -184,6 +186,10 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     },
     loadPermissionMode: (sessionID) => loadPermissionModeSnapshot(resolvePolicyBaseUrl(options), sessionID),
     applyPermissionMode: (input) => applyPermissionMode(resolvePolicyBaseUrl(options), input.sessionID, input.mode),
+    loadModel: async () => {
+      const config = await readData(client.experimental.nexum.model.get())
+      return config?.model ?? undefined
+    },
   }
 }
 
