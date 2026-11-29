@@ -5,10 +5,13 @@ export {
   normalizeChatProtocolError,
 } from "@nexum/surface-adapter"
 export type {
+  ChatAgentMode,
   ChatEventSubscription,
   ChatHistoryPage,
   ChatHistoryRequest,
   ChatMessageInput,
+  ChatPermissionMode,
+  ChatPermissionModeSnapshot,
   ChatPermissionReplyInput,
   ChatProtocolAdapter,
   ChatProtocolMethod,

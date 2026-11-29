@@ -2,7 +2,9 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCle
 import type { JSX } from "solid-js"
 import { createChatProtocolAdapter } from "./index"
 import type {
+  ChatAgentMode,
   ChatHistoryPage,
+  ChatPermissionMode,
   ChatProtocolAdapter,
   ChatSessionID,
   ChatStateSnapshot,
@@ -125,9 +127,9 @@ export type ChatSurfaceProps = {
   /** 宿主注入输入栏的扩展内容（如权限模式入口），渲染在发送键左侧。 */
   readonly composerExtras?: JSX.Element
   /**
-   * 组件内置的 Agent 模式切换：提供 onModeChange 后在输入栏顶部行渲染
-   * Plan/Build 分段开关，供未注入 composerExtras 的轻量嵌入直接使用。
-   * 实际切换动作由宿主在回调里完成（mode 回显也由宿主传入）。
+   * 组件内置 Agent 模式开关：默认由 adapter 自管理（读取会话状态、经
+   * adapter.setMode 切换），无需传递任何 props；提供 onModeChange 后
+   * 开关改由宿主驱动（mode 回显、modeBusy 忙碌态也随宿主传入）。
    */
   readonly mode?: "plan" | "build"
   readonly onModeChange?: (mode: "plan" | "build") => void
@@ -153,6 +155,18 @@ const CHAT_FILE_MAX_KIB = 512
 export const CHAT_FILE_MAX_BYTES = CHAT_FILE_MAX_KIB * KIB_BYTES
 const CHAT_FILE_EXTENSIONS = [".md", ".txt"] as const
 const CHAT_FILE_ACCEPT = ".md,.txt,text/markdown,text/plain"
+
+/** 组件内置权限模式选项（chip + 设置弹层）。 */
+const permissionModeOptions: ReadonlyArray<{
+  readonly value: ChatPermissionMode
+  readonly icon: string
+  readonly label: string
+  readonly description: string
+}> = [
+  { value: "ask", icon: "✋", label: "每次询问", description: "所有工具调用都逐次请求批准" },
+  { value: "balanced", icon: "🛡", label: "智能审批", description: "常规操作直接执行，仅风险操作请求批准" },
+  { value: "full", icon: "⚡", label: "完全访问", description: "不再弹审批，危险操作仍由 Core 拦截询问" },
+]
 const CHAT_FILE_CONTEXT_START = "【本地上传文件上下文开始】"
 const CHAT_FILE_CONTEXT_END = "【本地上传文件上下文结束】"
 const CHAT_FILE_BODY_START = "【文件正文开始】"
@@ -236,6 +250,14 @@ export function ChatSurface(props: ChatSurfaceProps) {
   /** 会话级 token 用量累计（run.usage 事件累加）与最新上下文估算 token 数。 */
   const [tokenUsage, setTokenUsage] = createSignal({ prompt: 0, completion: 0, calls: 0 })
   const [contextTokens, setContextTokens] = createSignal<number | undefined>(undefined)
+  /** 组件内置控制组状态：Agent 模式与全局权限模式默认由 adapter 驱动，宿主可经 props 接管。 */
+  const [agentMode, setAgentMode] = createSignal<ChatAgentMode>("build")
+  const [internalModeBusy, setInternalModeBusy] = createSignal(false)
+  const [permissionMode, setPermissionMode] = createSignal<ChatPermissionMode | undefined>(undefined)
+  const [permissionExtraGrants, setPermissionExtraGrants] = createSignal(0)
+  const [permissionBusy, setPermissionBusy] = createSignal(false)
+  const [permissionError, setPermissionError] = createSignal("")
+  const [permissionOpen, setPermissionOpen] = createSignal(false)
   /** @ 建议列表的高亮项（↑↓ 移动）与 Esc 关闭标记（输入变化时重置）。 */
   const [activeSuggestion, setActiveSuggestion] = createSignal(0)
   const [suggestionsDismissed, setSuggestionsDismissed] = createSignal(false)
@@ -294,6 +316,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const currentLifecycle = ++lifecycle
     streamController?.abort()
     resetState(id)
+    void refreshPermissionMode()
     if (!id) return
     void initialize(id, currentLifecycle)
   })
@@ -396,7 +419,66 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setCanCancel(state.canCancel)
     setPermissions([...state.pendingPermissions])
     setQuestions([...state.pendingQuestions])
+    setAgentMode(state.session.mode === "plan" ? "plan" : "build")
     setChatItems((current) => mergePendingChatItems(current, state))
+  }
+
+  /** 组件内置控制组：adapter 提供对应能力即默认渲染，宿主可经 props 接管或整体改用 composerExtras。 */
+  const supportsModeControl = () => Boolean(props.onModeChange || adapter.setMode)
+  const supportsPermissionControl = () => Boolean(adapter.loadPermissionMode && adapter.applyPermissionMode)
+  const effectiveMode = (): ChatAgentMode => props.mode ?? agentMode()
+  const modeBusyNow = () => props.modeBusy ?? internalModeBusy()
+  const modeControlDisabled = () => !props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)
+
+  async function handleModeChange(mode: ChatAgentMode) {
+    if (props.onModeChange) {
+      props.onModeChange(mode)
+      return
+    }
+    if (!adapter.setMode || !props.sessionID || modeControlDisabled() || effectiveMode() === mode) return
+    setInternalModeBusy(true)
+    try {
+      await adapter.setMode({ sessionID: props.sessionID, mode })
+      setAgentMode(mode)
+    } catch (error) {
+      setNotice(messageFrom(error, "Agent 模式切换失败，请稍后重试"))
+    } finally {
+      setInternalModeBusy(false)
+    }
+  }
+
+  /** 读取全局权限模式与逐次放行规则数量；能力缺失时静默跳过。无 Session 时也加载（权限模式是全局的）。 */
+  async function refreshPermissionMode() {
+    if (!adapter.loadPermissionMode) return
+    try {
+      const snapshot = await adapter.loadPermissionMode(props.sessionID ?? "")
+      setPermissionMode(snapshot.mode)
+      setPermissionExtraGrants(snapshot.extraGrants)
+      setPermissionError("")
+    } catch (error) {
+      setPermissionError(messageFrom(error, "权限策略加载失败，请检查 Nexum Service"))
+    }
+  }
+
+  async function applyPermissionMode(mode: ChatPermissionMode) {
+    if (!adapter.applyPermissionMode || !props.sessionID || permissionBusy()) return
+    setPermissionBusy(true)
+    setPermissionError("")
+    try {
+      await adapter.applyPermissionMode({ sessionID: props.sessionID, mode })
+      await refreshPermissionMode()
+      setPermissionOpen(false)
+    } catch (error) {
+      setPermissionError(messageFrom(error, "权限模式保存失败，请重试"))
+    } finally {
+      setPermissionBusy(false)
+    }
+  }
+
+  function togglePermissionPopover() {
+    const next = !permissionOpen()
+    setPermissionOpen(next)
+    if (next) void refreshPermissionMode()
   }
 
   function applyHistory(history: ChatHistoryPage) {
@@ -413,6 +495,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
     renderedItemIDs.clear()
     setTokenUsage({ prompt: 0, completion: 0, calls: 0 })
     setContextTokens(undefined)
+    setPermissionMode(undefined)
+    setPermissionExtraGrants(0)
+    setPermissionError("")
+    setPermissionOpen(false)
     setFollowTail(true)
     setPermissions([])
     setQuestions([])
@@ -753,6 +839,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
   }
 
   function openPermissionSettings() {
+    if (supportsPermissionControl()) {
+      setPermissionOpen(true)
+      void refreshPermissionMode()
+      return
+    }
     props.onOpenPermissionSettings?.()
     surfaceRoot?.dispatchEvent(new CustomEvent("permission-settings", { bubbles: true }))
   }
@@ -882,30 +973,79 @@ export function ChatSurface(props: ChatSurfaceProps) {
               <Show when={props.composerExtras}>
                 <span class="nexum-chat-composer-extras">{props.composerExtras}</span>
               </Show>
-              <Show when={props.onModeChange}>
-                <div class="nexum-chat-mode-toggle" role="group" aria-label="Agent 模式" classList={{ "is-switching": props.modeBusy }}>
-                  <button
-                    type="button"
-                    class="nexum-chat-mode-button"
-                    classList={{ "is-active": props.mode === "plan" }}
-                    aria-pressed={props.mode === "plan"}
-                    title="Plan：只读取项目或写入计划文件"
-                    disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint) || props.modeBusy}
-                    onClick={() => props.onModeChange?.("plan")}
-                  >
-                    Plan
-                  </button>
-                  <button
-                    type="button"
-                    class="nexum-chat-mode-button"
-                    classList={{ "is-active": props.mode === "build" }}
-                    aria-pressed={props.mode === "build"}
-                    title="Build：允许按权限策略执行完整任务"
-                    disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint) || props.modeBusy}
-                    onClick={() => props.onModeChange?.("build")}
-                  >
-                    Build
-                  </button>
+              <Show when={!props.composerExtras && (supportsModeControl() || supportsPermissionControl())}>
+                <div class="nexum-chat-controls">
+                  <div class="nexum-chat-controls-row">
+                    <Show when={supportsModeControl()}>
+                      <span class={`nexum-chat-mode-badge mode-${effectiveMode()}`} aria-label={`当前 Agent 模式：${effectiveMode() === "plan" ? "Plan" : "Build"}`}>{effectiveMode() === "plan" ? "PLAN" : "BUILD"}</span>
+                      <div class="nexum-chat-mode-toggle" role="group" aria-label="Agent 模式" classList={{ "is-switching": modeBusyNow() }}>
+                        <button
+                          type="button"
+                          class="nexum-chat-mode-button"
+                          classList={{ "is-active": effectiveMode() === "plan" }}
+                          aria-pressed={effectiveMode() === "plan"}
+                          title="Plan：只读取项目或写入计划文件"
+                          disabled={modeControlDisabled() || modeBusyNow()}
+                          onClick={() => void handleModeChange("plan")}
+                        >
+                          Plan
+                        </button>
+                        <button
+                          type="button"
+                          class="nexum-chat-mode-button"
+                          classList={{ "is-active": effectiveMode() === "build" }}
+                          aria-pressed={effectiveMode() === "build"}
+                          title="Build：允许按权限策略执行完整任务"
+                          disabled={modeControlDisabled() || modeBusyNow()}
+                          onClick={() => void handleModeChange("build")}
+                        >
+                          Build
+                        </button>
+                      </div>
+                    </Show>
+                    <Show when={supportsPermissionControl()}>
+                      <button type="button" class="nexum-chat-perm-chip" title="权限设置" onClick={togglePermissionPopover}>
+                        <span aria-hidden="true">{permissionModeOptions.find((option) => option.value === permissionMode())?.icon ?? "🛡"}</span>
+                        <span class="nexum-chat-perm-label">{permissionModeOptions.find((option) => option.value === permissionMode())?.label ?? "权限策略"}</span>
+                      </button>
+                    </Show>
+                  </div>
+                  <Show when={permissionOpen()}>
+                    <div class="nexum-chat-policy-pop" role="dialog" aria-label="权限设置">
+                      <div class="nexum-chat-policy-head">
+                        <strong>应如何批准 Agent 操作？</strong>
+                        <button type="button" class="nexum-chat-policy-close" aria-label="关闭权限设置" onClick={() => setPermissionOpen(false)}>✕</button>
+                      </div>
+                      <div class="nexum-chat-policy-list" role="radiogroup" aria-label="权限模式">
+                        <For each={permissionModeOptions}>{(option) => (
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={permissionMode() === option.value}
+                            class="nexum-chat-policy-option"
+                            classList={{ "is-active": permissionMode() === option.value }}
+                            disabled={permissionBusy()}
+                            onClick={() => void applyPermissionMode(option.value)}
+                          >
+                            <span class="nexum-chat-policy-icon" aria-hidden="true">{option.icon}</span>
+                            <span class="nexum-chat-policy-copy">
+                              <strong>{option.label}</strong>
+                              <small>{option.description}</small>
+                            </span>
+                            <Show when={permissionMode() === option.value}>
+                              <span class="nexum-chat-policy-check" aria-hidden="true">✓</span>
+                            </Show>
+                          </button>
+                        )}</For>
+                      </div>
+                      <Show when={permissionExtraGrants() > 0}>
+                        <p class="nexum-chat-policy-extra">另有 {permissionExtraGrants()} 条来自逐次审批「始终允许」的具体放行规则。</p>
+                      </Show>
+                      <Show when={permissionError()}>
+                        <p class="nexum-chat-policy-error" role="alert">{permissionError()}</p>
+                      </Show>
+                    </div>
+                  </Show>
                 </div>
               </Show>
             </div>
