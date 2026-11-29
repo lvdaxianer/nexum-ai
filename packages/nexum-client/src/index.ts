@@ -26,6 +26,7 @@ import {
   type NexumSessionDeleteResult,
   type NexumExecutionRecovery,
   type NexumSessionMessages,
+  type NexumSessionPromptInput,
   type NexumSessionState,
   type NexumSkillDeleteResult,
   type NexumSkillSourceDeleteResult,
@@ -71,7 +72,10 @@ export type {
   NexumSessionDeleteResult,
   NexumExecutionRecovery,
   NexumSessionMessages,
+  NexumSessionPromptInput,
   NexumSessionState,
+  NexumSkillMention,
+  NexumSkillReference,
   NexumSkillDeleteResult,
   NexumSkillSourceDeleteResult,
   NexumSkillRegisterInput,
@@ -194,10 +198,10 @@ export const Nexum = {
               }),
             delete: (input: { readonly sessionID: string }) =>
               request<NexumSessionDeleteResult>(`/session/${encodeURIComponent(input.sessionID)}`, { method: "DELETE" }),
-            prompt: (input: { readonly sessionID: string; readonly text: string }) =>
+            prompt: (input: { readonly sessionID: string } & NexumSessionPromptInput) =>
               request<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/prompt`, {
                 method: "POST",
-                body: JSON.stringify({ text: input.text }),
+                body: JSON.stringify({ text: input.text, ...(input.skills ? { skills: input.skills } : {}) }),
               }),
             continue: (input: { readonly sessionID: string }) =>
               experimentalRequest<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/continue`, {

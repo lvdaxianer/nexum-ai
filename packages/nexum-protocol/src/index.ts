@@ -193,9 +193,26 @@ export type NexumMessageToolCall = {
   readonly input: JsonObject
 }
 
+export type NexumSkillMention = {
+  readonly start: number
+  readonly end: number
+  readonly text: string
+}
+
+export type NexumSkillReference = {
+  readonly id: string
+  readonly name: string
+  readonly mention: NexumSkillMention
+}
+
+export type NexumSessionPromptInput = {
+  readonly text: string
+  readonly skills?: readonly NexumSkillReference[]
+}
+
 export type NexumMessage =
   | { readonly role: "system"; readonly content: string; readonly sourceID?: string }
-  | { readonly role: "user"; readonly content: string }
+  | { readonly role: "user"; readonly content: string; readonly skills?: readonly NexumSkillReference[] }
   | {
       readonly role: "assistant"
       readonly content?: string

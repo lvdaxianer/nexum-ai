@@ -21,6 +21,22 @@ export function ChatPanel(props: { sessionID: string; apiBaseUrl: string }) {
 
 组件负责历史消息、实时事件、流式输出、Permission、Question、取消/继续和 Skill 展示；Session 创建、模型配置、权限策略和宿主能力仍由应用控制。它通过 `nexum-ai/surface-adapter` 消费协议，不直接依赖 Core 或 Server。
 
+Skill 只有在用户从候选列表中选中后才会被附加。输入框里手动输入的 `@skill` 只是普通文本，不会触发 Skill 激活；普通文本中的说明、示例和 Markdown 也不会被误标记。自定义 Adapter 应将选中的结构化引用随 Prompt 发送：
+
+```ts
+await adapter.sendMessage({
+  sessionID,
+  text: "请执行 @dix-coding-workflow",
+  skills: [{
+    id: "dix-coding-workflow",
+    name: "DIX Coding Workflow",
+    mention: { start: 4, end: 24, text: "@dix-coding-workflow" },
+  }],
+})
+```
+
+编辑或删除已选中的 mention 后，组件会自动重定位仍然存在的引用，并移除失效引用。`skills` 是显式激活元数据，不应通过扫描文本自行推断。
+
 聊天输入区支持一次选择一个 `.md` 或 `.txt` 文件。文件只在浏览器本地读取，单文件限制为 512 KiB；发送时，文件名和全文会附加到当前 Prompt，并明确标记为已读取的本地文件正文，模型不需要按文件名访问工作目录。服务端历史保存完整 Prompt，回显时只展示用户问题和附件摘要；文件读取或发送失败时会保留输入和附件，发送成功后才清理附件；组件不会上传本地路径或新增文件接口。
 
 也可注册 `<nexum-chat>` Web Component。组件使用 light DOM，宿主可以覆盖 `--nexum-chat-*` CSS 变量；需要完全不同的交互时，实现同一 `ChatProtocolAdapter` 即可替换 Surface。

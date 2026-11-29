@@ -185,7 +185,7 @@ action and refresh the Session list after success.
 
 | Method | Path | Body | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/api/nexum/session/{sessionID}/prompt` | `{ "text": "..." }` | Admit and run user input |
+| `POST` | `/api/nexum/session/{sessionID}/prompt` | `{ "text": "...", "skills": [...] }` | Admit and run user input with explicitly selected Skills |
 | `POST` | `/api/nexum/session/{sessionID}/cancel` | empty | Cancel the active run |
 | `POST` | `/api/experimental/nexum/session/{sessionID}/continue` | `{}` | Continue from a recoverable User/Tool boundary |
 | `GET` | `/api/nexum/session/{sessionID}/events` | `afterSequence` query | Subscribe to SSE |
@@ -193,6 +193,33 @@ action and refresh the Session list after success.
 `prompt` returns an accepted result before the run finishes. Use SSE and a
 terminal event to determine completion; do not treat the HTTP response as the
 final answer.
+
+### Prompt request contract
+
+`Content-Type: application/json` is required. `text` is a non-empty string.
+`skills` is optional; when present it must be an array of structured references.
+The server validates that each `mention.start`/`mention.end` range is a valid
+UTF-16 range in `text` and that `text.slice(start, end) === mention.text`.
+The server never scans ordinary text for `@skill`, so an omitted or empty
+`skills` list means no Skill activation.
+
+```http
+POST /api/nexum/session/{sessionID}/prompt
+Content-Type: application/json
+
+{
+  "text": "请执行 @dix-coding-workflow",
+  "skills": [{
+    "id": "dix-coding-workflow",
+    "name": "DIX Coding Workflow",
+    "mention": { "start": 4, "end": 24, "text": "@dix-coding-workflow" }
+  }]
+}
+```
+
+On success, the response is `200` with `{ "data": { "status": "accepted" } }`;
+the response body does not contain the final model answer. Invalid Skill
+metadata returns `400` with `NEXUM_INVALID_REQUEST`.
 
 ## Permission and Question
 

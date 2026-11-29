@@ -15,4 +15,16 @@ const history = await adapter.loadHistory({ sessionID })
 
 Chat Surface、CLI、Web 或自定义 UI 可以复用同一 Adapter，不需要知道 Core 的 Store 和执行细节。更换传输或测试宿主时可以注入自定义 `ChatProtocolAdapter`，但应保留 Session、Permission、Question、取消和继续操作语义。
 
+`sendMessage` 的 `skills` 字段只接受调用方明确选中的结构化 Skill 引用；它不会从 `text` 中扫描 `@skill`。因此，普通说明文字可以安全地包含 `@skill`：
+
+```ts
+await adapter.sendMessage({
+  sessionID,
+  text: "这里的 @dix-coding-workflow 只是示例",
+  skills: [],
+})
+```
+
+从候选项选中 Skill 时，调用方应传递 `id`、`name` 以及原始文本中的 UTF-16 `mention.start`、`mention.end` 和 `mention.text`。服务端会校验范围与文本一致性；非法引用会返回 `NEXUM_INVALID_REQUEST`。
+
 仓库内开发：`bun test --cwd packages/nexum-surface-adapter`、`bun run --cwd packages/nexum-surface-adapter typecheck`。

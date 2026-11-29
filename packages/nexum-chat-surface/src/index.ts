@@ -21,6 +21,8 @@ export type {
   NexumQuestion,
   NexumSession,
   NexumSessionMessages,
+  NexumSkillMention,
+  NexumSkillReference,
   NexumSkill,
 } from "@nexum/surface-adapter"
 

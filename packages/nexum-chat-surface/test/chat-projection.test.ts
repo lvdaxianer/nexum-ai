@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NexumEvent } from "../src/index.ts"
-import { composeChatPrompt, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, projectChatEvent } from "../src/chat-surface.tsx"
+import { composeChatPrompt, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, projectChatEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
 import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatStateSnapshot } from "../src/index.ts"
 
@@ -26,6 +26,23 @@ test("ChatSurface projects canonical history into user, assistant, reasoning and
     ["execution", "历史工具调用"],
     ["execution", "/workspace/project"],
   ])
+})
+
+test("ChatSurface does not highlight a literal @skill without structured metadata", () => {
+  const items = historyItemsFromMessages([
+    { index: 1, message: { role: "user", content: "这里的 @known-skill 只是说明文字", skills: [] } },
+  ])
+
+  expect(items[0]?.skillIDs).toEqual([])
+})
+
+test("ChatSurface keeps selected Skill metadata aligned with edits before the mention", () => {
+  const reference = { id: "known-skill", name: "Known Skill", mention: { start: 3, end: 15, text: "@known-skill" } }
+
+  expect(rebaseSkillReferences("请用 @known-skill", "请马上用 @known-skill", [reference])).toEqual([
+    { ...reference, mention: { start: 5, end: 17, text: "@known-skill" } },
+  ])
+  expect(rebaseSkillReferences("请用 @known-skill", "请用 @known", [reference])).toEqual([])
 })
 
 test("ChatSurface keeps the question visible and summarizes the uploaded file in history", () => {

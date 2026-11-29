@@ -16,6 +16,7 @@ import type {
   NexumRunSettledEventData,
   NexumMcpServer,
   NexumSessionMessages,
+  NexumSessionPromptInput,
   NexumTextEventData,
   NexumThinkingEventData,
 } from "../src/index.ts"
@@ -114,6 +115,16 @@ test("types canonical session messages and pagination metadata", () => {
 
   expect(page.messages[0]?.message).toEqual(message)
   expect(page.nextBefore).toBe(3)
+})
+
+test("types explicit Skill references without inferring them from user content", () => {
+  const input: NexumSessionPromptInput = {
+    text: "说明 @known-skill",
+    skills: [{ id: "known-skill", name: "Known Skill", mention: { start: 3, end: 15, text: "@known-skill" } }],
+  }
+  const message: NexumMessage = { role: "user", content: input.text, skills: input.skills }
+
+  expect(message).toEqual({ role: "user", content: input.text, skills: input.skills })
 })
 
 test("types permission policy rules and list payloads", () => {
