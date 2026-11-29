@@ -84,7 +84,6 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
             theme={theme()}
             composerExtras={composerExtras}
             mode={mode()}
-            onModeChange={(next) => this.dispatchEvent(new CustomEvent("mode-change", { detail: { mode: next }, bubbles: true, composed: true }))}
             onOpenPermissionSettings={() => this.dispatchEvent(new CustomEvent("permission-settings", { bubbles: true, composed: true }))}
           />
         ),

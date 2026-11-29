@@ -28,3 +28,8 @@ test("nexum-chat maps show-header false to the ChatSurface header setting", asyn
   expect(source).toContain('this.getAttribute("show-header") !== "false"')
   expect(source).toContain("showHeader={showHeader()}")
 })
+
+test("nexum-chat keeps mode switching adapter-driven by default", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/web-component.tsx`).text()
+  expect(source).not.toContain("onModeChange=")
+})
