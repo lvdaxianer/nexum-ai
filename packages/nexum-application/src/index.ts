@@ -39,6 +39,7 @@ import {
   type NexumQuestionPort,
   type NexumRolePromptStore,
   type NexumSkillRegistrationStore,
+  type NexumSkillToolProvider,
   type NexumRuntime,
   type ModelMessage,
   type SessionStore,
@@ -48,6 +49,9 @@ import { createNexumSkillRegistry } from "./skill-registry.ts"
 import { createNexumLocalFunctionRegistry, type NexumLocalFunctionRegistry } from "./local-functions.ts"
 import { createNexumToolRegistry } from "./local-tools.ts"
 import { createNexumConfiguredCodingLoop } from "./configured-loop.ts"
+import { createNexumSessionToolRuntime, type NexumSessionToolRuntime } from "./session-tool-runtime.ts"
+export { createNexumSessionToolRuntime } from "./session-tool-runtime.ts"
+export type { NexumSessionToolCatalog, NexumSessionToolRuntime, NexumSessionToolRuntimeOptions } from "./session-tool-runtime.ts"
 import {
   createFilePersistence,
   createFilePermissionPolicyStore,
@@ -81,6 +85,7 @@ export { createNexumLocalFunctionRegistry } from "./local-functions.ts"
 export type { NexumLocalFunctionRegistry } from "./local-functions.ts"
 export type { FilePersistenceOptions } from "@nexum/persistence-file"
 export type { NexumPersistence } from "@nexum/persistence"
+export type { NexumSkillToolProvider } from "@nexum/core"
 export { createNexumToolRegistry } from "./local-tools.ts"
 export { createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 export { createNexumEventHub, NexumEventStoreError } from "@nexum/persistence"
@@ -111,6 +116,8 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly providerCatalog?: NexumProviderCatalogPort
   readonly skillRegistry?: NexumSkillRegistry
   readonly skillInvocation?: NexumSkillInvocationPort
+  readonly skillToolProviders?: readonly NexumSkillToolProvider[]
+  readonly sessionToolRuntime?: NexumSessionToolRuntime
   readonly host?: HostPort
   readonly sandbox?: NexumSandboxOptions
   readonly memory?: MemoryPort
@@ -145,6 +152,7 @@ export interface NexumDefaultRuntime extends NexumRuntime {
   readonly codingLoop: NexumCodingLoop
   readonly executionStore: NexumExecutionStore
   readonly localFunctions: NexumLocalFunctionRegistry
+  readonly sessionToolRuntime: NexumSessionToolRuntime
   readonly mcpReady?: Promise<void>
   readonly mcpConfigStore?: McpServerConfigStore
   readonly persistence: NexumPersistence
@@ -198,9 +206,16 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     localFunctions,
     ...(options.mcp ? { mcp: options.mcp } : {}),
   })
+  const sessionToolRuntime = options.sessionToolRuntime ?? createNexumSessionToolRuntime({
+    registry: skills,
+    store: persistence.sessionToolBindingStore,
+    providers: options.skillToolProviders,
+    globalTool: tools.port,
+    events: eventHub,
+  })
   const memory = options.memory ?? persistence.memory
   const loopOptions = {
-    tool: tools.port,
+    tool: sessionToolRuntime.port,
     permission,
     sessions,
     events: eventHub,
@@ -252,6 +267,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     codingLoop: runtimeLoop,
     executionStore,
     localFunctions,
+    sessionToolRuntime,
     persistence,
     ...(mcpReady ? { mcpReady } : {}),
     ...(options.mcpConfigStore ? { mcpConfigStore: options.mcpConfigStore } : {}),
@@ -284,6 +300,7 @@ export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefa
     mcpConfigFile: options.mcpConfigFile,
     mcpCredentialFile: options.mcpCredentialFile,
     executionFile: options.executionFile,
+    sessionToolBindingFile: options.sessionToolBindingFile,
   })
   const localMcp = options.mcp ? undefined : createLocalMcpRuntime({
     ...options,
