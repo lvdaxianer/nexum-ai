@@ -16,6 +16,8 @@ const events = createNexumEventHub({ store: persistence.eventStore })
 
 应用通常不直接创建契约层，而是选择 `nexum-ai/persistence/memory`、`nexum-ai/persistence/file` 或 `nexum-ai/persistence/sqlite` 后交给 `nexum-ai/application`。自定义存储实现必须保持 Core Store/Port 的一致性、错误边界和恢复语义。
 
+`NexumPersistence.sessionToolBindingStore` 只保存 Session Tool 的 Skill/Provider/name/digest/revision/status 等元数据，不保存执行函数、连接对象或凭据。文件、内存、SQLite 和自定义适配器都通过同一个 Core Port 提供当前 binding。
+
 运行约束：契约层本身不提供重启恢复；需要恢复时选择文件或 SQLite 实现，并把数据目录放在 release 之外。
 
 仓库内开发：`bun test --cwd packages/nexum-persistence`、`bun run --cwd packages/nexum-persistence typecheck`。

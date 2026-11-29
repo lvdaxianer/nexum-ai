@@ -25,6 +25,7 @@ test("creates isolated in-memory persistence compositions with every runtime sto
   expect(first.permissionPolicyStore).toBeDefined()
   expect(first.memory).toBeDefined()
   expect(first.skillRegistrationStore).toBeDefined()
+  expect(first.sessionToolBindingStore).toBeDefined()
   expect(first.mcpConfigStore).toBeDefined()
   expect(first.mcpCredentialStore).toBeDefined()
 })
@@ -36,9 +37,20 @@ test("restores file persistence composition from one data directory", async () =
   const first = createFilePersistence({ dataDirectory: directory })
   await first.modelConfig.update({ baseUrl: "https://model.example/v1", model: "model", credential: "secret" })
   await first.rolePrompt.update("使用中文回答。")
+  await first.sessionToolBindingStore.replace("session-file", [{
+    sessionID: "session-file",
+    skillID: "skill",
+    providerID: "provider",
+    names: ["tool"],
+    skillDigest: "digest",
+    revision: 1,
+    status: "active",
+    updatedAt: "2026-11-25T00:00:00.000Z",
+  }])
 
   const reopened = createFilePersistence({ dataDirectory: directory })
 
   expect(await reopened.modelConfig.get()).toMatchObject({ model: "model", credentialConfigured: true })
   expect(await reopened.rolePrompt.get()).toMatchObject({ prompt: "使用中文回答。", source: "custom" })
+  expect(await reopened.sessionToolBindingStore.list("session-file")).toMatchObject([{ skillID: "skill", names: ["tool"] }])
 })

@@ -12,6 +12,7 @@ import type {
   NexumPermissionPolicyStore,
   NexumRolePromptStore,
   NexumSkillRegistrationStore,
+  NexumSessionToolBindingStore,
   SessionStore,
 } from "@nexum/core"
 import { createFileInteractionStore, createInMemoryInteractionStore } from "./interaction-store.ts"
@@ -31,6 +32,7 @@ import { createFileSessionStore, createInMemorySessionStore } from "./session-st
 import { createFileSkillRegistrationStore, createInMemorySkillRegistrationStore } from "./skill-registration-store.ts"
 import { createNexumEventHub, type NexumEventHub } from "./events.ts"
 import { createFileExecutionStore, createInMemoryExecutionStore } from "./execution-store.ts"
+import { createFileSessionToolBindingStore, createInMemorySessionToolBindingStore } from "./session-tool-binding-store.ts"
 
 /** Runtime 需要的完整持久化能力组合。 */
 export interface NexumPersistence {
@@ -44,6 +46,7 @@ export interface NexumPersistence {
   readonly permissionPolicyStore: NexumPermissionPolicyStore
   readonly memory: MemoryPort
   readonly skillRegistrationStore: NexumSkillRegistrationStore
+  readonly sessionToolBindingStore: NexumSessionToolBindingStore
   readonly mcpConfigStore: McpServerConfigStore
   readonly mcpCredentialStore: McpCredentialStore
   readonly atomicDelete?: (sessionID: string) => Promise<void>
@@ -64,6 +67,7 @@ export interface FilePersistenceOptions {
   readonly mcpConfigFile?: string
   readonly mcpCredentialFile?: string
   readonly executionFile?: string
+  readonly sessionToolBindingFile?: string
 }
 
 /**
@@ -91,6 +95,9 @@ export function createFilePersistence(options: FilePersistenceOptions = {}): Nex
     skillRegistrationStore: createFileSkillRegistrationStore({
       filePath: options.skillRegistryFile ?? join(directory, "skills.json"),
     }),
+    sessionToolBindingStore: createFileSessionToolBindingStore({
+      filePath: options.sessionToolBindingFile ?? join(directory, "session-tool-bindings.json"),
+    }),
     mcpConfigStore: createFileMcpServerConfigStore({ filePath: options.mcpConfigFile ?? join(directory, "mcp-config.json") }),
     mcpCredentialStore: createFileMcpCredentialStore({
       filePath: options.mcpCredentialFile ?? join(directory, "mcp-credentials.json"),
@@ -117,6 +124,7 @@ export function createMemoryPersistence(): NexumPersistence {
     permissionPolicyStore: createInMemoryPermissionPolicyStore(),
     memory: createInMemoryMemory(),
     skillRegistrationStore: createInMemorySkillRegistrationStore(),
+    sessionToolBindingStore: createInMemorySessionToolBindingStore(),
     mcpConfigStore: createInMemoryMcpServerConfigStore(),
     mcpCredentialStore: createInMemoryMcpCredentialStore(),
   }

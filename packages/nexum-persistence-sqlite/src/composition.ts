@@ -13,6 +13,7 @@ import {
   createSqliteRolePromptStore,
   createSqliteSessionStore,
   createSqliteSkillRegistrationStore,
+  createSqliteSessionToolBindingStore,
 } from "./store.ts"
 
 export interface SqlitePersistenceOptions {
@@ -44,11 +45,12 @@ function composeSqlitePersistence(database: NexumSqliteDatabase): SqlitePersiste
     permissionPolicyStore: createSqlitePermissionPolicyStore(database.database),
     memory: createSqliteMemory(database.database),
     skillRegistrationStore: createSqliteSkillRegistrationStore(database.database),
+    sessionToolBindingStore: createSqliteSessionToolBindingStore(database.database),
     mcpConfigStore: createSqliteMcpServerConfigStore(database.database),
     mcpCredentialStore: createSqliteMcpCredentialStore(database.database),
     atomicDelete: async (sessionID) => {
       database.transaction(() => {
-        database.database.query("DELETE FROM nexum_record WHERE (namespace IN ('session', 'message') AND record_key = $sessionID) OR (namespace IN ('interaction', 'execution') AND (record_key = $sessionID OR json_extract(payload, '$.sessionID') = $sessionID))").run({ $sessionID: sessionID })
+        database.database.query("DELETE FROM nexum_record WHERE (namespace IN ('session', 'message') AND record_key = $sessionID) OR (namespace IN ('interaction', 'execution', 'session-tool-binding') AND (record_key = $sessionID OR json_extract(payload, '$.sessionID') = $sessionID))").run({ $sessionID: sessionID })
         void eventHub.delete(sessionID)
       })
     },

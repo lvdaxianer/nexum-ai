@@ -14,6 +14,6 @@ const persistence = createFilePersistence({ dataDirectory: ".nexum" })
 const runtime = createLocalRuntime({ persistence })
 ```
 
-Session、消息、事件、Permission、Memory、Skill 和 MCP 状态保存在同一数据目录下的独立文件中，支持原子写入和逐文件覆盖，适合本地 CLI 或单机应用。它不会自动把历史 JSON 迁移到 SQLite；生产部署要单独备份数据目录并限制权限。
+Session、消息、事件、Permission、Memory、Skill、MCP 和 Session Tool binding 元数据保存在同一数据目录下的独立文件中，支持原子写入和逐文件覆盖，适合本地 CLI 或单机应用。Session Tool 文件不保存执行函数、连接对象或凭据。它不会自动把历史 JSON 迁移到 SQLite；生产部署要单独备份数据目录并限制权限。
 
 仓库内开发：`bun test --cwd packages/nexum-persistence-file`、`bun run --cwd packages/nexum-persistence-file typecheck`。

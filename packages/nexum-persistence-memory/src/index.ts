@@ -15,3 +15,4 @@ export { createNexumRolePromptStore } from "@nexum/persistence/internal/role-pro
 export { createInMemorySessionStore } from "@nexum/persistence/internal/session-store"
 export { createInMemoryExecutionStore } from "@nexum/persistence/internal/execution-store"
 export { createInMemorySkillRegistrationStore } from "@nexum/persistence/internal/skill-registration-store"
+export { createInMemorySessionToolBindingStore } from "@nexum/persistence/internal/session-tool-binding-store"
