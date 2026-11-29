@@ -52,6 +52,7 @@ import {
   NEXUM_EXPERIMENTAL_API_PREFIX,
   type NexumMessage,
   type NexumSkillRegistryUpdateEventData,
+  type NexumSkillReference,
   type NexumSessionMessages,
 } from "@nexum/protocol"
 import { resolve } from "node:path"
@@ -978,7 +979,9 @@ async function activateSkill(
   }
   try {
     const text = ensureSkillMention(payload.text, skillID)
-    const prompt = await skillInvocation.resolve({ sessionID: payload.sessionID, text })
+    const start = text.indexOf(`@${skillID}`)
+    const skills: NexumSkillReference[] = [{ id: skillID, name: skillID, mention: { start, end: start + skillID.length + 1, text: `@${skillID}` } }]
+    const prompt = await skillInvocation.resolve({ sessionID: payload.sessionID, text, skills })
     return jsonResponse({ data: prompt }, traceId)
   } catch (error) {
     return skillInvocationErrorResponse(error, traceId)
@@ -1414,7 +1417,11 @@ function publicMessage(message: ModelMessage): NexumMessage {
     }
   }
   if (message.role === "user") {
-    return { role: "user", content: redactNexumSensitiveValue(message.content) as string }
+    return {
+      role: "user",
+      content: redactNexumSensitiveValue(message.content) as string,
+      ...(message.skills ? { skills: message.skills } : {}),
+    }
   }
   if (message.role === "tool") {
     return {
@@ -1536,7 +1543,11 @@ async function createPrompt(
     return errorResponse(400, "NEXUM_INVALID_REQUEST", "text 必须是非空字符串", traceId)
   }
 
-  const started = codingLoop.start?.({ sessionID, text: payload.text })
+  const skills = parseSkillReferences(payload.text, payload.skills, traceId)
+  if (skills instanceof Response) return skills
+
+  const input = { sessionID, text: payload.text, ...(skills ? { skills } : {}) }
+  const started = codingLoop.start?.(input)
   if (started) {
     if (!started.accepted) {
       return errorResponse(409, "NEXUM_SESSION_RUN_CONFLICT", "Session 当前正在运行，请等待本轮完成后再提交", traceId)
@@ -1561,10 +1572,46 @@ async function createPrompt(
     if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, traceId, error)
     return promptAdmissionError(error, traceId)
   }
-  void codingLoop.run({ sessionID, text: payload.text }).catch(() => {
+  void codingLoop.run(input).catch(() => {
     void sessionService.setStatus(sessionID, "failed").catch(() => undefined)
   })
   return jsonResponse({ data: { status: "accepted" } }, traceId)
+}
+
+/**
+ * 在 HTTP 边界校验调用方提交的结构化 Skill 引用。
+ * @param text 用户原始输入
+ * @param value 未解析的请求字段
+ * @param traceId 当前请求追踪 ID
+ * @returns 校验后的引用、未提供时的 undefined，或稳定的错误响应
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-29
+ */
+function parseSkillReferences(text: string, value: unknown, traceId: string): readonly NexumSkillReference[] | undefined | Response {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) return errorResponse(400, "NEXUM_INVALID_REQUEST", "skills 必须是数组", traceId)
+  const references = value.map((item) => parseSkillReference(text, item))
+  if (references.some((reference) => reference === undefined)) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "skills 包含无效的 Skill 引用", traceId)
+  }
+  return references.filter((reference): reference is NexumSkillReference => reference !== undefined)
+}
+
+/**
+ * 校验单个 Skill 引用的结构、文本范围和 ID 文本一致性。
+ * @param text 用户原始输入
+ * @param value 未解析的引用对象
+ * @returns 合法的结构化引用或 undefined
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-29
+ */
+function parseSkillReference(text: string, value: unknown): NexumSkillReference | undefined {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string" || !isRecord(value.mention)) return undefined
+  const mention = value.mention
+  if (typeof mention.start !== "number" || !Number.isInteger(mention.start) || mention.start < 0) return undefined
+  if (typeof mention.end !== "number" || !Number.isInteger(mention.end) || mention.end < mention.start) return undefined
+  if (typeof mention.text !== "string" || mention.text !== `@${value.id}` || text.slice(mention.start, mention.end) !== mention.text) return undefined
+  return { id: value.id, name: value.name, mention: { start: mention.start, end: mention.end, text: mention.text } }
 }
 
 /**

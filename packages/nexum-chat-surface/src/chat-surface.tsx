@@ -12,6 +12,7 @@ import type {
   NexumSession,
   NexumSessionMessages,
   NexumSkill,
+  NexumSkillReference,
 } from "./index"
 import { Marked } from "marked"
 import DOMPurify from "dompurify"
@@ -48,6 +49,63 @@ export type ChatItem = {
 }
 
 export type ChatSurfaceTheme = "light" | "dark"
+
+/**
+ * 根据编辑前后的文本变更同步 Skill 引用范围。
+ * @param previousText 编辑前的用户输入
+ * @param nextText 编辑后的用户输入
+ * @param references 已选中的结构化 Skill 引用
+ * @returns 仍然完整存在于新文本中的引用
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-29
+ */
+export function rebaseSkillReferences(
+  previousText: string,
+  nextText: string,
+  references: readonly NexumSkillReference[],
+): NexumSkillReference[] {
+  const prefixLength = commonPrefixLength(previousText, nextText)
+  const suffixLength = commonSuffixLength(previousText, nextText, prefixLength)
+  const oldEditEnd = previousText.length - suffixLength
+  const delta = nextText.length - previousText.length
+  return references.flatMap((reference) => {
+    const mention = reference.mention
+    if (mention.end <= prefixLength) return [reference]
+    if (mention.start < oldEditEnd) return []
+    const start = mention.start + delta
+    const end = mention.end + delta
+    return nextText.slice(start, end) === mention.text ? [{ ...reference, mention: { ...mention, start, end } }] : []
+  })
+}
+
+/**
+ * 计算两段文本从开头开始保持不变的字符数量。
+ * @param left 左侧文本
+ * @param right 右侧文本
+ * @returns 公共前缀长度
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-29
+ */
+function commonPrefixLength(left: string, right: string): number {
+  let index = 0
+  while (index < left.length && index < right.length && left[index] === right[index]) index += 1
+  return index
+}
+
+/**
+ * 计算两段文本在公共前缀之后的公共后缀长度，避免把编辑区域误算进后缀。
+ * @param left 左侧文本
+ * @param right 右侧文本
+ * @param prefixLength 已知公共前缀长度
+ * @returns 公共后缀长度
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-29
+ */
+function commonSuffixLength(left: string, right: string, prefixLength: number): number {
+  let index = 0
+  while (index < left.length - prefixLength && index < right.length - prefixLength && left[left.length - index - 1] === right[right.length - index - 1]) index += 1
+  return index
+}
 
 export type ChatSurfaceProps = {
   readonly sessionID: ChatSessionID
@@ -156,6 +214,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [questions, setQuestions] = createSignal<QuestionRequest[]>([])
   const [questionAnswers, setQuestionAnswers] = createSignal<Record<string, string[][]>>({})
   const [skills, setSkills] = createSignal<readonly NexumSkill[]>([])
+  const [selectedSkillReferences, setSelectedSkillReferences] = createSignal<NexumSkillReference[]>([])
   const [activeSkillIDs, setActiveSkillIDs] = createSignal<string[]>([])
   const [contextSources, setContextSources] = createSignal<ContextSource[]>([])
   const [historyBefore, setHistoryBefore] = createSignal<number | undefined>()
@@ -315,6 +374,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setQuestionAnswers({})
     setSkills([])
     setActiveSkillIDs([])
+    setSelectedSkillReferences([])
     setContextSources([])
     setHistoryBefore(undefined)
     setHistorySnapshot(undefined)
@@ -435,7 +495,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   async function sendPrompt() {
     const id = props.sessionID
-    const text = prompt().trim()
+    const rawText = prompt()
+    const text = rawText.trim()
+    const selectedSkills = rebaseSkillReferences(rawText, text, selectedSkillReferences())
     const file = fileContext()
     const finalText = file ? composeChatPrompt(text, file) : text
     if (!id || !text || busy() || fileBusy() || historyLoading() || inputLocked() || props.composerDisabledHint) return
@@ -444,16 +506,17 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const thinkingID = `thinking:${id}:${Date.now()}:${promptSequence++}`
     setChatItems((current) => [
       ...current,
-      userChatItem(finalText, `user:${Date.now()}:${promptSequence++}`, formatLocalTime()),
+      userChatItem(finalText, `user:${Date.now()}:${promptSequence++}`, formatLocalTime(), selectedSkills),
       thinkingChatItem(thinkingID),
     ])
-    setActiveSkillIDs(skillIDsFromText(text))
+    setActiveSkillIDs(selectedSkills.map((skill) => skill.id))
     setStatus("running")
     setContinueAvailable(false)
     setCanCancel(true)
     try {
-      await adapter.sendMessage({ sessionID: id, text: finalText })
+      await adapter.sendMessage({ sessionID: id, text: finalText, skills: selectedSkills })
       setPrompt("")
+      setSelectedSkillReferences([])
       clearFileContext()
       setNotice("消息已提交，等待运行事件")
       // Prompt admission can race the initial SSE subscription; replay from the last known sequence.
@@ -652,7 +715,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const match = value.match(/(?:^|\s)@([a-z0-9-]*)$/i)
     if (!match || match.index === undefined) return
     const tokenStart = match.index + (match[0].startsWith(" ") ? 1 : 0)
-    setPrompt(`${value.slice(0, tokenStart)}@${skill.id} `)
+    const nextValue = `${value.slice(0, tokenStart)}@${skill.id} `
+    const reference = { id: skill.id, name: skill.name, mention: { start: tokenStart, end: tokenStart + skill.id.length + 1, text: `@${skill.id}` } }
+    setPrompt(nextValue)
+    setSelectedSkillReferences((current) => [...rebaseSkillReferences(value, nextValue, current.filter((item) => item.id !== skill.id)), reference])
     setActiveSkillIDs((current) => (current.includes(skill.id) ? current : [...current, skill.id]))
   }
 
@@ -747,7 +813,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               </div>
             </Show>
             <Show when={activeSkillIDs().length > 0}><div class="nexum-chat-active-skills"><span>已附加</span><For each={activeSkillIDs()}>{(id) => <span class="nexum-chat-chip skill-chip">@{id}</span>}</For></div></Show>
-            <textarea aria-label="Coding Prompt" rows={3} value={prompt()} onInput={(event) => setPrompt(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() } }} placeholder={props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复，本轮完成后可继续输入…" : "描述下一步 Coding 任务…")} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+            <textarea aria-label="Coding Prompt" rows={3} value={prompt()} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setPrompt(nextValue) }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() } }} placeholder={props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复，本轮完成后可继续输入…" : "描述下一步 Coding 任务…")} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
             <div class="nexum-chat-composer-bar prompt-bar">
               <div class="nexum-chat-composer-info-row">
                 <Show when={props.model}>
@@ -896,7 +962,7 @@ function ReasoningView(props: { readonly item: ChatItem }) {
 export function historyItemsFromMessages(messages: NexumSessionMessages["messages"]): ChatItem[] {
   return messages.reduce<ChatItem[]>((items, entry) => {
     const message = entry.message
-    if (message.role === "user") return [...items, userChatItem(message.content, `history:user:${entry.index}`, "历史")]
+    if (message.role === "user") return [...items, userChatItem(message.content, `history:user:${entry.index}`, "历史", message.skills ?? [])]
     if (message.role === "assistant") {
       const next = [...items]
       if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: "模型思考", content: message.reasoningContent, status: "completed", localTime: "历史" })
@@ -909,7 +975,7 @@ export function historyItemsFromMessages(messages: NexumSessionMessages["message
   }, [])
 }
 
-function userChatItem(content: string, id: string, localTime: string): ChatItem {
+function userChatItem(content: string, id: string, localTime: string, skills: readonly NexumSkillReference[] = []): ChatItem {
   const display = parseChatPrompt(content)
   return {
     id,
@@ -918,7 +984,7 @@ function userChatItem(content: string, id: string, localTime: string): ChatItem 
     content: display.text,
     sourceContent: content,
     ...(display.fileName ? { attachmentName: display.fileName } : {}),
-    skillIDs: skillIDsFromText(display.text),
+    skillIDs: skills.map((skill) => skill.id),
     status: "completed",
     localTime,
   }
@@ -1056,10 +1122,6 @@ function execIcon(value: ChatStatus): string {
   if (value === "failed") return "✗"
   if (value === "cancelled") return "—"
   return "✓"
-}
-
-function skillIDsFromText(text: string): string[] {
-  return [...text.matchAll(/@([a-z0-9]+(?:-[a-z0-9]+)*)/gi)].map((match) => match[1]!).filter((id, index, values) => values.indexOf(id) === index)
 }
 
 function thinkingChatItem(id: string): ChatItem {

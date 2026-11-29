@@ -46,7 +46,7 @@ function registryFor(ids: readonly string[]): NexumSkillRegistry {
   }
 }
 
-test("parses @skill, preserves mention range, injects SKILL.md, and deduplicates", async () => {
+test("activates selected Skills, preserves mention range, injects SKILL.md, and deduplicates", async () => {
   const requests: Array<{ action: string; resource: string }> = []
   const permission: PermissionPort = {
     async evaluate(request) {
@@ -59,7 +59,15 @@ test("parses @skill, preserves mention range, injects SKILL.md, and deduplicates
     permission,
   })
 
-  const prompt = await invocation.resolve({ sessionID: "session-1", text: "请执行 @example-skill 再执行 @example-skill" })
+  const text = "请执行 @example-skill 再执行 @example-skill"
+  const prompt = await invocation.resolve({
+    sessionID: "session-1",
+    text,
+    skills: [
+      { id: "example-skill", name: "Example Skill", mention: { start: 4, end: 18, text: "@example-skill" } },
+      { id: "example-skill", name: "Example Skill", mention: { start: 24, end: 38, text: "@example-skill" } },
+    ],
+  })
 
   expect(prompt.skills).toHaveLength(1)
   expect(prompt.skills[0]).toMatchObject({
@@ -75,15 +83,29 @@ test("parses @skill, preserves mention range, injects SKILL.md, and deduplicates
   expect(requests).toEqual([{ action: "skill.use", resource: "example-skill" }])
 })
 
+test("does not activate a Skill when the text only explains the literal @skill", async () => {
+  const permission: PermissionPort = { async evaluate() { return "allow" } }
+  const invocation = createNexumSkillInvocationPort({ registry: registryFor(["known-skill"]), permission })
+
+  const prompt = await invocation.resolve({
+    sessionID: "session-1",
+    text: "这里的 @known-skill 只是说明文字",
+    skills: [],
+  })
+
+  expect(prompt.skills).toEqual([])
+  expect(prompt.systemMessages).toEqual([])
+})
+
 test("returns stable not-found and permission-denied invocation errors", async () => {
   const permission: PermissionPort = { async evaluate() { return "deny" } }
   const invocation = createNexumSkillInvocationPort({ registry: registryFor(["known-skill"]), permission })
 
-  await expect(invocation.resolve({ sessionID: "session-1", text: "@missing-skill" })).rejects.toMatchObject({
+  await expect(invocation.resolve({ sessionID: "session-1", text: "@missing-skill", skills: [{ id: "missing-skill", name: "missing-skill", mention: { start: 0, end: 13, text: "@missing-skill" } }] })).rejects.toMatchObject({
     code: "skill_not_found",
     skillID: "missing-skill",
   })
-  await expect(invocation.resolve({ sessionID: "session-1", text: "@known-skill" })).rejects.toMatchObject({
+  await expect(invocation.resolve({ sessionID: "session-1", text: "@known-skill", skills: [{ id: "known-skill", name: "known-skill", mention: { start: 0, end: 11, text: "@known-skill" } }] })).rejects.toMatchObject({
     code: "skill_permission_denied",
     skillID: "known-skill",
   })
@@ -109,11 +131,16 @@ test("attaches Skill system message before the user message and publishes activa
   await createNexumCodingLoop({ model, tool, permission, sessions, events: eventSink, skills }).run({
     sessionID: session.sessionID,
     text: "执行 @known-skill",
+    skills: [{ id: "known-skill", name: "known-skill", mention: { start: 3, end: 14, text: "@known-skill" } }],
   })
 
   expect(prompts[0]?.messages?.slice(0, 2)).toEqual([
     expect.objectContaining({ role: "system", sourceID: "skill:known-skill" }),
-    { role: "user", content: "执行 @known-skill" },
+    {
+      role: "user",
+      content: "执行 @known-skill",
+      skills: [{ id: "known-skill", name: "known-skill", mention: { start: 3, end: 14, text: "@known-skill" } }],
+    },
   ])
   expect(events).toEqual(["skill.activated", "model.attempt", "session.completed", "run.settled"])
 })
@@ -135,7 +162,11 @@ test("cancels a Skill activation waiting for permission", async () => {
   const eventSink: EventSink = { async publish(event) { events.push(event.type) } }
   const skills = createNexumSkillInvocationPort({ registry: registryFor(["known-skill"]), permission: broker })
   const loop = createNexumCodingLoop({ model, tool, permission: broker, sessions, events: eventSink, skills })
-  const run = loop.run({ sessionID: session.sessionID, text: "执行 @known-skill" })
+  const run = loop.run({
+    sessionID: session.sessionID,
+    text: "执行 @known-skill",
+    skills: [{ id: "known-skill", name: "known-skill", mention: { start: 3, end: 14, text: "@known-skill" } }],
+  })
 
   while ((await broker.list(session.sessionID)).length === 0) await Bun.sleep(1)
   await loop.cancel(session.sessionID)

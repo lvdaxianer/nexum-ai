@@ -15,4 +15,17 @@ function consume(event: NexumEvent) { /* 按事件类型更新 UI */ }
 
 Protocol 不依赖 Core、Server 或具体 UI，适合实现其他语言客户端、传输绑定和自定义 Surface。请求响应使用 `data` 与 `meta.protocolVersion`，事件使用序列号和 Session 标识；消费方应按事件事实建投影，不要解析展示文本猜状态。
 
+Session Prompt 的 `skills` 字段是显式的结构化 Skill 引用列表。每项包含 `id`、`name` 和原始 Prompt 中的 `mention` 范围；未传 `skills` 或传空数组都表示本次没有 Skill 激活。服务端不会因为普通文本出现 `@skill` 就自动激活。
+
+```json
+{
+  "text": "请执行 @dix-coding-workflow",
+  "skills": [{
+    "id": "dix-coding-workflow",
+    "name": "DIX Coding Workflow",
+    "mention": { "start": 4, "end": 24, "text": "@dix-coding-workflow" }
+  }]
+}
+```
+
 仓库内开发：`bun test --cwd packages/nexum-protocol`、`bun run --cwd packages/nexum-protocol typecheck`。

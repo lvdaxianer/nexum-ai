@@ -10,6 +10,16 @@ export interface NexumSkillMention {
   /** 包含 @ 前缀的原始 mention 文本。 */
   readonly text: string
 }
+
+/** 用户从 Skill 选择器中明确选中的引用。 */
+export interface NexumSkillReference {
+  /** Registry 中稳定的 Skill ID。 */
+  readonly id: string
+  /** UI 展示的 Skill 名称。 */
+  readonly name: string
+  /** 引用在原始用户输入中的范围。 */
+  readonly mention: NexumSkillMention
+}
 /** 一次 Skill 激活后附着到 Prompt 的内容。 */
 export interface NexumSkillAttachment {
   /** Registry 中稳定的 Skill ID。 */
@@ -43,6 +53,7 @@ export interface NexumSkillPrompt {
 export interface NexumSkillInvocationInput {
   readonly sessionID: string
   readonly text: string
+  readonly skills?: readonly NexumSkillReference[]
 }
 
 /** 可替换的 Skill 激活端口。 */
@@ -74,13 +85,11 @@ export interface NexumSkillInvocationOptions {
 /** 单个 Skill 激活的内部参数。 */
 interface SkillActivationInput {
   readonly sessionID: string
+  readonly skillID: string
   readonly mention: NexumSkillMention
   readonly summaries: readonly NexumSkillSummary[]
   readonly options: NexumSkillInvocationOptions
 }
-
-/** 用户输入中 Skill mention 的识别规则。 */
-const SKILL_MENTION = /@([a-z0-9]+(?:-[a-z0-9]+)*)/g
 
 /** Skill 主说明文件的固定相对路径。 */
 const SKILL_INSTRUCTION_FILE = "SKILL.md"
@@ -117,14 +126,13 @@ async function resolveSkillPrompt(
   input: NexumSkillInvocationInput,
   options: NexumSkillInvocationOptions,
 ): Promise<NexumSkillPrompt> {
-  // 先解析文本，再一次性读取摘要，避免在每个 mention 上重复扫描 Registry。
-  const mentions = parseSkillMentions(input.text)
-  const unique = deduplicateMentions(mentions)
+  // 只消费调用方显式提交的结构化引用，普通文本中的 @skill 不参与激活。
+  const unique = deduplicateReferences(input.skills ?? [])
   const summaries = await options.registry.list()
   const attachments: NexumSkillAttachment[] = []
   // 权限请求按 mention 顺序串行发出，保证 UI 的审批顺序稳定。
-  for (const mention of unique) {
-    attachments.push(await activateSkill({ sessionID: input.sessionID, mention, summaries, options }))
+  for (const reference of unique) {
+    attachments.push(await activateSkill({ sessionID: input.sessionID, skillID: reference.id, mention: reference.mention, summaries, options }))
   }
   // 系统消息按激活顺序生成，后续由 Coding Loop 放在用户消息之前。
   return {
@@ -134,35 +142,16 @@ async function resolveSkillPrompt(
 }
 
 /**
- * 提取合法 Skill ID 及原文范围。
- * @param text - 用户原始输入
- * @returns 按输入顺序排列的 mention
- * @author lvdaxianer@yeah.net
- * @date 2026-11-20
- */
-function parseSkillMentions(text: string): NexumSkillMention[] {
-  const mentions: NexumSkillMention[] = []
-  // matchAll 保留 UTF-16 下标，范围可直接回填到原始用户输入。
-  for (const match of text.matchAll(SKILL_MENTION)) {
-    const start = match.index ?? 0
-    const mentionText = match[0]
-    mentions.push({ start, end: start + mentionText.length, text: mentionText })
-  }
-  // 没有 mention 时返回空数组，调用方无需分支处理 undefined。
-  return mentions
-}
-
-/**
  * 按 Skill ID 去重而不改变首次出现顺序。
- * @param mentions - 原始 mention 列表
- * @returns 每个 Skill 的首次 mention
+ * @param references - 调用方明确选中的 Skill 引用
+ * @returns 每个 Skill 的首次引用
  * @author lvdaxianer@yeah.net
  * @date 2026-11-20
  */
-function deduplicateMentions(mentions: readonly NexumSkillMention[]): NexumSkillMention[] {
+function deduplicateReferences(references: readonly NexumSkillReference[]): NexumSkillReference[] {
   const seen = new Set<string>()
-  return mentions.filter((mention) => {
-    const id = mention.text.slice(1)
+  return references.filter((reference) => {
+    const id = reference.id
     // 重复 mention 只保留第一次，避免重复审批和重复注入上下文。
     if (seen.has(id)) return false
     seen.add(id)
@@ -178,7 +167,7 @@ function deduplicateMentions(mentions: readonly NexumSkillMention[]): NexumSkill
  * @date 2026-11-20
  */
 async function activateSkill(input: SkillActivationInput): Promise<NexumSkillAttachment> {
-  const id = input.mention.text.slice(1)
+  const id = input.skillID
   const summary = findSkillSummary(input.summaries, id)
   assertSkillReady(summary, id)
   await requestSkillPermission(input.options.permission, input.sessionID, id)

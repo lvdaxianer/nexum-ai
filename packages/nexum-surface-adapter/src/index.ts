@@ -6,6 +6,8 @@ import type {
   NexumQuestion,
   NexumSession,
   NexumSessionMessages,
+  NexumSkillMention,
+  NexumSkillReference,
   NexumSessionState,
   NexumSkill,
 } from "@nexum/client"
@@ -56,6 +58,7 @@ export type ChatEventSubscription = {
 export type ChatMessageInput = {
   readonly sessionID: ChatSessionID
   readonly text: string
+  readonly skills?: readonly NexumSkillReference[]
 }
 
 /** 回复权限请求的参数。 */
@@ -190,5 +193,7 @@ export type {
   NexumQuestion,
   NexumSession,
   NexumSessionMessages,
+  NexumSkillMention,
+  NexumSkillReference,
   NexumSkill,
 }

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import {
   NEXUM_DEFAULT_ROLE_PROMPT,
   NexumSessionError,
+  type NexumCodingLoopInput,
   type MessageStore,
   type SessionRecord,
   type SessionStore,
@@ -607,6 +608,44 @@ test("accepts a prompt and delegates it to the injected coding loop", async () =
     data: { status: "cancelled" },
     meta: { protocolVersion: "nexum.runtime.v1" },
   })
+})
+
+test("forwards only text-consistent structured Skill references", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-structured-skill-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const prompts: NexumCodingLoopInput[] = []
+  const server = await startNexumServer({
+    port: 0,
+    sessionService,
+    codingLoop: {
+      async run(input) {
+        prompts.push(input)
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+
+  const reference = { id: "known-skill", name: "Known Skill", mention: { start: 3, end: 15, text: "@known-skill" } }
+  const accepted = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "说明 @known-skill", skills: [reference] }),
+  })
+  const rejected = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "说明 @known-skill", skills: [{ ...reference, mention: { ...reference.mention, start: 2 } }] }),
+  })
+
+  expect(accepted.status).toBe(200)
+  expect(rejected.status).toBe(400)
+  expect(prompts[0]).toEqual({ sessionID: session.sessionID, text: "说明 @known-skill", skills: [reference] })
 })
 
 test("rejects cancellation after the session reaches a terminal status", async () => {

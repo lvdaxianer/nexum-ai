@@ -34,7 +34,7 @@ export type { NexumSkillRegistryErrorCode } from "./skill-registry.js"
 import type { MessageStore } from "./message-store.js"
 import { normalizeNexumToolRequest } from "./tools.js"
 import { NexumSkillInvocationError } from "./skill-invocation.js"
-import type { NexumSkillInvocationPort } from "./skill-invocation.js"
+import type { NexumSkillInvocationPort, NexumSkillReference } from "./skill-invocation.js"
 export {
   NEXUM_DEFAULT_ROLE_PROMPT,
   NexumRolePromptError,
@@ -68,7 +68,7 @@ export interface ModelToolCall {
 /** OpenAI-compatible Chat Completions 消息的内部表示。 */
 export type ModelMessage =
   | { readonly role: "system"; readonly content: string; readonly sourceID?: string }
-  | { readonly role: "user"; readonly content: string }
+  | { readonly role: "user"; readonly content: string; readonly skills?: readonly NexumSkillReference[] }
   | {
       readonly role: "assistant"
       readonly content?: string
@@ -491,6 +491,7 @@ function nextSessionTimestamp(previous: string): string {
 export interface NexumCodingLoopInput {
   readonly sessionID: string
   readonly text: string
+  readonly skills?: readonly NexumSkillReference[]
 }
 
 /** Coding Loop 的可替换运行依赖。 */
@@ -619,6 +620,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       throw new NexumRunError("not_continuable", "Session 没有可继续的上下文", input.sessionID)
     }
     const promptText = "mode" in input ? (lastMessage?.content ?? "") : input.text
+    const promptSkills = "mode" in input ? (lastMessage?.role === "user" ? lastMessage.skills ?? [] : []) : input.skills ?? []
     if (continuation && !promptText.trim()) {
       throw new NexumRunError("not_continuable", "Session 没有可继续的上下文", input.sessionID)
     }
@@ -675,7 +677,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     // canonicalHistory 只保存需要跨 Prompt 恢复的消息；modelMessages 在其基础上临时注入 skill 与项目上下文。
     let canonicalHistory: ModelMessage[] = continuation
       ? [...history]
-      : [...history, { role: "user", content: promptText }]
+      : [...history, { role: "user", content: promptText, ...(promptSkills.length > 0 ? { skills: promptSkills } : {}) }]
     let modelMessages: ModelMessage[] = [...canonicalHistory]
     let skillSystemMessages: readonly ModelMessage[] = []
     const temporarySourceIDs = new Set<string>()
@@ -724,7 +726,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       // 用户输入先进入 canonical 历史并立即落盘，避免后续临时注入污染历史。
       if (!continuation) await persist()
       const skillPrompt = options.skills
-        ? await options.skills.resolve({ sessionID: input.sessionID, text: promptText })
+        ? await options.skills.resolve({ sessionID: input.sessionID, text: promptText, skills: promptSkills })
         : { skills: [], systemMessages: [] }
       for (const skill of skillPrompt.skills) {
         await publish("skill.activated", {
@@ -1824,6 +1826,7 @@ export type {
   NexumSkillInvocationInput,
   NexumSkillInvocationOptions,
   NexumSkillInvocationPort,
+  NexumSkillReference,
   NexumSkillMention,
   NexumSkillPrompt,
   NexumSkillSystemMessage,
