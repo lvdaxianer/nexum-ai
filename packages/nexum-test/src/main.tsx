@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { Nexum } from "@nexum/client"
 import { ChatSurface } from "@nexum/chat-surface"
 import { Drawer } from "./drawer"
@@ -115,6 +115,8 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [rolePromptBusy, setRolePromptBusy] = createSignal(false)
   const [rolePromptState, setRolePromptState] = createSignal<ActionState>("idle")
   const [rolePromptMessage, setRolePromptMessage] = createSignal("")
+  /** 聊天列自定义宽度（CSS 值，空字符串 = 默认全宽），通过中缝拖拽把手调整。 */
+  const [chatCol, setChatCol] = createSignal(localStorage.getItem("nexum.chatCol") ?? "")
   const [policyPopoverOpen, setPolicyPopoverOpen] = createSignal(false)
   const [policyAnchorEl, setPolicyAnchorEl] = createSignal<HTMLElement>()
   const [policyRules, setPolicyRules] = createSignal<PermissionPolicyRule[]>([])
@@ -716,6 +718,61 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   }
 
   /**
+   * 浮层打开期间，composer 会因流式输出、提示行出现、按钮换行而整体移动。
+   * Kobalte/floating-ui 的 autoUpdate 对锚点纯位移的检测可能滞后或失效，
+   * 导致浮层停留在旧位置；这里轮询锚点位置，变化时触发 window resize
+   * 促使浮层重新定位。
+   */
+  createEffect(() => {
+    if (!policyPopoverOpen()) return
+    const anchor = policyAnchorEl()
+    if (!anchor) return
+    let last = anchor.getBoundingClientRect()
+    const timer = setInterval(() => {
+      const el = policyAnchorEl()
+      if (!el) return
+      const now = el.getBoundingClientRect()
+      if (now.x !== last.x || now.y !== last.y) {
+        window.dispatchEvent(new Event("resize"))
+        last = now
+      }
+    }, 150)
+    onCleanup(() => clearInterval(timer))
+  })
+
+  createEffect(() => {
+    const col = chatCol()
+    localStorage.setItem("nexum.chatCol", col)
+    document.documentElement.style.setProperty("--chat-col-px", col || "100vw")
+  })
+
+  /**
+   * 中缝拖拽把手：把聊天列宽度设为指针到侧栏右缘的距离（最小 360px），
+   * 双击把手恢复默认全宽。
+   */
+  function startChatColDrag(event: PointerEvent & { currentTarget: HTMLDivElement }) {
+    const shell = event.currentTarget.closest(".app-shell")
+    const sidebar = shell?.querySelector(".app-sidebar")
+    if (!shell || !sidebar) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    event.currentTarget.classList.add("is-dragging")
+    const onMove = (move: PointerEvent) => {
+      const sideRight = sidebar.getBoundingClientRect().right
+      const shellRight = shell.getBoundingClientRect().right
+      const min = 360
+      const width = Math.min(Math.max(move.clientX - sideRight, min), Math.max(min, shellRight - sideRight - 48))
+      setChatCol(`${Math.round(width)}px`)
+    }
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerup", onUp)
+      event.currentTarget.classList.remove("is-dragging")
+    }
+    window.addEventListener("pointermove", onMove)
+    window.addEventListener("pointerup", onUp)
+  }
+
+  /**
    * 读取全局策略与当前 Session 的覆盖策略。
    * @author lvdaxianer@yeah.net
    * @date 2026-11-22
@@ -1062,7 +1119,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
       placement="top-end"
       gutter={8}
     >
-      <main class="app-shell">
+      <main class="app-shell" style={{ "--chat-col": chatCol() || "1fr" }}>
         <Popover.Portal>
           <Popover.Content class="policy-popover">
             <div class="policy-pop-head">
@@ -1718,6 +1775,13 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
           {notice()}
         </div>
       </aside>
+
+      <div
+        class="chat-col-resizer"
+        title="拖动调整聊天区宽度，双击恢复全宽"
+        onDblClick={() => setChatCol("")}
+        onPointerDown={startChatColDrag}
+      />
 
       <section class="app-main" id="workspace">
         <section class="main-grid chat-surface-host">

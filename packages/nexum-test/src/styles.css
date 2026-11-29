@@ -74,7 +74,8 @@ strong {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  /* 聊天列宽度可通过中缝拖拽把手自定义（--chat-col，默认 1fr 全宽） */
+  grid-template-columns: 300px minmax(0, var(--chat-col, 1fr));
   height: 100vh;
   overflow: hidden;
 }
@@ -1187,11 +1188,46 @@ input[aria-invalid="true"]:focus {
 
 .app-main {
   display: flex;
+  position: relative;
   min-width: 0;
   height: 100vh;
   flex-direction: column;
   overflow: hidden;
   padding: 22px 30px 18px;
+}
+
+/* 侧栏与聊天区中缝的拖拽把手：拖动自定义聊天列宽度，双击恢复全宽。 */
+.chat-col-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  z-index: 90;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.chat-col-resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition: background 0.15s ease;
+}
+
+.chat-col-resizer:hover::after,
+.chat-col-resizer.is-dragging::after {
+  background: #138b8b;
+}
+
+@media (max-width: 720px) {
+  .chat-col-resizer {
+    display: none;
+  }
 }
 
 .topbar {
@@ -1538,6 +1574,33 @@ input[aria-invalid="true"]:focus {
 
   .perm-chip {
     min-height: 44px;
+  }
+}
+
+/* 聊天列自定义宽度时，权限浮层右缘贴齐锚点；锚点位于输入框卡片顶部行右端，
+   只需扣除卡片与面板内边距（约 110px），避免浮层溢出聊天卡片。
+   --chat-col-px 由拖拽把手同步到 <html>，默认 100vw 时该守卫不生效。 */
+@media (min-width: 721px) {
+  .policy-popover {
+    width: min(340px, calc(var(--chat-col-px, 100vw) - 110px));
+  }
+}
+
+@media (max-width: 720px) {
+  .policy-popover {
+    width: min(340px, calc(100vw - 32px));
+  }
+}
+
+/* 窄容器下精简 composer 顶部控制组：隐藏模式徽章与权限文字，只留图标，
+   避免控件行在 ≤480px 容器内溢出。 */
+@container (max-width: 480px) {
+  .composer-control-group .agent-mode-current {
+    display: none;
+  }
+
+  .composer-control-group .perm-chip-label {
+    display: none;
   }
 }
 
@@ -2449,7 +2512,7 @@ footer {
 
 @media (max-width: 1240px) {
   .app-shell {
-    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-columns: 264px minmax(0, var(--chat-col, 1fr));
   }
 
   .app-main {
