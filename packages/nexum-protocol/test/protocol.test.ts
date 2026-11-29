@@ -51,6 +51,7 @@ test("publishes typed reasoning events in the protocol contract", () => {
     "session.completed",
     "session.failed",
     "session.cancelled",
+    "run.usage",
     "run.settled",
   ])
 

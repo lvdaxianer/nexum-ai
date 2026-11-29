@@ -27,6 +27,7 @@ export const NEXUM_EVENT_TYPES = [
   "session.completed",
   "session.failed",
   "session.cancelled",
+  "run.usage",
   "run.settled",
 ] as const
 
@@ -74,10 +75,23 @@ export type NexumRunSettledEventData = {
   readonly result: "completed" | "failed" | "cancelled"
 }
 
+/** 一轮运行结算前的用量与上下文体量回报。 */
+export type NexumRunUsageEventData = {
+  /** 本轮所有模型调用的 prompt tokens 合计（provider 未上报时缺省）。 */
+  readonly promptTokens?: number
+  /** 本轮所有模型调用的 completion tokens 合计（provider 未上报时缺省）。 */
+  readonly completionTokens?: number
+  /** 本轮模型调用次数。 */
+  readonly modelCalls: number
+  /** 结算时会话上下文（含系统注入）的估算 token 数（未配置估算器时缺省）。 */
+  readonly contextTokens?: number
+}
+
 export type NexumEventDataByType = {
   "skill.updated": NexumSkillRegistryUpdateEventData
   "model.attempt": NexumModelAttemptEventData
   "model.retry": NexumModelRetryEventData
+  "run.usage": NexumRunUsageEventData
   "run.settled": NexumRunSettledEventData
 }
 
