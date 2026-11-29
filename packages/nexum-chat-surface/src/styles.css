@@ -21,6 +21,13 @@
   --nexum-chat-code-text: #e6edf4;
   --nexum-chat-request-bg: #fffaf3;
   --nexum-chat-shadow: rgba(20, 42, 68, 0.14);
+  /* 气泡对话式（D 方向） */
+  --nexum-chat-bubble-user-from: #0ea5a0;
+  --nexum-chat-bubble-user-to: #0b8a84;
+  --nexum-chat-bubble-user-color: #ffffff;
+  --nexum-chat-bubble-agent-bg: #ffffff;
+  --nexum-chat-shadow-soft: rgba(30, 40, 60, 0.08);
+  --nexum-chat-shadow-lift: rgba(30, 40, 60, 0.12);
   /* 形状、字阶与触控 */
   --nexum-chat-radius-sm: 8px;
   --nexum-chat-radius-md: 10px;
@@ -63,6 +70,12 @@
   --nexum-chat-code-text: #e6edf4 !important;
   --nexum-chat-request-bg: #fffaf3 !important;
   --nexum-chat-shadow: rgba(20, 42, 68, 0.14) !important;
+  --nexum-chat-bubble-user-from: #0ea5a0 !important;
+  --nexum-chat-bubble-user-to: #0b8a84 !important;
+  --nexum-chat-bubble-user-color: #ffffff !important;
+  --nexum-chat-bubble-agent-bg: #ffffff !important;
+  --nexum-chat-shadow-soft: rgba(30, 40, 60, 0.08) !important;
+  --nexum-chat-shadow-lift: rgba(30, 40, 60, 0.12) !important;
 }
 
 .nexum-chat-surface[data-theme="dark"] {
@@ -85,6 +98,12 @@
   --nexum-chat-code-text: #d8e4f0 !important;
   --nexum-chat-request-bg: rgba(223, 161, 78, 0.07) !important;
   --nexum-chat-shadow: rgba(0, 0, 0, 0.5) !important;
+  --nexum-chat-bubble-user-from: #0f766e !important;
+  --nexum-chat-bubble-user-to: #115e59 !important;
+  --nexum-chat-bubble-user-color: #ecfeff !important;
+  --nexum-chat-bubble-agent-bg: #12181f !important;
+  --nexum-chat-shadow-soft: rgba(0, 0, 0, 0.35) !important;
+  --nexum-chat-shadow-lift: rgba(0, 0, 0, 0.5) !important;
 }
 
 @media (pointer: coarse) {
@@ -260,8 +279,21 @@
 
 /* ===== 回合 ===== */
 
+@keyframes nexum-chat-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .nexum-chat-item {
-  margin: 0 auto 18px;
+  margin: 0 auto 16px;
+  animation: nexum-chat-rise 0.4s ease both;
 }
 
 .nexum-chat-turn {
@@ -275,17 +307,27 @@
   height: 30px;
   margin-top: 2px;
   border-radius: 50%;
-  background: var(--nexum-chat-accent-soft);
-  color: var(--nexum-chat-accent);
+  background: linear-gradient(135deg, var(--nexum-chat-bubble-user-from), var(--nexum-chat-bubble-user-to));
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px var(--nexum-chat-shadow-soft);
 }
 
+/* Agent 气泡主体（原 turn-main 角色）：白底卡片、左上角小圆角 */
 .nexum-chat-turn-main {
   flex: 1;
   min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--nexum-chat-border);
+  border-radius: 5px var(--nexum-chat-radius-lg) var(--nexum-chat-radius-lg) var(--nexum-chat-radius-lg);
+  background: var(--nexum-chat-bubble-agent-bg);
+  box-shadow: 0 2px 8px var(--nexum-chat-shadow-soft);
+  font-size: var(--nexum-chat-fs-copy);
+  line-height: 1.75;
 }
 
 .nexum-chat-turn-label {
@@ -338,7 +380,22 @@
   }
 }
 
-/* 用户气泡 */
+.nexum-chat-turn-label > span {
+  color: var(--nexum-chat-muted);
+}
+
+/* 流式输出光标：Agent 气泡尾部的闪烁竖条，结束后随元素移除 */
+.nexum-chat-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  background: var(--nexum-chat-accent);
+  animation: nexum-chat-pulse 0.9s ease-in-out infinite;
+}
+
+/* 用户气泡：右侧渐变气泡，右上角小圆角 */
 
 .nexum-chat-item.user {
   display: flex;
@@ -349,14 +406,31 @@
 }
 
 .nexum-chat-user-bubble {
-  max-width: 900px;
-  padding: 12px 15px;
-  border: 1px solid var(--nexum-chat-bubble-border);
-  border-radius: var(--nexum-chat-radius-lg) var(--nexum-chat-radius-lg) 4px var(--nexum-chat-radius-lg);
-  background: var(--nexum-chat-bubble-bg);
+  max-width: 78%;
+  padding: 11px 15px;
+  border: 0;
+  border-radius: var(--nexum-chat-radius-lg) 5px var(--nexum-chat-radius-lg) var(--nexum-chat-radius-lg);
+  background: linear-gradient(135deg, var(--nexum-chat-bubble-user-from), var(--nexum-chat-bubble-user-to));
+  color: var(--nexum-chat-bubble-user-color);
+  box-shadow: 0 3px 10px var(--nexum-chat-shadow-soft);
   font-size: var(--nexum-chat-fs-copy);
-  line-height: 1.65;
+  line-height: 1.7;
   overflow-wrap: anywhere;
+}
+
+.nexum-chat-user-bubble a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.nexum-chat-user-bubble pre {
+  background: rgba(0, 0, 0, 0.28);
+  color: #f2f6fa;
+}
+
+.nexum-chat-user-bubble .nexum-chat-chip {
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
 }
 
 .nexum-chat-user-attachment {
@@ -365,10 +439,10 @@
   gap: 5px;
   margin-top: 10px;
   padding: 5px 9px;
-  border: 1px solid var(--nexum-chat-bubble-border);
+  border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 999px;
-  background: var(--nexum-chat-bg);
-  color: var(--nexum-chat-muted);
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
   font-size: var(--nexum-chat-fs-meta);
 }
 
@@ -442,11 +516,19 @@
 
 /* ===== 思考过程 ===== */
 
+/* 思考与执行条目缩进对齐 Agent 气泡（30px 头像 + 10px 间距 + 2px 偏移） */
+.nexum-chat-item.reasoning,
+.nexum-chat-item.execution {
+  margin-left: 42px;
+}
+
 .nexum-chat-reasoning {
-  max-width: 960px;
+  max-width: 640px;
   border: 1px solid var(--nexum-chat-border);
-  border-radius: var(--nexum-chat-radius-md);
-  background: color-mix(in srgb, var(--nexum-chat-panel) 72%, transparent);
+  border-radius: 9px;
+  background: var(--nexum-chat-bubble-agent-bg);
+  box-shadow: 0 1px 4px var(--nexum-chat-shadow-soft);
+  overflow: hidden;
 }
 
 .nexum-chat-reasoning summary {
@@ -529,12 +611,13 @@
 .nexum-chat-status-item.thinking-status {
   justify-content: flex-start;
   gap: 8px;
-  margin: 0 0 8px;
+  margin: 0 0 8px 42px;
   padding: 9px 12px;
-  max-width: 960px;
+  max-width: 640px;
   border: 1px solid var(--nexum-chat-border);
-  border-radius: var(--nexum-chat-radius-md);
-  background: color-mix(in srgb, var(--nexum-chat-panel) 72%, transparent);
+  border-radius: 9px;
+  background: var(--nexum-chat-bubble-agent-bg);
+  box-shadow: 0 1px 4px var(--nexum-chat-shadow-soft);
 }
 
 .nexum-chat-status-item.thinking-status::before,
@@ -562,12 +645,19 @@
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  max-width: 960px;
-  padding: 9px 12px;
+  max-width: 640px;
+  padding: 8px 12px;
   border: 1px solid var(--nexum-chat-border);
-  border-radius: var(--nexum-chat-radius-md);
-  background: color-mix(in srgb, var(--nexum-chat-panel) 85%, transparent);
+  border-radius: 9px;
+  background: var(--nexum-chat-bubble-agent-bg);
+  box-shadow: 0 1px 4px var(--nexum-chat-shadow-soft);
   font-size: 12px;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.nexum-chat-execution:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px var(--nexum-chat-shadow-soft);
 }
 
 .nexum-chat-exec-icon {
@@ -773,9 +863,23 @@
 }
 
 .nexum-chat-primary {
-  border-color: var(--nexum-chat-accent);
-  background: var(--nexum-chat-accent);
-  color: #ffffff;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--nexum-chat-bubble-user-from), var(--nexum-chat-bubble-user-to));
+  color: var(--nexum-chat-bubble-user-color);
+  font-weight: 600;
+  box-shadow: 0 4px 12px var(--nexum-chat-shadow-lift);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.nexum-chat-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 7px 18px var(--nexum-chat-shadow-lift);
+  filter: brightness(1.04);
+}
+
+.nexum-chat-primary:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 /* ===== 输入区 ===== */
@@ -796,9 +900,9 @@
 
 .nexum-chat-composer-card {
   border: 1px solid var(--nexum-chat-border);
-  border-radius: 16px;
+  border-radius: 22px;
   background: var(--nexum-chat-bg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--nexum-chat-shadow) 45%, transparent);
+  box-shadow: 0 6px 24px var(--nexum-chat-shadow-soft);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1227,6 +1331,16 @@
     display: none;
   }
 
+  /* 头像列隐藏后，思考/执行条目不再缩进 */
+  .nexum-chat-item.reasoning,
+  .nexum-chat-item.execution {
+    margin-left: 0;
+  }
+
+  .nexum-chat-status-item.thinking-status {
+    margin-left: 0;
+  }
+
   .nexum-chat-turn-label {
     margin-bottom: 5px;
   }
@@ -1235,5 +1349,17 @@
   .nexum-chat-composer-top {
     flex-wrap: wrap;
     row-gap: 6px;
+  }
+}
+
+/* ===== 动效降级 ===== */
+
+@media (prefers-reduced-motion: reduce) {
+  .nexum-chat-surface *,
+  .nexum-chat-surface *::before,
+  .nexum-chat-surface *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
   }
 }

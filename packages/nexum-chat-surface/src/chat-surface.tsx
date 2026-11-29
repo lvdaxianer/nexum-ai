@@ -906,15 +906,15 @@ function ChatItemView(props: { readonly item: ChatItem }) {
               <span aria-hidden="true">📄</span> 已附加文件：{props.item.attachmentName}
             </div>
           </Show>
+          <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
         </div>
         <div class="nexum-chat-user-meta">{props.item.localTime} · {statusLabel(props.item.status)}</div>
-        <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
       </article>
     </Match>
     <Match when={props.item.kind === "assistant"}>
       <article class={`nexum-chat-item chat-message assistant status-${props.item.status}`}>
         <div class="nexum-chat-turn">
-          <div class="nexum-chat-avatar" aria-hidden="true">✦</div>
+          <div class="nexum-chat-avatar" aria-hidden="true">N</div>
           <div class="nexum-chat-turn-main">
             <div class="nexum-chat-turn-label">
               <strong>{props.item.title}</strong>
@@ -924,6 +924,9 @@ function ChatItemView(props: { readonly item: ChatItem }) {
               </Show>
             </div>
             <MarkdownView class="nexum-chat-copy" content={props.item.content ?? ""} />
+            <Show when={props.item.status === "streaming"}>
+              <span class="nexum-chat-cursor" aria-hidden="true" />
+            </Show>
             <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
           </div>
         </div>

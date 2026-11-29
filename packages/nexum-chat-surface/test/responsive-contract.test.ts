@@ -14,3 +14,12 @@ test("ChatSurface composer keeps actions usable in narrow containers", async () 
   expect(styles).toContain("min-height: var(--nexum-chat-tap-min)")
   expect(styles).not.toContain(".nexum-chat-composer-top { display: none")
 })
+
+test("ChatSurface bubble theme exposes user/agent bubble and motion tokens", async () => {
+  const styles = await Bun.file(`${import.meta.dir}/../src/styles.css`).text()
+  expect(styles).toContain("--nexum-chat-bubble-user-from")
+  expect(styles).toContain("--nexum-chat-bubble-agent-bg")
+  expect(styles).toContain('data-theme="dark"')
+  expect(styles).toContain(".nexum-chat-cursor")
+  expect(styles).toContain("prefers-reduced-motion")
+})
