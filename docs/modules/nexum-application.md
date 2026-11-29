@@ -28,6 +28,7 @@ await runtime.close()
 | `createSqliteRuntime(options?)` | SQLite transactions and durable recovery |
 | `createDefaultRuntime` | Alias for the local default runtime |
 | `createNexumQuestionPort`, `createNexumSkillRegistry`, `createNexumToolRegistry` | Compose application services |
+| `createNexumSessionToolRuntime` | Resolve Skill Tool declarations into a lazy Session catalog |
 
 ### Common options
 
@@ -41,10 +42,11 @@ await runtime.close()
 | `databasePath` | SQLite database path |
 | `host`, `sandbox` | File/Shell capabilities and safety boundary |
 | `skillRoots` | Skill discovery directories |
+| `skillToolProviders` | Host-registered local, MCP, HTTP, or other Skill Tool Providers |
 | `mcp` | Inject an MCP port |
 | `persistence` | Replace the complete default storage composition |
 
-The most common members are `sessionService`, `codingLoop`, `rolePrompt`,
+The most common members are `sessionService`, `codingLoop`, `sessionToolRuntime`, `rolePrompt`,
 `permissionBroker`, `questionPort`, `eventHub`, and `messageStore`. See the
 [Session guide](../capabilities/session.md) for the next call after creating a
 Runtime.

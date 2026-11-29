@@ -65,13 +65,29 @@ Skill 源文件：外部取消注册不会删除；内置删除操作会删除�
 
 Skill 原文进入本轮模型上下文，不进入普通 canonical history。Skill 触发的 shell、读写和外部调用仍必须经过正常 Tool/Permission 边界，Skill 不能绕过沙箱或权限。
 
-## 4. 页面和 API 行为
+## 4. Session Tool 声明与 Provider
+
+Skill 可以在 `SKILL.md` frontmatter 声明多个 Provider 的 Tool：
+
+```yaml
+tools:
+  - provider: dix
+    names: [dx_create_dip, dx_validate_dip]
+```
+
+声明只描述“需要什么”；Tool 实现由宿主通过 `skillToolProviders` 注册。Provider 可以封装本地函数、MCP 或 HTTP，并在 Session 的 Tool catalog 解析时才懒加载。Provider 的 `execute` 仍经过现有 Permission、取消、超时和事件边界。
+
+Session binding 只持久化 Skill/Provider/Tool names、digest、revision 和 status 等元数据，不保存函数、连接对象或凭据。每次模型请求前，Runtime 合并全局 Tool 与当前 Session Tool；同名时全局 Tool 优先。Skill 从 `A/B/C` 更新为 `A/D` 后，下一次请求立即看到 `A/D`，历史消息不需要改写。
+
+完整的 local、MCP、HTTP Provider 示例见 [Skill Session Tool 案例](../examples/session-tool-runtime.md)。
+
+## 5. 页面和 API 行为
 
 页面加载 Skill 列表后支持 `@` 建议、选择和已附加 chip；发送 Prompt 后根据 `skill.activated` 或 `skill.failed` 更新运行时间线。校验失败保留诊断，并允许 refresh；内置显示“删除 Skill”，外部显示“取消注册”，两者都要确认且失败后保留可操作行。
 
 对应 HTTP 操作包括列表、详情、注册、刷新、校验、激活、取消注册和删除内置源目录。外部项目新增 Skill 时提交 `{ "address": "/path/to/skill" }` 到 `POST /api/nexum/skills/register`；内置取消注册返回 `NEXUM_SKILL_BUILTIN`，外部删除源目录返回 `NEXUM_SKILL_SOURCE_NOT_REMOVABLE`；端点字段与错误码见 [Nexum HTTP API](../../../apis/zh-CN/nexum.md)。
 
-## 5. 相关入口
+## 6. 相关入口
 
 - [Skill Registry 规范](../../../openspec/specs/headless-skill-registry/spec.md)
 - [Skill 控制规范](../../../openspec/specs/headless-skill-control/spec.md)

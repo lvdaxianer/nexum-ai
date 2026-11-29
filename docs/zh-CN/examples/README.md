@@ -11,6 +11,7 @@
 | [本地文件持久化](local-file-runtime.md)          | 想保存 Session，重启后继续使用 | Application + File Persistence + Model             |
 | [SQLite + HTTP/SSE 服务](sqlite-http-runtime.md) | 想让 Web、桌面端或其他语言接入 | Application + SQLite + Server + Protocol + Client  |
 | [接入聊天 UI](chat-surface.md)                   | 想快速得到一个可嵌入的聊天界面 | Client + Protocol + Surface Adapter + Chat Surface |
+| [Skill Session Tool](session-tool-runtime.md)     | 想让 Skill 挂载懒加载 Tool    | Skill + Application + Provider + Persistence       |
 
 ## 怎么选择
 
