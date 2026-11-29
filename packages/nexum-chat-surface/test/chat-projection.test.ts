@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NexumEvent } from "../src/index.ts"
-import { composeChatPrompt, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, projectChatEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
+import { composeChatPrompt, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
 import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatStateSnapshot } from "../src/index.ts"
 
@@ -187,10 +187,42 @@ test("ChatSurface projects a tool timeout with a recovery-oriented message", () 
   })
 })
 
-function event(type: NexumEvent["type"], data: Record<string, unknown>, sequence: number, occurredAt = "2026-11-24T00:00:00.000Z"): NexumEvent {
+test("ChatSurface orders delayed earlier-run events before a newly sent message", () => {
+  // 事件流补放上一轮输出期间用户发出了新消息：乐观用户消息先追加，
+  // 随后到达的旧运行事件（occurredAt 更早）必须排序落回该消息之前。
+  const userMessage: ChatItem = {
+    id: "user:1",
+    kind: "user",
+    title: "用户",
+    content: "新问题",
+    status: "completed",
+    localTime: "11:09",
+    at: new Date("2026-11-24T00:09:00.000Z").getTime(),
+  }
+  const delayedPreviousRun = projectChatEvent(
+    [userMessage],
+    event("assistant.text", { content: "上一轮回答" }, 40, "2026-11-24T00:01:00.000Z"),
+  )
+  expect(delayedPreviousRun.find((item) => item.kind === "assistant")?.at).toBe(new Date("2026-11-24T00:01:00.000Z").getTime())
+  const ordered = orderChatItems(delayedPreviousRun)
+  expect(ordered.map((item) => item.kind)).toEqual(["assistant", "user"])
+
+  // 新运行自身的事件（occurredAt 晚于发送时刻）仍排在新消息之后。
+  const newRunEvent = projectChatEvent(
+    delayedPreviousRun,
+    event("assistant.text", { content: "新回答" }, 50, "2026-11-24T00:09:05.000Z", "run_002"),
+  )
+  expect(orderChatItems(newRunEvent).map((item) => [item.kind, item.content])).toEqual([
+    ["assistant", "上一轮回答"],
+    ["user", "新问题"],
+    ["assistant", "新回答"],
+  ])
+})
+
+function event(type: NexumEvent["type"], data: Record<string, unknown>, sequence: number, occurredAt = "2026-11-24T00:00:00.000Z", runID = "run_001"): NexumEvent {
   return {
     eventID: `event_${sequence}`,
-    runID: "run_001",
+    runID,
     type,
     sessionID: "session_001",
     sequence,

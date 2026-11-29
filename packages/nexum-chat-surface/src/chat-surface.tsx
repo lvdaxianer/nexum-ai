@@ -46,6 +46,8 @@ export type ChatItem = {
   readonly status: ChatStatus
   readonly localTime: string
   readonly eventType?: string
+  /** 排序时间戳（ms）：历史项为 0，事件项取 occurredAt，本地乐观项取发送时刻。 */
+  readonly at?: number
 }
 
 export type ChatSurfaceTheme = "light" | "dark"
@@ -504,10 +506,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setBusy(true)
     setFollowTail(true)
     const thinkingID = `thinking:${id}:${Date.now()}:${promptSequence++}`
+    const sentAt = Date.now()
     setChatItems((current) => [
       ...current,
-      userChatItem(finalText, `user:${Date.now()}:${promptSequence++}`, formatLocalTime(), selectedSkills),
-      thinkingChatItem(thinkingID),
+      { ...userChatItem(finalText, `user:${Date.now()}:${promptSequence++}`, formatLocalTime(), selectedSkills), at: sentAt },
+      { ...thinkingChatItem(thinkingID), at: sentAt },
     ])
     setActiveSkillIDs(selectedSkills.map((skill) => skill.id))
     setStatus("running")
@@ -528,7 +531,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     } catch (error) {
       setStatus("failed")
       setCanCancel(false)
-      setChatItems((current) => [...current.filter((item) => item.id !== thinkingID), failureChatItem(messageFrom(error, "消息发送失败"))])
+      setChatItems((current) => [...current.filter((item) => item.id !== thinkingID), { ...failureChatItem(messageFrom(error, "消息发送失败")), at: Date.now() }])
       setNotice(messageFrom(error, "消息发送失败，请重试"))
     } finally {
       setBusy(false)
@@ -761,7 +764,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               <div class="nexum-chat-error" role="alert"><span>{historyError()}</span><button type="button" onClick={() => void initialize(props.sessionID, lifecycle)}>重试</button></div>
             </Show>
             <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? "Session 已就绪" : "等待 Session"}</strong><p>{props.sessionID ? "在下方输入第一个任务，Agent 的输出会实时显示在这里。" : "宿主传入 sessionID 后即可开始聊天。"}</p></div>}>
-              <For each={chatItems()}>{(item) => <ChatItemView item={item} />}</For>
+              <For each={orderChatItems(chatItems())}>{(item) => <ChatItemView item={item} />}</For>
             </Show>
           </div>
         </div>
@@ -960,19 +963,29 @@ function ReasoningView(props: { readonly item: ChatItem }) {
 }
 
 export function historyItemsFromMessages(messages: NexumSessionMessages["messages"]): ChatItem[] {
+  // 历史项统一 at=0：稳定排序时全部位于任何实时项之前，页间相对顺序由数组合并保持。
   return messages.reduce<ChatItem[]>((items, entry) => {
     const message = entry.message
-    if (message.role === "user") return [...items, userChatItem(message.content, `history:user:${entry.index}`, "历史", message.skills ?? [])]
+    if (message.role === "user") return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, "历史", message.skills ?? []), at: 0 }]
     if (message.role === "assistant") {
       const next = [...items]
-      if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: "模型思考", content: message.reasoningContent, status: "completed", localTime: "历史" })
-      if (message.content !== undefined) next.push({ id: `history:assistant:${entry.index}`, kind: "assistant", title: "Agent", content: message.content, status: "completed", localTime: "历史" })
-      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `工具调用 · ${toolCall.name}`, content: "历史工具调用", detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: "历史" }))
+      if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: "模型思考", content: message.reasoningContent, status: "completed", localTime: "历史", at: 0 })
+      if (message.content !== undefined) next.push({ id: `history:assistant:${entry.index}`, kind: "assistant", title: "Agent", content: message.content, status: "completed", localTime: "历史", at: 0 })
+      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `工具调用 · ${toolCall.name}`, content: "历史工具调用", detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: "历史", at: 0 }))
       return next
     }
-    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: "工具结果", content: compactSummary(message.content) || "工具执行完成", detail: message.content, status: "completed", localTime: "历史" }]
-    return [...items, { id: `history:system:${entry.index}`, kind: "execution", title: message.sourceID === "context:summary" ? "上下文压缩摘要" : "系统上下文", content: message.sourceID === "context:summary" ? "已保存的上下文压缩摘要" : "已保存的系统消息", detail: message.content, status: "completed", localTime: "历史" }]
+    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: "工具结果", content: compactSummary(message.content) || "工具执行完成", detail: message.content, status: "completed", localTime: "历史", at: 0 }]
+    return [...items, { id: `history:system:${entry.index}`, kind: "execution", title: message.sourceID === "context:summary" ? "上下文压缩摘要" : "系统上下文", content: message.sourceID === "context:summary" ? "已保存的上下文压缩摘要" : "已保存的系统消息", detail: message.content, status: "completed", localTime: "历史", at: 0 }]
   }, [])
+}
+
+/**
+ * 按时间戳稳定排序聊天项。延迟到达的旧运行事件（occurredAt 早于新发送的消息）
+ * 在排序时自动落回旧输出之前，避免事件补放把新消息顶到上一轮输出上方。
+ * 未带时间戳的本地项（待处理交互等）排在最后。
+ */
+export function orderChatItems(items: readonly ChatItem[]): ChatItem[] {
+  return [...items].sort((a, b) => (a.at ?? Number.MAX_SAFE_INTEGER) - (b.at ?? Number.MAX_SAFE_INTEGER))
 }
 
 function userChatItem(content: string, id: string, localTime: string, skills: readonly NexumSkillReference[] = []): ChatItem {
@@ -1040,6 +1053,14 @@ export function mergeHistoryItems(current: readonly ChatItem[], incoming: readon
 }
 
 export function projectChatEvent(items: ChatItem[], event: NexumEvent): ChatItem[] {
+  const existingIDs = new Set(items.map((item) => item.id))
+  const at = Date.parse(event.occurredAt)
+  const next = projectChatEventChanges(items, event)
+  if (Number.isNaN(at)) return next
+  return next.map((item) => (existingIDs.has(item.id) || item.at !== undefined ? item : { ...item, at }))
+}
+
+function projectChatEventChanges(items: ChatItem[], event: NexumEvent): ChatItem[] {
   const data = eventDataOf(event.data)
   const timestamp = formatLocalTime(event.occurredAt)
   const detail = JSON.stringify(data, null, 2)
