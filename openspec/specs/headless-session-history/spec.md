@@ -45,6 +45,30 @@
 - **WHEN** Core 曾为模型请求注入角色提示词、Skill 或项目上下文
 - **THEN** 消息历史不包含这些临时内容的原文，也不包含任何模型凭据
 
+### Requirement: Session history SHALL preserve selected Skill metadata without Skill source text
+
+Canonical user messages and their public history representation SHALL preserve the selected Skill ID, display name and mention range when one was explicitly submitted. History reconstruction SHALL not infer Skill metadata by scanning the user message text and SHALL not expose Skill instruction content.
+
+#### Scenario: Restore a selected Skill
+
+- **GIVEN** a canonical user message was submitted with a structured `@review` Skill record
+- **WHEN** a client loads the Session history
+- **THEN** the user message contains the selected Skill metadata and its mention range
+- **AND** the history does not contain the Skill instruction file contents
+
+#### Scenario: Restore plain `@skill` text
+
+- **GIVEN** a canonical user message contains explanatory text with `@review` but was submitted with no Skill record
+- **WHEN** a client loads the Session history
+- **THEN** the message contains no Skill metadata for `review`
+- **AND** the client renders the text as ordinary user content
+
+#### Scenario: Preserve metadata through pagination
+
+- **GIVEN** a selected Skill message is returned on an earlier history page
+- **WHEN** the client loads that page using the existing cursor and snapshot
+- **THEN** the selected Skill metadata remains attached to the same user message without duplication
+
 ### Requirement: 页面恢复并滚动浏览消息历史
 
 页面选择或刷新 Session 时 SHALL 加载最新消息；用户滚动到对话顶部时 SHALL 加载更早消息，并在加载期间保留当前已展示内容。
