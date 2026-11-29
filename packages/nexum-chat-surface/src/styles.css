@@ -519,6 +519,74 @@
   color: var(--nexum-chat-accent);
 }
 
+.nexum-chat-copy h3 {
+  margin: 14px 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--nexum-chat-accent);
+  font-size: 13px;
+  line-height: 1.4;
+  opacity: 0.9;
+}
+
+.nexum-chat-copy blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--nexum-chat-border);
+  border-radius: 0 var(--nexum-chat-radius-sm) var(--nexum-chat-radius-sm) 0;
+  background: var(--nexum-chat-panel);
+  color: var(--nexum-chat-muted);
+}
+
+.nexum-chat-copy code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--nexum-chat-accent-soft);
+  color: var(--nexum-chat-accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+}
+
+.nexum-chat-copy pre code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+
+.nexum-chat-copy table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 10px 0;
+  border-collapse: collapse;
+}
+
+.nexum-chat-copy thead th {
+  padding: 6px 14px;
+  border: 1px solid var(--nexum-chat-border);
+  background: var(--nexum-chat-accent-soft);
+  color: var(--nexum-chat-text);
+  font-size: var(--nexum-chat-fs-meta);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.nexum-chat-copy tbody td {
+  padding: 7px 14px;
+  border: 1px solid var(--nexum-chat-border);
+  vertical-align: top;
+}
+
+.nexum-chat-copy tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--nexum-chat-panel) 55%, transparent);
+}
+
+.nexum-chat-copy tbody tr:hover td {
+  background: var(--nexum-chat-accent-soft);
+}
+
 /* ===== 思考过程 ===== */
 
 /* 思考与执行条目缩进对齐 Agent 气泡（30px 头像 + 10px 间距 + 2px 偏移） */
