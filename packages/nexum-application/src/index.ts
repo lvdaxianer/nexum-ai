@@ -40,6 +40,7 @@ import {
   type NexumRolePromptStore,
   type NexumSkillRegistrationStore,
   type NexumRuntime,
+  type ModelMessage,
   type SessionStore,
 } from "@nexum/core"
 import { createNexumQuestionPort } from "./context.ts"
@@ -93,6 +94,8 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly shellTimeoutMs?: number
   readonly shellCleanupTimeoutMs?: number
   readonly model?: ModelPort
+  /** 上下文 token 估算器，结算时随 run.usage 上报；缺省使用应用层的字符启发式估算。 */
+  readonly estimateContextTokens?: (messages: readonly ModelMessage[]) => number
   readonly modelConfig?: NexumModelConfigStore
   readonly rolePrompt?: NexumRolePromptStore
   readonly sessions?: NexumSessionService
@@ -208,6 +211,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     skills: skillInvocation,
     rolePrompt,
     toolTimeoutMs: options.toolTimeoutMs,
+    estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
   }
   const model = options.model ?? createOpenAICompatibleModelPort({ config: modelConfig })
   const modelProbe = options.modelProbe ?? createNexumModelProbePort({ model })
@@ -413,6 +417,27 @@ function comparableMcpConfig(config: McpServerConfig): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/**
+ * 默认的上下文 token 估算器：CJK 字符按 1 token、其余按 4 字符 1 token，
+ * 覆盖消息正文与工具调用参数。仅用于 run.usage 遥测展示，不触发压缩。
+ */
+function estimateContextTokensByChars(messages: readonly ModelMessage[]): number {
+  let units = 0
+  for (const message of messages) {
+    units += tokenUnitsOf(message.content ?? "")
+    if (message.role === "assistant" && message.toolCalls) units += tokenUnitsOf(JSON.stringify(message.toolCalls))
+  }
+  return Math.round(units)
+}
+
+function tokenUnitsOf(text: string): number {
+  let units = 0
+  for (const char of text) {
+    units += (char.codePointAt(0) ?? 0) > 0x2e7f ? 1 : 0.25
+  }
+  return units
 }
 
 export const createDefaultRuntime = createLocalRuntime
