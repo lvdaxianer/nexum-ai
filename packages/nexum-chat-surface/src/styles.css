@@ -1207,6 +1207,12 @@
   color: var(--nexum-chat-muted);
 }
 
+.nexum-chat-usage {
+  color: var(--nexum-chat-muted);
+  font-size: var(--nexum-chat-fs-meta);
+  white-space: nowrap;
+}
+
 /* ===== 断点：平板 481–719px ===== */
 
 @container (min-width: 481px) and (max-width: 719px) {

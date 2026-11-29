@@ -224,6 +224,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [questionAnswers, setQuestionAnswers] = createSignal<Record<string, string[][]>>({})
   const [skills, setSkills] = createSignal<readonly NexumSkill[]>([])
   const [selectedSkillReferences, setSelectedSkillReferences] = createSignal<NexumSkillReference[]>([])
+  /** 会话级 token 用量累计（run.usage 事件累加）与最新上下文估算 token 数。 */
+  const [tokenUsage, setTokenUsage] = createSignal({ prompt: 0, completion: 0, calls: 0 })
+  const [contextTokens, setContextTokens] = createSignal<number | undefined>(undefined)
   /** @ 建议列表的高亮项（↑↓ 移动）与 Esc 关闭标记（输入变化时重置）。 */
   const [activeSuggestion, setActiveSuggestion] = createSignal(0)
   const [suggestionsDismissed, setSuggestionsDismissed] = createSignal(false)
@@ -348,6 +351,15 @@ export function ChatSurface(props: ChatSurfaceProps) {
         seen.add(event.eventID)
         seenEventIDs.set(id, seen)
         eventSequences.set(id, event.sequence)
+        if (event.type === "run.usage") {
+          const data = eventDataOf(event.data)
+          const prompt = typeof data.promptTokens === "number" ? data.promptTokens : 0
+          const completion = typeof data.completionTokens === "number" ? data.completionTokens : 0
+          const calls = typeof data.modelCalls === "number" ? data.modelCalls : 0
+          setTokenUsage((current) => ({ prompt: current.prompt + prompt, completion: current.completion + completion, calls: current.calls + calls }))
+          if (typeof data.contextTokens === "number") setContextTokens(data.contextTokens)
+          continue
+        }
         setChatItems((current) => projectChatEvent(current, event))
         applyEventState(event, id, currentLifecycle)
       }
@@ -390,6 +402,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setStatus(id ? "idle" : "no session")
     setChatItems([])
     renderedItemIDs.clear()
+    setTokenUsage({ prompt: 0, completion: 0, calls: 0 })
+    setContextTokens(undefined)
     setFollowTail(true)
     setPermissions([])
     setQuestions([])
@@ -898,7 +912,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         </div>
       </div>
 
-      <div class="nexum-chat-footer"><span>{notice()}</span><Show when={contextSources().length > 0}><span>上下文来源 {contextSources().length}</span><For each={contextSources()}>{(source) => <span class="nexum-chat-context-source">{source.path}</span>}</For></Show><div><span class={`nexum-chat-status-pill pill-${statusPillClass(status())}`}>{statusLabel(status())}</span><Show when={continueAvailable()}><button type="button" class="nexum-chat-button" disabled={continueBusy()} onClick={() => void continueRun()}>继续运行</button></Show></div></div>
+      <div class="nexum-chat-footer"><span>{notice()}</span><Show when={contextSources().length > 0}><span>上下文来源 {contextSources().length}</span><For each={contextSources()}>{(source) => <span class="nexum-chat-context-source">{source.path}</span>}</For></Show><Show when={tokenUsage().calls > 0}><span class="nexum-chat-usage">Token {formatTokenCount(tokenUsage().prompt + tokenUsage().completion)} · 输入 {formatTokenCount(tokenUsage().prompt)} · 输出 {formatTokenCount(tokenUsage().completion)}{contextTokens() !== undefined ? ` · 上下文 ~${formatTokenCount(contextTokens() ?? 0)}` : ""}</span></Show><div><span class={`nexum-chat-status-pill pill-${statusPillClass(status())}`}>{statusLabel(status())}</span><Show when={continueAvailable()}><button type="button" class="nexum-chat-button" disabled={continueBusy()} onClick={() => void continueRun()}>继续运行</button></Show></div></div>
     </section>
   )
 }
@@ -1167,6 +1181,12 @@ function eventDataOf(data: unknown): Record<string, unknown> {
 
 function stringValue(value: unknown): string {
   return typeof value === "string" ? value : ""
+}
+
+/** token 数展示：过万转 k 保留一位小数，其余千分位。 */
+function formatTokenCount(value: number): string {
+  if (value >= 10000) return `${(value / 1000).toFixed(1)}k`
+  return value.toLocaleString("en-US")
 }
 
 function formatLocalTime(value = new Date().toISOString()): string {
