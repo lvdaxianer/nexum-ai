@@ -217,6 +217,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [questionAnswers, setQuestionAnswers] = createSignal<Record<string, string[][]>>({})
   const [skills, setSkills] = createSignal<readonly NexumSkill[]>([])
   const [selectedSkillReferences, setSelectedSkillReferences] = createSignal<NexumSkillReference[]>([])
+  /** @ 建议列表的高亮项（↑↓ 移动）与 Esc 关闭标记（输入变化时重置）。 */
+  const [activeSuggestion, setActiveSuggestion] = createSignal(0)
+  const [suggestionsDismissed, setSuggestionsDismissed] = createSignal(false)
   const [activeSkillIDs, setActiveSkillIDs] = createSignal<string[]>([])
   const [contextSources, setContextSources] = createSignal<ContextSource[]>([])
   const [historyBefore, setHistoryBefore] = createSignal<number | undefined>()
@@ -250,12 +253,21 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   const inputLocked = createMemo(() => ["running", "retrying", "awaiting permission", "awaiting question"].includes(status()))
   const skillSuggestions = createMemo(() => {
+    if (suggestionsDismissed()) return []
     const match = prompt().match(/(?:^|\s)@([a-z0-9-]*)$/i)
     if (!match) return []
     const query = match[1]?.toLowerCase() ?? ""
     return skills()
       .filter((skill) => skill.status === "ready" && skill.id.toLowerCase().includes(query))
-      .slice(0, 5)
+  })
+
+  /** 建议列表高亮变化时，把高亮项滚动到可视区域内。 */
+  createEffect(() => {
+    activeSuggestion()
+    if (skillSuggestions().length === 0) return
+    queueMicrotask(() => {
+      surfaceRoot?.querySelector(".nexum-chat-suggestions button.is-active")?.scrollIntoView({ block: "nearest" })
+    })
   })
 
   createEffect(() => {
@@ -520,6 +532,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       await adapter.sendMessage({ sessionID: id, text: finalText, skills: selectedSkills })
       setPrompt("")
       setSelectedSkillReferences([])
+      setActiveSkillIDs([])
       clearFileContext()
       setNotice("消息已提交，等待运行事件")
       // Prompt admission can race the initial SSE subscription; replay from the last known sequence.
@@ -725,6 +738,18 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setActiveSkillIDs((current) => (current.includes(skill.id) ? current : [...current, skill.id]))
   }
 
+  /** 移除已附加的 Skill：从输入文本、结构化引用和 chip 列表中一并去掉。 */
+  function removeActiveSkill(id: string) {
+    const reference = selectedSkillReferences().find((item) => item.id === id)
+    if (!reference) return
+    const value = prompt()
+    const nextValue = value.slice(0, reference.mention.start) + value.slice(reference.mention.end)
+    const remaining = rebaseSkillReferences(value, nextValue, selectedSkillReferences().filter((item) => item.id !== id))
+    setPrompt(nextValue)
+    setSelectedSkillReferences(remaining)
+    setActiveSkillIDs(remaining.map((item) => item.id))
+  }
+
   function handleScroll(element: HTMLDivElement) {
     setFollowTail(element.scrollHeight - element.scrollTop - element.clientHeight < 96)
     if (element.scrollTop <= 96 && historyHasMore() && !historyLoading()) void loadEarlierHistory(element)
@@ -794,7 +819,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
       <div class="nexum-chat-composer">
         <div class="nexum-chat-composer-inner">
-          <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label="Skill 建议"><For each={skillSuggestions()}>{(skill) => <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span>@{skill.id}</span><small>{skill.description}</small></button>}</For></div></Show>
+          <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label="Skill 建议"><For each={skillSuggestions()}>{(skill, index) => <button type="button" role="option" classList={{ "is-active": index() === activeSuggestion() % skillSuggestions().length }} aria-selected={index() === activeSuggestion() % skillSuggestions().length} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span class="nexum-chat-suggestion-name">@{skill.id}</span><small class="nexum-chat-suggestion-desc">{skill.description}</small></button>}</For></div></Show>
           <div class="nexum-chat-composer-card">
             <Show when={fileContext() || fileBusy() || fileError()}>
               <div class="nexum-chat-file-status" aria-live="polite">
@@ -815,44 +840,51 @@ export function ChatSurface(props: ChatSurfaceProps) {
                 </Show>
               </div>
             </Show>
-            <Show when={activeSkillIDs().length > 0}><div class="nexum-chat-active-skills"><span>已附加</span><For each={activeSkillIDs()}>{(id) => <span class="nexum-chat-chip skill-chip">@{id}</span>}</For></div></Show>
-            <textarea aria-label="Coding Prompt" rows={3} value={prompt()} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setPrompt(nextValue) }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() } }} placeholder={props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复，本轮完成后可继续输入…" : "描述下一步 Coding 任务…")} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
-            <div class="nexum-chat-composer-bar prompt-bar">
-              <div class="nexum-chat-composer-info-row">
-                <Show when={props.model}>
-                  <span class="nexum-chat-model" title={`当前模型：${props.model}`}>
-                    <span aria-hidden="true">◈</span>
-                    {props.model}
-                  </span>
-                </Show>
-                <span class="nexum-chat-hint" classList={{ "is-blocked": Boolean(props.composerDisabledHint) }}>
-                  {props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复" : (<><span class="hint-enter">Enter 发送<span class="hint-sep"> · </span></span><span class="hint-shift">Shift+Enter 换行 · </span>@ 引用 Skill</>))}
+            <Show when={activeSkillIDs().length > 0}><div class="nexum-chat-active-skills"><span>已附加</span><For each={activeSkillIDs()}>{(id) => <span class="nexum-chat-chip skill-chip">@{id}<button type="button" class="nexum-chat-file-remove" aria-label={`移除 Skill ${id}`} title="移除 Skill" disabled={busy() || inputLocked()} onClick={() => removeActiveSkill(id)}>✕</button></span>}</For></div></Show>
+            <div class="nexum-chat-composer-top">
+              <Show when={props.model}>
+                <span class="nexum-chat-model" title={`当前模型：${props.model}`}>
+                  <span aria-hidden="true">◈</span>
+                  {props.model}
                 </span>
-              </div>
-              <div class="nexum-chat-composer-action-row">
-                <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={CHAT_FILE_ACCEPT} aria-label="选择 Markdown 或纯文本文件" tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
-                <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label="上传 Markdown 或纯文本文件">
-                  <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? "读取中…" : "上传文件"}
-                </button>
-                <Show when={props.composerExtras}>
-                  <span class="nexum-chat-composer-extras">{props.composerExtras}</span>
+              </Show>
+              <Show when={props.composerExtras}>
+                <span class="nexum-chat-composer-extras">{props.composerExtras}</span>
+              </Show>
+            </div>
+            <textarea aria-label="Coding Prompt" rows={3} value={prompt()} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setActiveSuggestion(0); setSuggestionsDismissed(false); setPrompt(nextValue) }} onKeyDown={(event) => {
+              const suggestions = skillSuggestions()
+              if (suggestions.length > 0 && !event.isComposing) {
+                if (event.key === "ArrowDown") { event.preventDefault(); setActiveSuggestion((index) => (index + 1) % suggestions.length); return }
+                if (event.key === "ArrowUp") { event.preventDefault(); setActiveSuggestion((index) => (index - 1 + suggestions.length) % suggestions.length); return }
+                if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); selectSkill(suggestions[activeSuggestion() % suggestions.length]); return }
+                if (event.key === "Escape") { event.preventDefault(); setSuggestionsDismissed(true); return }
+              }
+              if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() }
+            }} placeholder={props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复，本轮完成后可继续输入…" : "描述下一步 Coding 任务…")} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+            <div class="nexum-chat-composer-bar prompt-bar">
+              <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={CHAT_FILE_ACCEPT} aria-label="选择 Markdown 或纯文本文件" tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+              <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label="上传 Markdown 或纯文本文件">
+                <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? "读取中…" : "上传文件"}
+              </button>
+              <span class="nexum-chat-hint" classList={{ "is-blocked": Boolean(props.composerDisabledHint) }}>
+                {props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复" : (<><span class="hint-enter">Enter 发送<span class="hint-sep"> · </span></span><span class="hint-shift">Shift+Enter 换行 · </span>@ 引用 Skill</>))}
+              </span>
+              <Show when={props.sessionID && canCancel()}>
+                <Show
+                  when={!cancelConfirmOpen()}
+                  fallback={
+                    <span class="nexum-chat-confirm">
+                      <span>确认取消运行？</span>
+                      <button type="button" class="is-danger" onClick={() => void cancelRun()} disabled={cancelBusy()}>确认</button>
+                      <button type="button" onClick={() => setCancelConfirmOpen(false)}>返回</button>
+                    </span>
+                  }
+                >
+                  <button type="button" class="nexum-chat-button is-danger" onClick={() => setCancelConfirmOpen(true)}>取消运行</button>
                 </Show>
-                <Show when={props.sessionID && canCancel()}>
-                  <Show
-                    when={!cancelConfirmOpen()}
-                    fallback={
-                      <span class="nexum-chat-confirm">
-                        <span>确认取消运行？</span>
-                        <button type="button" class="is-danger" onClick={() => void cancelRun()} disabled={cancelBusy()}>确认</button>
-                        <button type="button" onClick={() => setCancelConfirmOpen(false)}>返回</button>
-                      </span>
-                    }
-                  >
-                    <button type="button" class="nexum-chat-button is-danger" onClick={() => setCancelConfirmOpen(true)}>取消运行</button>
-                  </Show>
-                </Show>
-                <button type="button" class="nexum-chat-primary" aria-label="发送 Prompt" disabled={!props.sessionID || !prompt().trim() || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} onClick={() => void sendPrompt()}>{busy() ? "发送中…" : "发送"}</button>
-              </div>
+              </Show>
+              <button type="button" class="nexum-chat-primary" aria-label="发送 Prompt" disabled={!props.sessionID || !prompt().trim() || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} onClick={() => void sendPrompt()}>{busy() ? "发送中…" : "发送"}</button>
             </div>
           </div>
         </div>

@@ -621,11 +621,19 @@
 
 .nexum-chat-chip {
   display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--nexum-chat-accent-soft);
   color: var(--nexum-chat-accent);
   font-size: 11px;
+}
+
+.nexum-chat-chip .nexum-chat-file-remove {
+  width: 14px;
+  height: 14px;
+  font-size: 8px;
 }
 
 /* ===== 空态与加载 ===== */
@@ -821,35 +829,28 @@
   box-shadow: none;
 }
 
+.nexum-chat-composer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px 0;
+}
+
 .nexum-chat-composer-bar {
   justify-content: space-between;
   padding: 4px 10px 10px;
   gap: 8px;
 }
 
-.nexum-chat-composer-info-row,
-.nexum-chat-composer-action-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 8px;
-}
-
-.nexum-chat-composer-info-row {
-  flex: 1 1 240px;
-}
-
-.nexum-chat-composer-action-row {
-  flex: 0 1 auto;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-
-.nexum-chat-composer-action-row > button,
-.nexum-chat-composer-action-row > .nexum-chat-composer-extras,
-.nexum-chat-composer-action-row > .nexum-chat-confirm {
+.nexum-chat-composer-bar > button,
+.nexum-chat-composer-bar > .nexum-chat-confirm {
   flex: 0 0 auto;
+}
+
+.nexum-chat-composer-bar > .nexum-chat-primary {
+  margin-left: auto;
 }
 
 .nexum-chat-hint {
@@ -1022,7 +1023,9 @@
   z-index: 2;
   display: grid;
   gap: 3px;
+  max-height: 300px;
   padding: 6px;
+  overflow-y: auto;
   border: 1px solid var(--nexum-chat-border);
   border-radius: var(--nexum-chat-radius-md);
   background: var(--nexum-chat-bg);
@@ -1030,8 +1033,9 @@
 }
 
 .nexum-chat-suggestions button {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   padding: 8px 10px;
   border: 0;
   border-radius: 7px;
@@ -1039,7 +1043,22 @@
   text-align: left;
 }
 
-.nexum-chat-suggestions button:hover {
+.nexum-chat-suggestion-name {
+  flex: 0 0 auto;
+}
+
+.nexum-chat-suggestion-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--nexum-chat-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-suggestions button:hover,
+.nexum-chat-suggestions button.is-active {
   background: var(--nexum-chat-accent-soft);
 }
 
@@ -1191,22 +1210,12 @@
   }
 
   .nexum-chat-composer-bar {
-    display: grid;
-    justify-content: stretch;
-    gap: 8px;
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
-  .nexum-chat-composer-info-row,
-  .nexum-chat-composer-action-row {
-    width: 100%;
-  }
-
-  .nexum-chat-composer-action-row {
-    justify-content: flex-start;
-  }
-
-  .nexum-chat-hint .hint-enter,
-  .nexum-chat-hint .hint-shift {
+  /* 提示文案在窄容器下隐藏，占位符已给出同等信息，避免独占一行。 */
+  .nexum-chat-composer-bar > .nexum-chat-hint {
     display: none;
   }
 }
@@ -1222,7 +1231,9 @@
     margin-bottom: 5px;
   }
 
-  .nexum-chat-hint {
-    display: none;
+  /* 顶部控件行允许折行，避免模型 chip + 模式控件超出卡片。 */
+  .nexum-chat-composer-top {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 }
