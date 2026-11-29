@@ -54,6 +54,18 @@ export type ChatEventSubscription = {
   readonly headers?: NexumEventOptions["headers"]
 }
 
+/** ChatSurface 的 Agent 模式。 */
+export type ChatAgentMode = "plan" | "build"
+
+/** ChatSurface 的全局权限模式。 */
+export type ChatPermissionMode = "ask" | "balanced" | "full"
+
+/** 权限模式快照：当前模式与逐次审批「始终允许」产生的具体放行规则数量。 */
+export type ChatPermissionModeSnapshot = {
+  readonly mode: ChatPermissionMode
+  readonly extraGrants: number
+}
+
 /** 发送用户消息的请求参数。 */
 export type ChatMessageInput = {
   readonly sessionID: ChatSessionID
@@ -103,6 +115,12 @@ export interface ChatProtocolAdapter {
   cancelRun(sessionID: ChatSessionID): Promise<void>
   /** 继续一个可继续的会话运行。 */
   continueRun(sessionID: ChatSessionID): Promise<void>
+  /** 切换会话 Agent 模式；提供后输入栏内置 Plan/Build 开关，无需宿主注入。 */
+  setMode?(input: { readonly sessionID: ChatSessionID; readonly mode: ChatAgentMode }): Promise<void>
+  /** 读取全局权限模式；提供后输入栏内置权限 chip 与设置弹层。 */
+  loadPermissionMode?(sessionID: ChatSessionID): Promise<ChatPermissionModeSnapshot>
+  /** 应用全局权限模式。 */
+  applyPermissionMode?(input: { readonly sessionID: ChatSessionID; readonly mode: ChatPermissionMode }): Promise<void>
 }
 
 /** ChatSurface 对外暴露的稳定协议错误。 */
@@ -161,7 +179,80 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     continueRun: async (sessionID) => {
       await readData(client.experimental.nexum.session.continue({ sessionID }))
     },
+    setMode: async (input) => {
+      await readData(client.experimental.nexum.session.setMode(input))
+    },
+    loadPermissionMode: (sessionID) => loadPermissionModeSnapshot(resolvePolicyBaseUrl(options), sessionID),
+    applyPermissionMode: (input) => applyPermissionMode(resolvePolicyBaseUrl(options), input.sessionID, input.mode),
   }
+}
+
+/** 权限策略规则的最小形状（仅组件推导模式所需字段）。 */
+type PermissionPolicyRuleShape = {
+  readonly scope: string
+  readonly resource: string
+  readonly effect: string
+}
+
+const ANY_TOOL_ACTION = "*"
+/** 智能审批模式下仍要逐次询问的风险命令模式。 */
+const DANGEROUS_ASK_RESOURCES: readonly string[] = ["rm *", "sudo *", "mv *", "dd *", "chmod *", "chown *"]
+
+/** 从全局规则推导权限模式：allow `*` 之外带 ask 规则为智能，仅 allow `*` 为完全访问，其余回落到每次询问。 */
+export function summarizePermissionRules(rules: readonly PermissionPolicyRuleShape[]): ChatPermissionModeSnapshot {
+  const global = rules.filter((rule) => rule.scope === "global")
+  const mode: ChatPermissionMode = !global.some((rule) => rule.resource === ANY_TOOL_ACTION && rule.effect === "allow")
+    ? "ask"
+    : global.some((rule) => rule.effect === "ask") ? "balanced" : "full"
+  const extraGrants = global.filter((rule) => {
+    if (rule.resource === ANY_TOOL_ACTION && rule.effect === "allow") return false
+    return !(mode === "balanced" && rule.effect === "ask" && DANGEROUS_ASK_RESOURCES.includes(rule.resource))
+  }).length
+  return { mode, extraGrants }
+}
+
+type PermissionPolicyRule = PermissionPolicyRuleShape & { readonly id: string }
+
+function resolvePolicyBaseUrl(options: NexumClientOptions): string {
+  const configured = options.baseUrl
+  const location = (globalThis as { location?: { protocol: string; hostname: string } }).location
+  const base = configured ?? (location ? `${location.protocol}//${location.hostname}:4097` : "http://127.0.0.1:4097")
+  return base.replace(/\/$/, "")
+}
+
+async function loadPermissionModeSnapshot(apiBaseUrl: string, sessionID: string): Promise<ChatPermissionModeSnapshot> {
+  const query = sessionID ? `?sessionID=${encodeURIComponent(sessionID)}` : ""
+  const data = await requestPolicy<{ rules: PermissionPolicyRule[] }>(apiBaseUrl, `/api/nexum/permission/policy${query}`)
+  return summarizePermissionRules(data.rules)
+}
+
+async function applyPermissionMode(apiBaseUrl: string, sessionID: string, mode: ChatPermissionMode): Promise<void> {
+  const query = sessionID ? `?sessionID=${encodeURIComponent(sessionID)}` : ""
+  const data = await requestPolicy<{ rules: PermissionPolicyRule[] }>(apiBaseUrl, `/api/nexum/permission/policy${query}`)
+  const global = data.rules.filter((rule) => rule.scope === "global")
+  await Promise.all(global.map((rule) =>
+    requestPolicy(apiBaseUrl, `/api/nexum/permission/policy/${encodeURIComponent(rule.id)}`, { method: "DELETE" }),
+  ))
+  if (mode !== "ask") await createPermissionPolicyRule(apiBaseUrl, ANY_TOOL_ACTION, "allow")
+  if (mode === "balanced") await Promise.all(DANGEROUS_ASK_RESOURCES.map((resource) => createPermissionPolicyRule(apiBaseUrl, resource, "ask")))
+}
+
+async function createPermissionPolicyRule(apiBaseUrl: string, resource: string, effect: "allow" | "ask"): Promise<void> {
+  await requestPolicy(apiBaseUrl, "/api/nexum/permission/policy", {
+    method: "POST",
+    body: JSON.stringify({ action: ANY_TOOL_ACTION, resource, effect, scope: "global" }),
+  })
+}
+
+async function requestPolicy<T>(apiBaseUrl: string, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init.headers ?? {}) },
+  })
+  const payload = (await response.json().catch(() => undefined)) as { data?: T; message?: string } | undefined
+  if (!response.ok) throw new Error(payload?.message ?? "权限策略请求失败")
+  if (payload?.data === undefined) throw new Error("权限策略响应缺少数据")
+  return payload.data
 }
 
 type NexumClient = ReturnType<typeof Nexum.make>
