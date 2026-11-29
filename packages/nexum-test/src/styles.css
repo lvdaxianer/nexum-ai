@@ -930,111 +930,6 @@ input[aria-invalid="true"]:focus {
   animation: pulse 2.4s ease-in-out infinite;
 }
 
-/* 权限模式下拉浮层 */
-.policy-popover {
-  z-index: 60;
-  width: 340px;
-  max-height: 70vh;
-  overflow-y: auto;
-  padding: 14px;
-  border: 1px solid #dde4ec;
-  border-radius: 14px;
-  background: #ffffff;
-  box-shadow:
-    0 12px 32px rgba(16, 42, 67, 0.16),
-    0 2px 6px rgba(16, 42, 67, 0.08);
-  animation: pop-in 160ms ease both;
-}
-
-.policy-pop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.policy-pop-head strong {
-  color: #1c2a3c;
-  font-size: 13.5px;
-}
-
-.policy-pop-close {
-  width: 26px;
-  height: 26px;
-}
-
-.policy-mode-list {
-  display: grid;
-  gap: 6px;
-}
-
-.policy-mode-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
-  border: 1px solid #e2e8ee;
-  border-radius: 10px;
-  background: #fbfcfd;
-  text-align: left;
-}
-
-.policy-mode-option:hover:not(:disabled) {
-  border-color: #b9d8d6;
-  background: #f4faf9;
-}
-
-.policy-mode-option.is-active {
-  border-color: #1b9b9a;
-  background: #edf8f7;
-}
-
-.policy-mode-icon {
-  flex: 0 0 auto;
-  font-size: 15px;
-}
-
-.policy-mode-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.policy-mode-copy strong {
-  color: #33465c;
-  font-size: 12.5px;
-}
-
-.policy-mode-option.is-active .policy-mode-copy strong {
-  color: #0c6f70;
-}
-
-.policy-mode-copy small {
-  color: #8b98a8;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.policy-mode-check {
-  margin-left: auto;
-  flex: 0 0 auto;
-  color: #1b9b9a;
-  font-weight: 700;
-}
-
-.policy-pop-extra {
-  margin: 10px 2px 0;
-  color: #93a1b1;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.policy-popover .field-error {
-  margin: 10px 2px 0;
-}
-
 @keyframes pop-in {
   from {
     opacity: 0;
@@ -1417,83 +1312,6 @@ input[aria-invalid="true"]:focus {
   min-height: 0;
 }
 
-/* 聊天输入栏内的 Agent/权限控制（由宿主注入 ChatSurface 的 composerExtras 插槽） */
-.composer-control-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.agent-mode-current {
-  display: inline-flex;
-  min-height: 28px;
-  align-items: center;
-  padding: 4px 8px;
-  border-radius: 7px;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  transition:
-    background-color 180ms ease,
-    color 180ms ease;
-}
-
-.agent-mode-current-plan {
-  background: #e5f8f5;
-  color: #0d7778;
-}
-
-.agent-mode-current-build {
-  background: #eef3f9;
-  color: #365f87;
-}
-
-.agent-mode-toggle {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border: 1px solid #e2e7ee;
-  border-radius: 999px;
-  background: #f0f2f6;
-  box-shadow: inset 0 1px 2px rgba(30, 40, 60, 0.05);
-  transition: opacity 160ms ease;
-}
-
-.agent-mode-toggle.is-switching {
-  opacity: 0.6;
-}
-
-.agent-mode-button {
-  min-height: 26px;
-  padding: 4px 13px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: #637287;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    background-color 180ms ease,
-    color 180ms ease,
-    box-shadow 180ms ease;
-}
-
-.agent-mode-button:hover:not(:disabled) {
-  color: #138b8b;
-}
-
-.agent-mode-button.is-active {
-  background: #ffffff;
-  color: #0d9488;
-  box-shadow: 0 1px 5px rgba(30, 40, 60, 0.14);
-}
-
-.agent-mode-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
 
 .session-mode-field {
   margin: 0;
@@ -1553,61 +1371,8 @@ input[aria-invalid="true"]:focus {
   line-height: 1.4;
 }
 
-.perm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 1px solid #d9e0e8;
-  border-radius: 999px;
-  background: #f7f9fc;
-  color: #1b2a3d;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.perm-chip:hover {
-  border-color: #138b8b;
-  color: #138b8b;
-}
 
 @media (pointer: coarse) {
-  .agent-mode-button {
-    min-height: 40px;
-  }
-
-  .perm-chip {
-    min-height: 44px;
-  }
-}
-
-/* 聊天列自定义宽度时，权限浮层右缘贴齐锚点；锚点位于输入框卡片顶部行右端，
-   只需扣除卡片与面板内边距（约 110px），避免浮层溢出聊天卡片。
-   --chat-col-px 由拖拽把手同步到 <html>，默认 100vw 时该守卫不生效。 */
-@media (min-width: 721px) {
-  .policy-popover {
-    width: min(340px, calc(var(--chat-col-px, 100vw) - 110px));
-  }
-}
-
-@media (max-width: 720px) {
-  .policy-popover {
-    width: min(340px, calc(100vw - 32px));
-  }
-}
-
-/* 窄容器下精简 composer 顶部控制组：隐藏模式徽章与权限文字，只留图标，
-   避免控件行在 ≤480px 容器内溢出。 */
-@container (max-width: 480px) {
-  .composer-control-group .agent-mode-current {
-    display: none;
-  }
-
-  .composer-control-group .perm-chip-label {
-    display: none;
-  }
 }
 
 .conversation-panel {
@@ -2769,14 +2534,7 @@ footer {
 }
 
 :root[data-theme="dark"] .session-mode-plan,
-:root[data-theme="dark"] .agent-mode-current-plan {
-  border-color: var(--d-accent);
-  background: var(--d-accent-soft);
-  color: var(--d-accent);
-}
-
-:root[data-theme="dark"] .session-mode-build,
-:root[data-theme="dark"] .agent-mode-current-build {
+:root[data-theme="dark"] .session-mode-build {
   border-color: var(--d-border);
   background: var(--d-panel);
   color: var(--d-muted);
@@ -2985,30 +2743,7 @@ footer {
   color: var(--d-accent);
 }
 
-:root[data-theme="dark"] .perm-chip {
-  border-color: var(--d-border);
-  background: var(--d-panel-2);
-  color: var(--d-text);
-}
 
-:root[data-theme="dark"] .agent-mode-toggle {
-  border-color: var(--d-border);
-  background: var(--d-panel-2);
-}
-
-:root[data-theme="dark"] .agent-mode-button {
-  color: var(--d-muted);
-}
-
-:root[data-theme="dark"] .agent-mode-button:hover:not(:disabled) {
-  color: var(--d-accent);
-}
-
-:root[data-theme="dark"] .agent-mode-button.is-active {
-  background: var(--d-bg);
-  color: var(--d-accent);
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4);
-}
 
 :root[data-theme="dark"] .session-mode-field legend,
 :root[data-theme="dark"] .session-mode-option strong {
@@ -3027,11 +2762,6 @@ footer {
 
 :root[data-theme="dark"] .session-mode-option small {
   color: var(--d-muted);
-}
-
-:root[data-theme="dark"] .perm-chip:hover {
-  border-color: var(--d-accent);
-  color: var(--d-accent);
 }
 
 /* --- Drawer / 确认框 / 权限弹层 --- */
@@ -3074,50 +2804,6 @@ footer {
 :root[data-theme="dark"] .confirm-content {
   background: var(--d-panel);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-}
-
-:root[data-theme="dark"] .policy-popover {
-  border-color: var(--d-border);
-  background: var(--d-panel);
-  box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.5),
-    0 2px 6px rgba(0, 0, 0, 0.35);
-}
-
-:root[data-theme="dark"] .policy-pop-head strong {
-  color: var(--d-text-strong);
-}
-
-:root[data-theme="dark"] .policy-mode-option {
-  border-color: var(--d-border);
-  background: var(--d-panel-2);
-}
-
-:root[data-theme="dark"] .policy-mode-option:hover:not(:disabled) {
-  border-color: var(--d-accent);
-  background: var(--d-accent-soft);
-}
-
-:root[data-theme="dark"] .policy-mode-option.is-active {
-  border-color: var(--d-accent);
-  background: var(--d-accent-soft);
-}
-
-:root[data-theme="dark"] .policy-mode-copy strong {
-  color: var(--d-text);
-}
-
-:root[data-theme="dark"] .policy-mode-option.is-active .policy-mode-copy strong {
-  color: var(--d-accent);
-}
-
-:root[data-theme="dark"] .policy-mode-copy small,
-:root[data-theme="dark"] .policy-pop-extra {
-  color: var(--d-muted);
-}
-
-:root[data-theme="dark"] .policy-mode-check {
-  color: var(--d-accent);
 }
 
 /* --- 主区域 / 底栏 --- */

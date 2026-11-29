@@ -3,7 +3,6 @@ import { Nexum } from "@nexum/client"
 import { ChatSurface } from "@nexum/chat-surface"
 import { Drawer } from "./drawer"
 import { ConfirmDialog } from "./confirm-dialog"
-import { Popover } from "@kobalte/core/popover"
 import { mergeSessionSnapshot, mergeSessionStatus } from "./session-state"
 import { mergeMcpServers, mcpStatusLabel } from "./mcp-state"
 import { WORKBENCH_THEME } from "./theme"
@@ -19,37 +18,9 @@ import type {
 type SessionSummary = NexumSession
 type ModelProbeResult = NexumModelProbe
 type SkillSummary = NexumSkill
-type PermissionPolicyEffect = "allow" | "ask" | "deny"
-type PermissionPolicyScope = "global" | "session"
-type PermissionPolicyRule = {
-  id: string
-  action: string
-  resource: string
-  effect: PermissionPolicyEffect
-  scope: PermissionPolicyScope
-  sessionID?: string
-  createdAt: string
-  updatedAt: string
-}
-type PermissionMode = "ask" | "balanced" | "full"
-/** 智能审批模式下仍要逐次询问的风险命令模式。 */
-const dangerousAskResources: readonly string[] = ["rm *", "sudo *", "mv *", "dd *", "chmod *", "chown *"]
-const permissionModeOptions: ReadonlyArray<{
-  value: PermissionMode
-  icon: string
-  label: string
-  description: string
-}> = [
-  { value: "ask", icon: "✋", label: "每次询问", description: "所有工具调用都逐次请求批准" },
-  { value: "balanced", icon: "🛡", label: "智能审批", description: "常规操作直接执行，仅风险操作请求批准" },
-  { value: "full", icon: "⚡", label: "完全访问", description: "不再弹审批，危险操作仍由 Core 拦截询问" },
-]
 type ModelField = "baseUrl" | "model" | "credential"
 type ModelFieldErrors = Partial<Record<ModelField, string>>
 type ActionState = "idle" | "pending" | "success" | "error"
-
-/** 策略不再有 Action 维度：新建规则以 `*` 表示按资源匹配所有工具调用。 */
-const anyToolAction = "*"
 
 export type NexumSurfacesProps = {
   /** 宿主注入的 Nexum Server API 基地址；未提供时使用构建配置或当前页面默认地址。 */
@@ -117,11 +88,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [rolePromptMessage, setRolePromptMessage] = createSignal("")
   /** 聊天列自定义宽度（CSS 值，空字符串 = 默认全宽），通过中缝拖拽把手调整。 */
   const [chatCol, setChatCol] = createSignal(localStorage.getItem("nexum.chatCol") ?? "")
-  const [policyPopoverOpen, setPolicyPopoverOpen] = createSignal(false)
-  const [policyAnchorEl, setPolicyAnchorEl] = createSignal<HTMLElement>()
-  const [policyRules, setPolicyRules] = createSignal<PermissionPolicyRule[]>([])
-  const [policyBusy, setPolicyBusy] = createSignal(false)
-  const [policyError, setPolicyError] = createSignal("")
   const [notice, setNotice] = createSignal("准备开始一次 Nexum 运行")
   const [modelConfigured, setModelConfigured] = createSignal(false)
   // Core 已保存的模型名：与表单草稿解耦，编辑抽屉里的草稿不影响输入栏的禁用与模型展示。
@@ -151,7 +117,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
       setSavedModel(active.data.model)
       setNotice(active.data.credentialConfigured ? "模型配置已加载" : "模型服务地址已加载")
     }
-    await Promise.all([restoreSession().catch(() => undefined), loadSkills(), loadRolePrompt(), loadPermissionPolicy()])
+    await Promise.all([restoreSession().catch(() => undefined), loadSkills(), loadRolePrompt()])
     if (!active) setNotice("Nexum API 尚未连接")
   })
 
@@ -708,38 +674,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     }
   }
 
-  /**
-   * 打开权限模式浮层，并刷新当前策略规则。
-   */
-  function openPolicyPopover() {
-    setPolicyPopoverOpen(true)
-    setPolicyError("")
-    void loadPermissionPolicy()
-  }
-
-  /**
-   * 浮层打开期间，composer 会因流式输出、提示行出现、按钮换行而整体移动。
-   * Kobalte/floating-ui 的 autoUpdate 对锚点纯位移的检测可能滞后或失效，
-   * 导致浮层停留在旧位置；这里轮询锚点位置，变化时触发 window resize
-   * 促使浮层重新定位。
-   */
-  createEffect(() => {
-    if (!policyPopoverOpen()) return
-    const anchor = policyAnchorEl()
-    if (!anchor) return
-    let last = anchor.getBoundingClientRect()
-    const timer = setInterval(() => {
-      const el = policyAnchorEl()
-      if (!el) return
-      const now = el.getBoundingClientRect()
-      if (now.x !== last.x || now.y !== last.y) {
-        window.dispatchEvent(new Event("resize"))
-        last = now
-      }
-    }, 150)
-    onCleanup(() => clearInterval(timer))
-  })
-
   createEffect(() => {
     const col = chatCol()
     localStorage.setItem("nexum.chatCol", col)
@@ -772,81 +706,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     window.addEventListener("pointerup", onUp)
   }
 
-  /**
-   * 读取全局策略与当前 Session 的覆盖策略。
-   * @author lvdaxianer@yeah.net
-   * @date 2026-11-22
-   */
-  async function loadPermissionPolicy() {
-    const query = sessionID() ? `?sessionID=${encodeURIComponent(sessionID())}` : ""
-    try {
-      const data = await requestPermissionPolicy<{ rules: PermissionPolicyRule[] }>(
-        apiBaseUrl,
-        `/api/nexum/permission/policy${query}`,
-      )
-      setPolicyRules(data.rules)
-      setPolicyError("")
-    } catch (error) {
-      setPolicyRules([])
-      setPolicyError(messageFrom(error, "权限策略加载失败，请检查 Nexum Service"))
-    }
-  }
-
-  /** 从全局规则推导当前权限模式：allow `*` 之外带 ask 规则为智能，仅 allow `*` 为完全访问，其余回落到每次询问。 */
-  function currentPermissionMode(): PermissionMode {
-    const global = policyRules().filter((rule) => rule.scope === "global")
-    if (!global.some((rule) => rule.resource === anyToolAction && rule.effect === "allow")) return "ask"
-    return global.some((rule) => rule.effect === "ask") ? "balanced" : "full"
-  }
-
-  /** 不属于当前模式形状的全局放行规则数量，来自逐次审批的「始终允许」。 */
-  function extraPermissionGrantCount(): number {
-    const mode = currentPermissionMode()
-    return policyRules().filter((rule) => {
-      if (rule.scope !== "global") return false
-      if (rule.resource === anyToolAction && rule.effect === "allow") return false
-      return !(mode === "balanced" && rule.effect === "ask" && dangerousAskResources.includes(rule.resource))
-    }).length
-  }
-
-  /** 当前权限模式对应的展示选项（图标 + 标签），供聊天输入栏的权限入口使用。 */
-  function permissionModeOption() {
-    return permissionModeOptions.find((option) => option.value === currentPermissionMode())
-  }
-
-  /** 切换权限模式：重置全局规则后按模式写入对应规则。 */
-  async function applyPermissionMode(mode: PermissionMode) {
-    if (policyBusy() || mode === currentPermissionMode()) return
-    setPolicyBusy(true)
-    setPolicyError("")
-    try {
-      const global = policyRules().filter((rule) => rule.scope === "global")
-      await Promise.all(global.map((rule) => requestPermissionPolicy<{ id: string; deleted: boolean }>(
-        apiBaseUrl,
-        `/api/nexum/permission/policy/${encodeURIComponent(rule.id)}`,
-        { method: "DELETE" },
-      )))
-      if (mode !== "ask") await createPermissionPolicyRule(anyToolAction, "allow")
-      if (mode === "balanced") await Promise.all(dangerousAskResources.map((resource) => createPermissionPolicyRule(resource, "ask")))
-      await loadPermissionPolicy()
-      setNotice(`权限模式已切换：${permissionModeOptions.find((option) => option.value === mode)?.label ?? mode}`)
-      setPolicyPopoverOpen(false)
-    } catch (error) {
-      setPolicyError(messageFrom(error, "权限模式保存失败"))
-      await loadPermissionPolicy().catch(() => undefined)
-    } finally {
-      setPolicyBusy(false)
-    }
-  }
-
-  /** 新建一条全局权限规则。 */
-  async function createPermissionPolicyRule(resource: string, effect: PermissionPolicyEffect) {
-    await requestPermissionPolicy<PermissionPolicyRule>(apiBaseUrl, "/api/nexum/permission/policy", {
-      method: "POST",
-      body: JSON.stringify({ action: anyToolAction, resource, effect, scope: "global" }),
-    })
-  }
-
   async function selectSession(session: SessionSummary, announce = true) {
     const sequence = ++sessionSelectSequence
     const snapshot = await client.experimental.nexum.session.state({ sessionID: session.id })
@@ -858,7 +717,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     setDirectory(snapshot.data.session.directory)
     sessionStorage.setItem("nexum.sessionID", session.id)
     if (announce) setNotice(`已选择 Session：${snapshot.data.session.name}`)
-    if (policyPopoverOpen()) void loadPermissionPolicy()
   }
 
   function currentSession(): SessionSummary | undefined {
@@ -1069,103 +927,8 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     sessionStorage.removeItem("nexum.sessionID")
   }
 
-  /**
-   * 输入栏控制组只创建一次，内部信号以细粒度 effect 原地更新。
-   *
-   * 若直接写在 composerExtras 的 getter 里，ChatSurface 每次求值都会重建整棵
-   * DOM（模式徽章、Plan/Build、权限 chip），切换 Agent 模式时会明显闪烁。
-   */
-  const composerControls = (
-    <div class="composer-control-group" role="group" aria-label="Agent 模式和权限设置">
-      <span class={`agent-mode-current agent-mode-current-${currentAgentMode()}`} aria-label={`当前 Agent 模式：${agentModeLabel(currentAgentMode())}`}>
-        {agentModeLabel(currentAgentMode())}
-      </span>
-      <div class="agent-mode-toggle" classList={{ "is-switching": agentModeBusy() }} role="group" aria-label="Agent 模式" aria-busy={agentModeBusy()}>
-        <button
-          type="button"
-          class="agent-mode-button"
-          classList={{ "is-active": currentAgentMode() === "plan" }}
-          aria-pressed={currentAgentMode() === "plan"}
-          title="Plan：只读取项目或写入 .nexum/plans/ 计划文件"
-          disabled={!currentSession() || currentSession()?.status === "running"}
-          onClick={() => void setAgentMode("plan")}
-        >
-          Plan
-        </button>
-        <button
-          type="button"
-          class="agent-mode-button"
-          classList={{ "is-active": currentAgentMode() === "build" }}
-          aria-pressed={currentAgentMode() === "build"}
-          title="Build：允许按权限策略执行完整任务"
-          disabled={!currentSession() || currentSession()?.status === "running"}
-          onClick={() => void setAgentMode("build")}
-        >
-          Build
-        </button>
-      </div>
-      <button ref={setPolicyAnchorEl} type="button" class="perm-chip" title="权限设置" onClick={openPolicyPopover}>
-        <span aria-hidden="true">{permissionModeOption()?.icon ?? "🛡"}</span>
-        <span class="perm-chip-label extras-label">{permissionModeOption()?.label ?? "权限策略"}</span>
-      </button>
-    </div>
-  )
-
   return (
-    <Popover
-      open={policyPopoverOpen()}
-      onOpenChange={(open) => (open ? openPolicyPopover() : setPolicyPopoverOpen(false))}
-      anchorRef={policyAnchorEl}
-      placement="top-end"
-      gutter={8}
-    >
       <main class="app-shell" style={{ "--chat-col": chatCol() || "1fr" }}>
-        <Popover.Portal>
-          <Popover.Content class="policy-popover">
-            <div class="policy-pop-head">
-              <strong>应如何批准 Agent 操作？</strong>
-              <Popover.CloseButton class="drawer-close policy-pop-close" aria-label="关闭权限策略">
-                ✕
-              </Popover.CloseButton>
-            </div>
-            <div class="policy-mode-list" role="radiogroup" aria-label="权限模式">
-              <For each={permissionModeOptions}>
-                {(option) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={currentPermissionMode() === option.value}
-                    class="policy-mode-option"
-                    classList={{ "is-active": currentPermissionMode() === option.value }}
-                    disabled={policyBusy()}
-                    onClick={() => void applyPermissionMode(option.value)}
-                  >
-                    <span class="policy-mode-icon" aria-hidden="true">
-                      {option.icon}
-                    </span>
-                    <span class="policy-mode-copy">
-                      <strong>{option.label}</strong>
-                      <small>{option.description}</small>
-                    </span>
-                    <Show when={currentPermissionMode() === option.value}>
-                      <span class="policy-mode-check" aria-hidden="true">
-                        ✓
-                      </span>
-                    </Show>
-                  </button>
-                )}
-              </For>
-            </div>
-            <Show when={extraPermissionGrantCount() > 0}>
-              <p class="policy-pop-extra">另有 {extraPermissionGrantCount()} 条来自逐次审批「始终允许」的具体放行规则。</p>
-            </Show>
-            <Show when={policyError()}>
-              <p class="field-error" role="alert">
-                {policyError()}
-              </p>
-            </Show>
-          </Popover.Content>
-        </Popover.Portal>
       <aside class="app-sidebar">
         <div class="sidebar-brand">
           <span class="brand-mark">H</span>
@@ -1476,12 +1239,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
               </p>
             </Show>
           </Drawer>
-            <Popover.Trigger class="nav-item" aria-label="权限策略">
+            <button type="button" class="nav-item" aria-label="权限策略" onClick={() => document.querySelector<HTMLButtonElement>(".nexum-chat-perm-chip")?.click()}>
               <span>⚙</span>权限策略
-              <Show when={policyRules().length > 0}>
-                <span class="nav-badge">{policyRules().length}</span>
-              </Show>
-            </Popover.Trigger>
+            </button>
           <Drawer
             title="模型服务"
             description="保存模型服务配置后，Core 才能发起模型调用。"
@@ -1794,8 +1554,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
             composerDisabledHint={savedModel() ? undefined : "尚未配置全局模型，请先在左侧「模型配置」保存模型服务"}
             onSessionStatusChange={(id, status) => setSessions((current) => mergeSessionStatus(current, id, status))}
             onSkillUpdated={scheduleSkillReload}
-            onOpenPermissionSettings={openPolicyPopover}
-            composerExtras={composerControls}
           />
         </section>
 
@@ -1833,7 +1591,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
         />
       </section>
       </main>
-    </Popover>
   )
 }
 
@@ -1850,17 +1607,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
  * @author lvdaxianer@yeah.net
  * @date 2026-11-22
  */
-async function requestPermissionPolicy<T>(apiBaseUrl: string, path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...init,
-    headers: { "content-type": "application/json", ...(init.headers ?? {}) },
-  })
-  const payload = (await response.json().catch(() => undefined)) as { data?: T; message?: string } | undefined
-  if (!response.ok) throw new Error(payload?.message ?? "权限策略请求失败")
-  if (payload?.data === undefined) throw new Error("权限策略响应缺少数据")
-  return payload.data
-}
-
 function messageFrom(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }

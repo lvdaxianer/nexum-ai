@@ -910,12 +910,12 @@ describe.serial("Nexum UI smoke", () => {
       await expect(page.getByText(/已创建，等待 Prompt/)).toBeVisible()
 
       await page.locator(".app-sidebar").getByRole("button", { name: /权限策略/ }).click()
-      const panel = page.locator(".policy-popover")
+      const panel = page.locator(".nexum-chat-policy-pop")
       await expect(panel.getByRole("radio", { name: /每次询问/ })).toBeVisible()
       await expect(panel.getByRole("radio", { name: /完全访问/ })).toBeVisible()
 
       await panel.getByRole("radio", { name: /完全访问/ }).click()
-      await expect(page.getByText("权限模式已切换：完全访问")).toBeVisible()
+      await expect(page.locator(".nexum-chat-perm-chip")).toContainText("完全访问")
 
       expect(policyWrites).toEqual([
         { method: "POST", body: { action: "*", resource: "*", effect: "allow", scope: "global" } },
@@ -929,8 +929,8 @@ describe.serial("Nexum UI smoke", () => {
       ])
 
       await page.locator(".app-sidebar").getByRole("button", { name: /权限策略/ }).click()
-      await page.locator(".policy-popover").getByRole("radio", { name: /智能审批/ }).click()
-      await expect(page.getByText("权限模式已切换：智能审批")).toBeVisible()
+      await page.locator(".nexum-chat-policy-pop").getByRole("radio", { name: /智能审批/ }).click()
+      await expect(page.locator(".nexum-chat-perm-chip")).toContainText("智能审批")
 
       expect(policyWrites.slice(1)).toEqual([
         { method: "POST", body: { action: "*", resource: "*", effect: "allow", scope: "global" } },
