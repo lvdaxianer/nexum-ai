@@ -28,8 +28,8 @@
 
 ## 5. 示例与文档
 
-- [ ] 5.1 增加一个由 Skill frontmatter 声明 local function、MCP 和 HTTP Provider 的最小示例，验证三者都返回同一 `NexumToolBinding` 契约并按需加载
-- [ ] 5.2 更新模块使用文档，说明 Skill 声明格式、宿主 Provider 注册、Session 恢复、Skill 变更 reconcile 以及“当前状态不进消息历史”的边界；验证示例代码与实际导出一致
+- [x] 5.1 增加一个由 Skill frontmatter 声明 local function、MCP 和 HTTP Provider 的最小示例，验证三者都返回同一 `NexumToolBinding` 契约并按需加载
+- [x] 5.2 更新模块使用文档，说明 Skill 声明格式、宿主 Provider 注册、Session 恢复、Skill 变更 reconcile 以及“当前状态不进消息历史”的边界；验证示例代码与实际导出一致
 
 ## 6. 集成验证
 

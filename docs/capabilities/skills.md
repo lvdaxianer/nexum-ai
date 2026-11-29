@@ -86,6 +86,32 @@ Skill source text is not copied into ordinary canonical history. Shell, file,
 and external calls made by a Skill still use the normal Tool and Permission
 boundaries; a Skill cannot bypass the host sandbox.
 
+## Session Tool declarations and Providers
+
+A Skill can declare Tools from multiple Providers in its `SKILL.md`
+frontmatter:
+
+```yaml
+tools:
+  - provider: dix
+    names: [dx_create_dip, dx_validate_dip]
+```
+
+The declaration says what is needed; the host registers the implementation via
+`skillToolProviders`. A Provider may wrap local functions, MCP, or HTTP, and is
+loaded only when the Session catalog is resolved. Its `execute` function still
+uses the existing Permission, cancellation, timeout, and event boundaries.
+
+Session bindings persist only Skill/Provider/Tool names, digest, revision, and
+status metadata. Functions, connection objects, and credentials are never
+persisted. Before every model request, Runtime merges global Tools with the
+current Session Tools; global Tools win name conflicts. If a Skill changes from
+`A/B/C` to `A/D`, the next request immediately sees `A/D` without rewriting
+message history.
+
+See the complete [Skill Session Tool example](../examples/session-tool-runtime.md)
+for local, MCP, and HTTP Provider shapes.
+
 ## UI behavior
 
 A Surface can use the list for `@` autocomplete, show validation diagnostics,

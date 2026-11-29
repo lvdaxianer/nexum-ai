@@ -12,6 +12,7 @@ where parameters go, and which module page to read next.
 | [Local file runtime](local-file-runtime.md) | Application + File Persistence | CLI and desktop applications |
 | [SQLite + HTTP/SSE](sqlite-http-runtime.md) | Application + SQLite + Server + Client | Web, multi-client, and cross-language access |
 | [Chat Surface](chat-surface.md) | Client + Surface Adapter + Chat Surface | Adding a ready-made chat UI |
+| [Skill Session Tools](session-tool-runtime.md) | Skill + Application + Provider + Persistence | Session-scoped lazy Tools |
 
 The examples use the one published `nexum` package. Internal `@nexum/*` names
 appear only when a page explains source boundaries; they are not separate

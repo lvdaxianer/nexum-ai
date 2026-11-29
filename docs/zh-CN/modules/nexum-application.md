@@ -26,6 +26,7 @@ Application 不定义通用存储格式，也不直接处理 HTTP/UI。替换模
 - `createLocalRuntime(options)`：使用文件 Store，适合本地服务和可恢复运行。
 - `createDefaultRuntime`：`createLocalRuntime` 的别名。
 - `createNexumQuestionPort`、`createNexumSkillRegistry`、`createNexumToolRegistry`、`createNexumConfiguredCodingLoop`。
+- `createNexumSessionToolRuntime`：把 Skill Tool 声明解析为当前 Session 的懒加载 Tool catalog。
 - `createNexumEventHub` 及相关 Event 类型。
 
 ```ts
@@ -59,10 +60,11 @@ await runtime.close()
 | `host`           | `HostPort`              | 否   | 文件、Shell 等宿主能力                                        |
 | `sandbox`        | `NexumSandboxOptions`   | 否   | 宿主能力的安全边界                                            |
 | `skillRoots`     | `string[]`              | 否   | Skill 搜索目录                                                |
+| `skillToolProviders` | `NexumSkillToolProvider[]` | 否 | 宿主注册的 local、MCP、HTTP 或其他 Skill Tool Provider |
 | `mcp`            | `McpPort`               | 否   | 注入 MCP 外部能力                                             |
 | `persistence`    | `NexumPersistence`      | 否   | 完整替换默认存储组合                                          |
 
-Runtime 创建后最常用的成员是 `sessionService`、`codingLoop`、`rolePrompt`、`permissionBroker`、`questionPort`、`eventHub` 和 `messageStore`。普通用户通常只需要选择一个 Runtime 创建器，再调用 `sessionService.create()` 和 `codingLoop.run()`。
+Runtime 创建后最常用的成员是 `sessionService`、`codingLoop`、`sessionToolRuntime`、`rolePrompt`、`permissionBroker`、`questionPort`、`eventHub` 和 `messageStore`。普通用户通常只需要选择一个 Runtime 创建器，再调用 `sessionService.create()` 和 `codingLoop.run()`。
 
 ## Runtime 与端口映射
 
