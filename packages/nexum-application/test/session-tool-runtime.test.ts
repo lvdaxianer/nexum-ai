@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type {
+  EventSink,
   ModelToolDefinition,
   NexumSkillRegistry,
   NexumSkillToolProvider,
@@ -108,4 +109,54 @@ test("reconciles added and removed Skill Tools before the next catalog", async (
   expect(next.definitions.map((definition) => definition.name)).toEqual(["A", "D"])
   expect(await store.list("session-a")).toMatchObject([{ names: ["A", "D"], revision: 2 }])
   await expect(runtime.port.execute({ sessionID: "session-a", toolName: "B", action: "B", resource: "B", input: {} })).resolves.toMatchObject({ ok: false })
+})
+
+test("publishes safe Session Tool lifecycle events", async () => {
+  const events: Array<{ type: string; data?: Record<string, unknown> }> = []
+  const eventSink: EventSink = { async publish(event) { events.push({ type: event.type, data: event.data }) } }
+  const runtime = createNexumSessionToolRuntime({
+    registry: registryFor("dip", [{ providerID: "missing-provider", names: ["safe_tool"] }]),
+    store: createInMemorySessionToolBindingStore(),
+    globalTool: { async execute() { return { ok: true, output: "global" } } },
+    events: eventSink,
+  })
+
+  await runtime.resolveCatalog({
+    sessionID: "session-a",
+    globalDefinitions: [],
+    activations: [{ skillID: "dip", skillDigest: "digest-safe", declarations: [{ providerID: "missing-provider", names: ["safe_tool"] }] }],
+  })
+
+  expect(events.map((event) => event.type)).toEqual(["skill.tools.failed"])
+  expect(JSON.stringify(events)).not.toContain("credential")
+  expect(JSON.stringify(events)).not.toContain("connection")
+})
+
+test("converts a Provider execution exception into a stable failed ToolResult", async () => {
+  const events: Array<{ type: string; data?: Record<string, unknown> }> = []
+  const runtime = createNexumSessionToolRuntime({
+    registry: registryFor("dip", [{ providerID: "dix", names: ["failing_tool"] }]),
+    store: createInMemorySessionToolBindingStore(),
+    providers: [{
+      providerID: "dix",
+      async load() {
+        return [{
+          definition: { name: "failing_tool", description: "failing", parameters: {} },
+          async execute() { throw new Error("credential=must-not-leak") },
+        }]
+      },
+    }],
+    globalTool: { async execute() { return { ok: true, output: "global" } } },
+    events: { async publish(event) { events.push({ type: event.type, data: event.data }) } },
+  })
+
+  await runtime.resolveCatalog({
+    sessionID: "session-a",
+    globalDefinitions: [],
+    activations: [{ skillID: "dip", skillDigest: "digest-failing", declarations: [{ providerID: "dix", names: ["failing_tool"] }] }],
+  })
+  const result = await runtime.port.execute({ sessionID: "session-a", toolName: "failing_tool", action: "failing_tool", resource: "failing_tool", input: {} })
+
+  expect(result).toMatchObject({ ok: false, errorCode: "tool_failed", status: "failed" })
+  expect(JSON.stringify(events)).not.toContain("credential")
 })

@@ -18,13 +18,13 @@
 - [x] 3.1 实现宿主注册 Provider 的 Application 组合入口，支持按 Provider ID 懒加载 local、MCP、HTTP 等通用 binding；验证未激活 Skill 不调用 loader、Provider 返回定义越权时安全失败
 - [x] 3.2 实现按 `sessionID + skillID` 的 reconcile：比较当前 Skill digest/declaration，新增 Tool 下一次请求直接可见，移除 Tool 立即 unavailable，revision 原子替换并发布安全事件
 - [x] 3.3 将 resolver 接入现有全局 Tool Registry，按“全局 Tool 优先、Session 同名跳过”的确定规则合并并去重；验证两个 Session 目录互不影响、Provider 失败不影响其他 Tool
-- [ ] 3.4 为 Session 删除、刷新/回显和历史读取补充状态恢复测试，验证 Tool 定义不写入 canonical message history 且历史 Tool call/result 仍保持可读
+- [x] 3.4 为 Session 删除、刷新/回显和历史读取补充状态恢复测试，验证 Tool 定义不写入 canonical message history 且历史 Tool call/result 仍保持可读
 
 ## 4. Coding Loop 与执行边界
 
 - [x] 4.1 将 Coding Loop 的静态 Tool definitions 改为每次 `model.prompt` 前解析当前 Session catalog，并保留 Plan 模式过滤、权限、超时、取消和现有全局 Tool 行为；添加模型请求级 catalog 测试
 - [x] 4.2 在 Tool 执行前再次校验 Session binding ownership 和当前可用状态，验证跨 Session、已移除 Tool、未知 Tool 均不会调用 Provider 且返回稳定失败结果
-- [ ] 4.3 为 `skill.tools.*` 生命周期事件补充顺序、revision、added/removed 名称和安全 payload 测试，确保不记录 credentials、connection objects 或完整输入
+- [x] 4.3 为 `skill.tools.*` 生命周期事件补充顺序、revision、added/removed 名称和安全 payload 测试，确保不记录 credentials、connection objects 或完整输入
 
 ## 5. 示例与文档
 
@@ -33,9 +33,9 @@
 
 ## 6. 集成验证
 
-- [ ] 6.1 在应用层运行 Session Tool 的端到端测试：首次激活 A/B/C、Skill 更新为 A/D、刷新 Session 后下一次模型请求立即看到 A/D，并保留历史调用
-- [ ] 6.2 运行受影响 package 的 focused typecheck/tests，再运行仓库根目录 `bun run check`；若公共 Protocol/Server `HttpApi` 未改变，记录无需运行 `packages/client` 的 generate
-- [ ] 6.3 完成代码审查、后端可靠性、验证前检查和 OpenSpec strict validation，确认无未提交的生成文件或未授权修改
+- [x] 6.1 在应用层运行 Session Tool 的端到端测试：首次激活 A/B/C、Skill 更新为 A/D、刷新 Session 后下一次模型请求立即看到 A/D，并保留历史调用
+- [x] 6.2 运行受影响 package 的 focused typecheck/tests，再运行仓库根目录 `bun run check`；若公共 Protocol/Server `HttpApi` 未改变，记录无需运行 `packages/client` 的 generate
+- [x] 6.3 完成代码审查、后端可靠性、验证前检查和 OpenSpec strict validation，确认无未提交的生成文件或未授权修改
 
 ## Workflow follow-up
 
