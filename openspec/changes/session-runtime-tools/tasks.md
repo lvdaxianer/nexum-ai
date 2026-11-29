@@ -15,9 +15,9 @@
 
 ## 3. Application Session Tool Runtime
 
-- [ ] 3.1 实现宿主注册 Provider 的 Application 组合入口，支持按 Provider ID 懒加载 local、MCP、HTTP 等通用 binding；验证未激活 Skill 不调用 loader、Provider 返回定义越权时安全失败
-- [ ] 3.2 实现按 `sessionID + skillID` 的 reconcile：比较当前 Skill digest/declaration，新增 Tool 下一次请求直接可见，移除 Tool 立即 unavailable，revision 原子替换并发布安全事件
-- [ ] 3.3 将 resolver 接入现有全局 Tool Registry，按“全局 Tool 优先、Session 同名跳过”的确定规则合并并去重；验证两个 Session 目录互不影响、Provider 失败不影响其他 Tool
+- [x] 3.1 实现宿主注册 Provider 的 Application 组合入口，支持按 Provider ID 懒加载 local、MCP、HTTP 等通用 binding；验证未激活 Skill 不调用 loader、Provider 返回定义越权时安全失败
+- [x] 3.2 实现按 `sessionID + skillID` 的 reconcile：比较当前 Skill digest/declaration，新增 Tool 下一次请求直接可见，移除 Tool 立即 unavailable，revision 原子替换并发布安全事件
+- [x] 3.3 将 resolver 接入现有全局 Tool Registry，按“全局 Tool 优先、Session 同名跳过”的确定规则合并并去重；验证两个 Session 目录互不影响、Provider 失败不影响其他 Tool
 - [ ] 3.4 为 Session 删除、刷新/回显和历史读取补充状态恢复测试，验证 Tool 定义不写入 canonical message history 且历史 Tool call/result 仍保持可读
 
 ## 4. Coding Loop 与执行边界

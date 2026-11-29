@@ -1,0 +1,111 @@
+import { expect, test } from "bun:test"
+import type {
+  ModelToolDefinition,
+  NexumSkillRegistry,
+  NexumSkillToolProvider,
+  ToolPort,
+} from "@nexum/core"
+import { createInMemorySessionToolBindingStore } from "@nexum/persistence"
+import { createNexumSessionToolRuntime } from "../src/session-tool-runtime.ts"
+
+function registryFor(skillID: string, declarations: readonly { readonly providerID: string; readonly names: readonly string[] }[]): NexumSkillRegistry {
+  return {
+    async list() {
+      return [{
+        id: skillID,
+        name: skillID,
+        description: "test",
+        digest: `digest-${declarations.flatMap((declaration) => declaration.names).join("-")}`,
+        fileCount: 1,
+        files: ["SKILL.md"],
+        status: "ready" as const,
+        diagnostics: [],
+        toolDeclarations: declarations,
+      }]
+    },
+    async get() { return undefined },
+    async register() { throw new Error("unused") },
+    async refresh() {},
+    async unregister() {},
+    async remove() {},
+  }
+}
+
+function providerFor(calls: string[]): NexumSkillToolProvider {
+  return {
+    providerID: "dix",
+    async load(input) {
+      calls.push(`${input.sessionID}:${input.skillID}:${input.names.join(",")}`)
+      return input.names.map((name) => ({
+        definition: { name, description: `Tool ${name}`, parameters: { type: "object" } },
+        async execute() { return { ok: true, output: name } },
+      }))
+    },
+  }
+}
+
+test("does not load a Skill Tool Provider until catalog resolution", async () => {
+  const calls: string[] = []
+  const runtime = createNexumSessionToolRuntime({
+    registry: registryFor("dip", [{ providerID: "dix", names: ["dx_create_dip"] }]),
+    store: createInMemorySessionToolBindingStore(),
+    providers: [providerFor(calls)],
+    globalTool: { async execute() { return { ok: true, output: "global" } } },
+  })
+
+  expect(calls).toEqual([])
+  await runtime.resolveCatalog({ sessionID: "session-a", globalDefinitions: [], activations: [{
+    skillID: "dip",
+    skillDigest: "digest-dx_create_dip",
+    declarations: [{ providerID: "dix", names: ["dx_create_dip"] }],
+  }] })
+  expect(calls).toEqual(["session-a:dip:dx_create_dip"])
+})
+
+test("merges global and Session Tools with global precedence and isolation", async () => {
+  const calls: string[] = []
+  const globalCalls: string[] = []
+  const globalTool: ToolPort = { async execute(request) { globalCalls.push(`${request.sessionID}:${request.toolName}`); return { ok: true, output: "global" } } }
+  const globalDefinitions: ModelToolDefinition[] = [{ name: "shared", description: "global", parameters: {} }]
+  const runtime = createNexumSessionToolRuntime({
+    registry: registryFor("dip", [{ providerID: "dix", names: ["shared", "session_tool"] }]),
+    store: createInMemorySessionToolBindingStore(),
+    providers: [providerFor(calls)],
+    globalTool,
+  })
+
+  const catalogA = await runtime.resolveCatalog({
+    sessionID: "session-a",
+    globalDefinitions,
+    activations: [{ skillID: "dip", skillDigest: "digest-shared-session_tool", declarations: [{ providerID: "dix", names: ["shared", "session_tool"] }] }],
+  })
+  const catalogB = await runtime.resolveCatalog({ sessionID: "session-b", globalDefinitions })
+
+  expect(catalogA.definitions.map((definition) => definition.name)).toEqual(["shared", "session_tool"])
+  expect(catalogB.definitions.map((definition) => definition.name)).toEqual(["shared"])
+  await expect(runtime.port.execute({ sessionID: "session-a", toolName: "shared", action: "shared", resource: "shared", input: {} })).resolves.toMatchObject({ output: "global" })
+  await expect(runtime.port.execute({ sessionID: "session-a", toolName: "session_tool", action: "session_tool", resource: "session_tool", input: {} })).resolves.toMatchObject({ output: "session_tool" })
+  await expect(runtime.port.execute({ sessionID: "session-b", toolName: "session_tool", action: "session_tool", resource: "session_tool", input: {} })).resolves.toMatchObject({ ok: false })
+  expect(globalCalls).toEqual(["session-a:shared"])
+})
+
+test("reconciles added and removed Skill Tools before the next catalog", async () => {
+  let declarations = [{ providerID: "dix", names: ["A", "B", "C"] }]
+  const store = createInMemorySessionToolBindingStore()
+  const calls: string[] = []
+  const runtime = createNexumSessionToolRuntime({
+    registry: registryFor("dip", declarations),
+    store,
+    providers: [providerFor(calls)],
+    globalTool: { async execute() { return { ok: true, output: "global" } } },
+  })
+  const activation = () => ({ skillID: "dip", skillDigest: `digest-${declarations[0]!.names.join("-")}`, declarations })
+
+  await runtime.resolveCatalog({ sessionID: "session-a", globalDefinitions: [], activations: [activation()] })
+  declarations = [{ providerID: "dix", names: ["A", "D"] }]
+  const next = await runtime.resolveCatalog({ sessionID: "session-a", globalDefinitions: [], activations: [activation()] })
+
+  expect(next.definitions.map((definition) => definition.name)).toEqual(["A", "D"])
+  expect(await store.list("session-a")).toMatchObject([{ names: ["A", "D"], revision: 2 }])
+  await expect(runtime.port.execute({ sessionID: "session-a", toolName: "B", action: "B", resource: "B", input: {} })).resolves.toMatchObject({ ok: false })
+})
