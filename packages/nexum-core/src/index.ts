@@ -28,6 +28,10 @@ export {
   type NexumSkillSourceType,
   type NexumSkillStatus,
   type NexumSkillSummary,
+  type NexumSkillToolDeclaration,
+  type NexumSessionToolBinding,
+  type NexumSessionToolBindingStatus,
+  type NexumSessionToolBindingStore,
 } from "./skill-registry.js"
 export { NexumSkillRegistryError } from "./skill-registry.js"
 export type { NexumSkillRegistryErrorCode } from "./skill-registry.js"
@@ -131,6 +135,22 @@ export interface ToolResult {
 /** 工具端口负责执行已经通过权限判断的工具调用。 */
 export interface ToolPort {
   readonly execute: (request: ToolRequest) => Promise<ToolResult>
+}
+
+/** Provider 返回的 Session Tool 执行绑定。 */
+export interface NexumToolBinding {
+  readonly definition: ModelToolDefinition
+  readonly execute: (request: ToolRequest) => Promise<ToolResult>
+}
+
+/** Skill Tool Provider 的通用懒加载端口。 */
+export interface NexumSkillToolProvider {
+  readonly providerID: string
+  readonly load: (input: {
+    readonly sessionID: string
+    readonly skillID: string
+    readonly names: readonly string[]
+  }) => Promise<readonly NexumToolBinding[]>
 }
 
 /** 权限评估结果。 */
@@ -744,7 +764,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       if (!continuation) await persist()
       const skillPrompt = options.skills
         ? await options.skills.resolve({ sessionID: input.sessionID, text: promptText, skills: promptSkills })
-        : { skills: [], systemMessages: [] }
+        : { skills: [], systemMessages: [], toolDeclarations: [] }
       for (const skill of skillPrompt.skills) {
         await publish("skill.activated", {
           skillID: skill.id,
@@ -1844,6 +1864,7 @@ export { NexumQuestionError } from "./context.js"
 export { createNexumSkillInvocationPort, NexumSkillInvocationError } from "./skill-invocation.js"
 export type {
   NexumSkillAttachment,
+  NexumSkillActivationTools,
   NexumSkillInvocationErrorCode,
   NexumSkillInvocationInput,
   NexumSkillInvocationOptions,

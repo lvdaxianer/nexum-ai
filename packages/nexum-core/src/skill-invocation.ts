@@ -1,5 +1,5 @@
 import type { PermissionPort, ToolRequest } from "./index.js"
-import type { NexumSkillRegistry, NexumSkillSummary } from "./skill-registry.js"
+import type { NexumSkillRegistry, NexumSkillSummary, NexumSkillToolDeclaration } from "./skill-registry.js"
 
 /** Skill mention 在原始用户输入中的位置。 */
 export interface NexumSkillMention {
@@ -28,6 +28,10 @@ export interface NexumSkillAttachment {
   readonly name: string
   /** 经过授权后读取的 Skill 指令文本。 */
   readonly text: string
+  /** Skill 当前 digest，用于 Session Tool reconcile。 */
+  readonly digest: string
+  /** Skill frontmatter 中声明的 Session Tool。 */
+  readonly toolDeclarations: readonly NexumSkillToolDeclaration[]
   /** 触发该附件的首次 mention。 */
   readonly mention: NexumSkillMention
 }
@@ -47,6 +51,15 @@ export interface NexumSkillPrompt {
   /** 本次 Prompt 实际激活的 Skill 附件。 */
   readonly skills: readonly NexumSkillAttachment[]
   readonly systemMessages: readonly NexumSkillSystemMessage[]
+  /** 本次显式激活的 Skill Tool 声明，供 Session Runtime 建立 binding。 */
+  readonly toolDeclarations?: readonly NexumSkillActivationTools[]
+}
+
+/** 单个 Skill 激活产生的可持久化 Tool 声明输入。 */
+export interface NexumSkillActivationTools {
+  readonly skillID: string
+  readonly skillDigest: string
+  readonly declarations: readonly NexumSkillToolDeclaration[]
 }
 
 /** Skill 激活请求。 */
@@ -138,6 +151,11 @@ async function resolveSkillPrompt(
   return {
     skills: attachments,
     systemMessages: attachments.map(toSystemMessage),
+    toolDeclarations: attachments.map((attachment) => ({
+      skillID: attachment.id,
+      skillDigest: attachment.digest,
+      declarations: attachment.toolDeclarations,
+    })),
   }
 }
 
@@ -174,7 +192,14 @@ async function activateSkill(input: SkillActivationInput): Promise<NexumSkillAtt
   const skill = await input.options.registry.get(id)
   assertSkillReadable(skill, id)
   // 只读取主说明文件，附加 references/scripts 仍由 Skill 自己声明和引导。
-  return { id: skill.id, name: skill.name, text: await skill.read(SKILL_INSTRUCTION_FILE), mention: input.mention }
+  return {
+    id: skill.id,
+    name: skill.name,
+    text: await skill.read(SKILL_INSTRUCTION_FILE),
+    digest: skill.digest,
+    toolDeclarations: skill.toolDeclarations ?? [],
+    mention: input.mention,
+  }
 }
 
 /**
