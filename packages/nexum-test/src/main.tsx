@@ -151,7 +151,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
       setSavedModel(active.data.model)
       setNotice(active.data.credentialConfigured ? "模型配置已加载" : "模型服务地址已加载")
     }
-    await Promise.all([restoreSession().catch(() => undefined), loadSkills(), loadRolePrompt()])
+    await Promise.all([restoreSession().catch(() => undefined), loadSkills(), loadRolePrompt(), loadPermissionPolicy()])
     if (!active) setNotice("Nexum API 尚未连接")
   })
 
