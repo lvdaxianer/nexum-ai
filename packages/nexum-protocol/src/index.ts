@@ -145,6 +145,30 @@ export type NexumModelConfig = {
 
 export type NexumModelCapability = "text" | "reasoning" | "tool_calling" | "vision" | "streaming"
 
+export type NexumModelDefinition = {
+  readonly id: string
+  readonly kind: NexumModelKind
+  readonly capabilities: readonly NexumModelCapability[]
+  readonly baseUrl: string
+  readonly model: string
+  readonly credentialConfigured: boolean
+  readonly credentialRef?: string
+}
+
+export type NexumModelDefinitionInput = {
+  readonly id: string
+  readonly kind: NexumModelKind
+  readonly capabilities: readonly NexumModelCapability[]
+  readonly baseUrl: string
+  readonly model: string
+  readonly credential?: string
+  readonly credentialRef?: string
+}
+
+export type NexumModelRegistry = {
+  readonly models: readonly NexumModelDefinition[]
+}
+
 export type NexumModelPricing = {
   readonly inputPerMillionTokens?: number
   readonly outputPerMillionTokens?: number
@@ -237,12 +261,33 @@ export type NexumAttachmentSummary = {
   readonly status: "parsed" | "failed"
 }
 
-export type NexumAttachmentInterpretationResult = {
-  readonly attachment: NexumAttachmentSummary
-  readonly text: string
-}
+export type NexumImageAttachmentSummary = NexumAttachmentSummary & { readonly kind: "image" }
 
-export type NexumImageInterpretationResult = NexumAttachmentInterpretationResult
+export type NexumAttachmentInterpretationResult =
+  | {
+      readonly status: "parsed"
+      readonly attachment: NexumAttachmentSummary & { readonly status: "parsed" }
+      readonly text: string
+    }
+  | {
+      readonly status: "failed"
+      readonly attachment: NexumAttachmentSummary & { readonly status: "failed" }
+      readonly errorCode: typeof NEXUM_ATTACHMENT_INTERPRETATION_FAILED
+      readonly message: string
+    }
+
+export type NexumImageInterpretationResult =
+  | {
+      readonly status: "parsed"
+      readonly attachment: NexumImageAttachmentSummary & { readonly status: "parsed" }
+      readonly text: string
+    }
+  | {
+      readonly status: "failed"
+      readonly attachment: NexumImageAttachmentSummary & { readonly status: "failed" }
+      readonly errorCode: typeof NEXUM_ATTACHMENT_INTERPRETATION_FAILED
+      readonly message: string
+    }
 
 export type NexumImageAttachment = {
   readonly name: string

@@ -58,6 +58,7 @@ import type {
   NexumAttachmentInterpreter,
 } from "./attachment-interpreter.js"
 import { NexumAttachmentInterpretationError } from "./attachment-interpreter.js"
+import { NexumModelResolutionError } from "./model-resolver.js"
 
 /** Agent 请求模型生成时携带的最小输入。 */
 export interface ModelToolDefinition {
@@ -1171,7 +1172,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       try {
         const preparedInput = "mode" in input
           ? input
-          : await prepareCodingLoopInput(input, options)
+          : await prepareCodingLoopInput(input, options, runState.controller.signal)
         const executionInput: NexumCodingLoopExecutionInput = "mode" in input
           ? input
           : { sessionID: input.sessionID, ...preparedInput, executionID }
@@ -1319,13 +1320,14 @@ interface ActiveRun {
 async function prepareCodingLoopInput(
   input: NexumCodingLoopInput,
   options: NexumCodingLoopOptions,
+  signal?: AbortSignal,
 ): Promise<NexumPreparedPrompt> {
   try {
     // promptPreparer 负责完整输入时，Core 只信任它返回的规范化结构。
     if (options.promptPreparer) return await options.promptPreparer.prepare(input)
-    return await prepareWithAttachmentInterpreter(input, options.attachmentInterpreter)
+    return await prepareWithAttachmentInterpreter(input, options.attachmentInterpreter, signal)
   } catch (error) {
-    if (error instanceof NexumAttachmentInterpretationError) throw error
+    if (error instanceof NexumAttachmentInterpretationError || error instanceof NexumModelResolutionError) throw error
     throw new NexumAttachmentInterpretationError("attachment_interpretation_failed", "附件解析失败")
   }
 }
@@ -1340,6 +1342,7 @@ async function prepareCodingLoopInput(
 async function prepareWithAttachmentInterpreter(
   input: NexumCodingLoopInput,
   interpreter: NexumAttachmentInterpreter | undefined,
+  signal?: AbortSignal,
 ): Promise<NexumPreparedPrompt> {
   // 没有附件时保留原有文本流程，不要求额外的解释端口。
   if (!input.attachments || input.attachments.length === 0) {
@@ -1353,6 +1356,7 @@ async function prepareWithAttachmentInterpreter(
     sessionID: input.sessionID,
     text: input.text,
     attachments: input.attachments,
+    ...(signal ? { signal } : {}),
   })
   return {
     text: normalizePreparedText(input.text, interpretation.text),

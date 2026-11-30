@@ -146,7 +146,7 @@ export function updateNexumModelConfig(
     ...input,
     id: input.id ?? current?.id ?? DEFAULT_MODEL_ID,
     kind: input.kind ?? current?.kind ?? "llm",
-    capabilities: input.capabilities ?? current?.capabilities ?? ["text"],
+    capabilities: input.capabilities ?? current?.capabilities ?? ["text", "streaming", "tool_calling"],
   })
   const next = upsertState(state, definition, true)
   return { state: next, config: toLegacyConfig(definition) }
@@ -373,12 +373,24 @@ function parseV2Envelope(value: StoredModelConfigEnvelope): NexumModelConfigStat
 }
 
 function createV1State(value: StoredV1ModelConfig): NexumModelConfigState {
-  const model = createNexumModelDefinition({ ...value, id: DEFAULT_MODEL_ID, kind: "llm", capabilities: ["text"] })
+  const model = createNexumModelDefinition({
+    ...value,
+    id: DEFAULT_MODEL_ID,
+    kind: "llm",
+    capabilities: ["text", "streaming", "tool_calling"],
+  })
   return { defaultModelID: model.id, models: [model] }
 }
 
 function createLegacySqliteState(value: LegacySqliteModelConfig): NexumModelConfigState {
-  const model = createNexumModelDefinition({ ...value.safe, id: DEFAULT_MODEL_ID, kind: "llm", capabilities: ["text"], credential: value.credential, credentialRef: value.credentialRef })
+  const model = createNexumModelDefinition({
+    ...value.safe,
+    id: DEFAULT_MODEL_ID,
+    kind: "llm",
+    capabilities: ["text", "streaming", "tool_calling"],
+    credential: value.credential,
+    credentialRef: value.credentialRef,
+  })
   return { defaultModelID: model.id, models: [model] }
 }
 

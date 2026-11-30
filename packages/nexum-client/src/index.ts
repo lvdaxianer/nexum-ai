@@ -9,6 +9,9 @@ import {
   type NexumErrorPayload,
   type NexumEvent,
   type NexumModelConfig,
+  type NexumModelDefinition,
+  type NexumModelDefinitionInput,
+  type NexumModelRegistry,
   type NexumModelProbe,
   type NexumProviderCatalog,
   type NexumPermission,
@@ -51,6 +54,9 @@ export type {
   NexumErrorPayload,
   NexumEvent,
   NexumModelConfig,
+  NexumModelDefinition,
+  NexumModelDefinitionInput,
+  NexumModelRegistry,
   NexumModelProbe,
   NexumProviderCatalog,
   NexumMessage,
@@ -136,6 +142,15 @@ export const Nexum = {
             probe: (input: { readonly mode?: "text" | "function_calling" | "both" }) =>
               request<NexumModelProbe>("/model/probe", { method: "POST", body: JSON.stringify(input) }),
             catalog: () => request<NexumProviderCatalog>("/providers"),
+          },
+          models: {
+            list: () => experimentalRequest<NexumModelRegistry>("/models"),
+            upsert: (input: NexumModelDefinitionInput) =>
+              experimentalRequest<NexumModelDefinition>("/models", { method: "PUT", body: JSON.stringify(input) }),
+            setDefault: (input: { readonly id: string }) =>
+              experimentalRequest<NexumModelDefinition>(`/models/${encodeURIComponent(input.id)}/default`, {
+                method: "PUT",
+              }),
           },
           rolePrompt: {
             get: () => request<NexumRolePrompt>("/role-prompt"),

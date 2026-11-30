@@ -47,6 +47,36 @@ test("queries the provider catalog through the model client namespace", async ()
   expect(requests[0]?.method).toBe("GET")
 })
 
+test("manages typed model registry entries through the experimental client namespace", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: { id: "vision-parser", kind: "multimodal", capabilities: ["text", "vision"], credentialConfigured: true },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_models" },
+      })
+    },
+  })
+
+  await client.experimental.nexum.models.upsert({
+    id: "vision-parser",
+    kind: "multimodal",
+    capabilities: ["text", "vision"],
+    baseUrl: "https://vision.example.com/v1",
+    model: "vision-model",
+    credential: "secret",
+  })
+  await client.experimental.nexum.models.setDefault({ id: "vision-parser" })
+
+  expect(requests[0]?.url).toBe("http://nexum.test/api/experimental/nexum/models")
+  expect(requests[0]?.method).toBe("PUT")
+  expect(requests[1]?.url).toBe("http://nexum.test/api/experimental/nexum/models/vision-parser/default")
+  expect(requests[1]?.method).toBe("PUT")
+})
+
 test("uses the experimental continue endpoint without appending a duplicate prompt", async () => {
   const requests: Request[] = []
   const client = Nexum.make({

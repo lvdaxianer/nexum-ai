@@ -19,7 +19,7 @@ as ordered SSE frames.
 
 | Route group | Endpoints documented in this module |
 | --- | --- |
-| Health and discovery | Health, capabilities, model, role prompt |
+| Health and discovery | Health, capabilities, model, model registry, role prompt |
 | Session | List/create, update/delete, mode, state, prompt, cancel, events, messages, continue |
 | Human interaction | Permission requests, policy rules, Questions |
 | Skills | List, detail, register, refresh, validate, activate, unregister, remove source |
@@ -48,6 +48,8 @@ as ordered SSE frames.
 | --- | --- | --- | --- |
 | `GET` / `PUT` | `/api/nexum/model` | model configuration for `PUT` | Read or save model settings |
 | `POST` | `/api/nexum/model/probe` | probe request | Check model capabilities |
+| `GET` / `PUT` | `/api/experimental/nexum/models` | model definition for `PUT` | List or upsert typed `llm`/`multimodal` model definitions |
+| `PUT` | `/api/experimental/nexum/models/{id}/default` | no body | Select the default task model |
 | `GET` / `PUT` / `DELETE` | `/api/nexum/role-prompt` | `{ "prompt": "..." }` for `PUT` | Read, update, or reset the Runtime role prompt |
 
 The role prompt is configured separately from a user's `session.prompt` text.
@@ -309,7 +311,7 @@ Errors keep a stable `errorCode`, human-readable `message`, and optional
 | Area | Stable routes | Experimental routes |
 | --- | --- | --- |
 | Health and discovery | `/health/live`, `/health/ready`, `/api/nexum/capabilities` | — |
-| Model and role | `/api/nexum/model`, `/api/nexum/model/probe`, `/api/nexum/role-prompt` | — |
+| Model and role | `/api/nexum/model`, `/api/nexum/model/probe`, `/api/nexum/role-prompt` | `/api/experimental/nexum/models...` |
 | Session | `/api/nexum/session`, `/api/nexum/session/{sessionID}`, `/api/nexum/session/{sessionID}/mode` | `messages`, `continue` |
 | Run and events | `prompt`, `cancel`, `events` | — |
 | Permission and Question | pending/list/reply/cancel routes | — |
@@ -333,6 +335,8 @@ must be encoded as path segments.
 | `GET` | `/api/nexum/capabilities` |
 | `GET`, `PUT` | `/api/nexum/model` |
 | `POST` | `/api/nexum/model/probe` |
+| `GET`, `PUT` | `/api/experimental/nexum/models` |
+| `PUT` | `/api/experimental/nexum/models/{id}/default` |
 | `GET`, `PUT`, `DELETE` | `/api/nexum/role-prompt` |
 | `GET`, `POST` | `/api/nexum/session` |
 | `PUT`, `DELETE` | `/api/nexum/session/{sessionID}` |
@@ -402,6 +406,40 @@ The public model view contains safe configuration only:
 
 `PUT` accepts the model configuration and saves it through the Runtime store.
 It must not include credentials in a browser-visible response.
+
+### Experimental model registry
+
+`GET /api/experimental/nexum/models` returns `{ "data": { "models": [...] } }`.
+Each model definition contains `id`, `kind` (`llm` or `multimodal`),
+`capabilities` (`text`, `vision`, `reasoning`, `tool_calling`, or `streaming`),
+`baseUrl`, `model`, `credentialConfigured`, and an optional `credentialRef`.
+Credential values are never returned.
+
+`PUT /api/experimental/nexum/models` creates or replaces one definition. The
+JSON body requires `id`, `kind`, `capabilities`, `baseUrl`, and `model`, and may
+contain `credential` or `credentialRef` (but not both). A `multimodal` model
+intended for image interpretation must advertise the `vision` capability.
+
+```http
+PUT /api/experimental/nexum/models
+Content-Type: application/json
+
+{
+  "id": "vision-parser",
+  "kind": "multimodal",
+  "capabilities": ["text", "vision", "streaming"],
+  "baseUrl": "https://model.example/v1",
+  "model": "vision-model",
+  "credentialRef": "VISION_MODEL_API_KEY"
+}
+```
+
+`PUT /api/experimental/nexum/models/{id}/default` selects the default task
+model. When a prompt contains an image, the Core admission path first selects a
+configured `multimodal` model with `vision`; it parses the image, keeps only
+the normalized text and safe attachment summary, and then sends that text to
+the default task model. If no suitable model exists, admission fails with
+`422 NEXUM_MULTIMODAL_UNSUPPORTED` and the Session remains idle.
 
 ### `POST /api/nexum/model/probe`
 

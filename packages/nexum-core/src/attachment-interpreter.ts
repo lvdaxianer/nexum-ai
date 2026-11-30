@@ -4,6 +4,9 @@
 
 import type { ModelImageAttachment, ModelPort } from "./index.js"
 import type { NexumAttachmentSummary } from "./model.js"
+import { NexumModelResolutionError } from "./model-resolver.js"
+
+const ATTACHMENT_INTERPRETATION_TIMEOUT_MS = 30_000
 
 /**
  * 附件解释请求；原始图片只在本次短生命周期内传入。
@@ -85,16 +88,25 @@ async function interpretImages(
   model: ModelPort,
   input: NexumAttachmentInterpretationInput,
 ): Promise<string> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), ATTACHMENT_INTERPRETATION_TIMEOUT_MS)
+  const abort = () => controller.abort()
+  if (input.signal?.aborted) controller.abort()
+  input.signal?.addEventListener("abort", abort, { once: true })
   try {
-    const text = await collectImageText(model, input)
+    const text = await collectImageText(model, { ...input, signal: controller.signal })
     const normalized = normalizeInterpretationText(text)
     // 没有文本时不能伪造已解析的附件摘要。
     if (!normalized) throw new NexumAttachmentInterpretationError("attachment_interpretation_failed", "附件未返回可用文本")
     return normalized
   } catch (error) {
     // 对上游异常统一收敛为不泄露细节的 Core 错误。
+    if (error instanceof NexumModelResolutionError) throw error
     if (error instanceof NexumAttachmentInterpretationError) throw error
     throw new NexumAttachmentInterpretationError("attachment_interpretation_failed", "附件解析失败")
+  } finally {
+    clearTimeout(timeout)
+    input.signal?.removeEventListener("abort", abort)
   }
 }
 

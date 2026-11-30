@@ -5,9 +5,10 @@ import {
   NEXUM_MULTIMODAL_UNSUPPORTED,
 } from "../src/index.ts"
 import type {
-  NexumAttachmentSummary,
   NexumErrorCode,
+  NexumAttachmentSummary,
   NexumImageAttachment,
+  NexumImageAttachmentSummary,
   NexumImageInterpretationResult,
   NexumMessage,
   NexumProviderModel,
@@ -40,19 +41,20 @@ test("keeps attachment Base64 in prompt input and out of history summaries", () 
     base64: "AQIDBA==",
   }
   const prompt: NexumSessionPromptInput = { text: "请描述图片", attachments: [attachment] }
-  const summary: NexumAttachmentSummary = {
+  const summary: NexumImageAttachmentSummary & { status: "parsed" } = {
     name: attachment.name,
     mime: attachment.mime,
     kind: "image",
     status: "parsed",
   }
   const interpretation: NexumImageInterpretationResult = {
+    status: "parsed",
     attachment: summary,
     text: "图片中有一块屏幕",
   }
   const message: NexumMessage = { role: "user", content: prompt.text, attachments: [summary] }
   const summaryHasBase64: "base64" extends keyof NexumAttachmentSummary ? true : false = false
-  const interpretationHasBase64: "base64" extends keyof NexumImageInterpretationResult ? true : false = false
+  const interpretationHasBase64: "base64" extends keyof Extract<NexumImageInterpretationResult, { status: "parsed" }> ? true : false = false
 
   expect(prompt.attachments?.[0]?.base64).toBe("AQIDBA==")
   expect(JSON.stringify(message)).not.toContain("AQIDBA==")

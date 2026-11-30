@@ -129,12 +129,21 @@ test("types explicit Skill references without inferring them from user content",
   expect(message).toEqual({ role: "user", content: input.text, skills: input.skills })
 })
 
-test("types image attachments as first-class prompt and history data", () => {
+test("keeps raw image input separate from safe history summaries", () => {
   const image: NexumImageAttachment = { name: "screen.png", mime: "image/png", base64: "AQIDBA==" }
   const input: NexumSessionPromptInput = { text: "请描述图片", attachments: [image] }
-  const message: NexumMessage = { role: "user", content: input.text, attachments: input.attachments }
+  const message: NexumMessage = {
+    role: "user",
+    content: input.text,
+    attachments: [{ name: image.name, mime: image.mime, kind: "image", status: "parsed" }],
+  }
 
-  expect(message).toEqual({ role: "user", content: "请描述图片", attachments: [image] })
+  expect(message).toEqual({
+    role: "user",
+    content: "请描述图片",
+    attachments: [{ name: "screen.png", mime: "image/png", kind: "image", status: "parsed" }],
+  })
+  expect(message.attachments?.[0]).not.toHaveProperty("base64")
 })
 
 test("types permission policy rules and list payloads", () => {

@@ -15,6 +15,8 @@ import {
   NexumRunError,
   NexumModelError,
   NexumModelProbeError,
+  NexumModelResolutionError,
+  NexumAttachmentInterpretationError,
   NexumRolePromptError,
   NexumSkillInvocationError,
   NexumSkillRegistryError,
@@ -25,6 +27,7 @@ import {
   type NexumCodingLoop,
   type NexumExecutionStore,
   type NexumModelConfigStore,
+  type NexumModelCapability,
   type NexumPermissionBroker,
   type NexumPermissionPolicyStore,
   type NexumQuestionPort,
@@ -51,6 +54,9 @@ import {
 import {
   NEXUM_EVENT_TYPES,
   NEXUM_EXPERIMENTAL_API_PREFIX,
+  NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
+  NEXUM_MULTIMODAL_UNSUPPORTED,
+  type NexumAttachmentSummary,
   type NexumMessage,
   type NexumImageAttachment,
   type NexumSkillRegistryUpdateEventData,
@@ -561,6 +567,18 @@ async function handleRequest(
     if (request.method === "GET") return getModelConfig(modelConfigStore, traceId)
     if (request.method === "PUT") return updateModelConfig(request, modelConfigStore, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 或 PUT 请求", traceId)
+  }
+
+  if (url.pathname === `${NEXUM_EXPERIMENTAL_API_PREFIX}/models`) {
+    if (request.method === "GET") return listModelDefinitions(modelConfigStore, traceId)
+    if (request.method === "PUT") return upsertModelDefinition(request, modelConfigStore, traceId)
+    return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 或 PUT 请求", traceId)
+  }
+
+  const modelDefaultMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/models/([^/]+)/default$`))
+  if (modelDefaultMatch) {
+    if (request.method !== "PUT") return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 PUT 请求", traceId)
+    return setDefaultModel(decodeURIComponent(modelDefaultMatch[1]!), modelConfigStore, traceId)
   }
 
   if (url.pathname === "/api/nexum/model/probe") {
@@ -1422,11 +1440,12 @@ function publicMessage(message: ModelMessage): NexumMessage {
     }
   }
   if (message.role === "user") {
+    const attachments = message.attachmentSummaries ?? message.attachments
     return {
       role: "user",
       content: redactNexumSensitiveValue(message.content) as string,
       ...(message.skills ? { skills: message.skills } : {}),
-      ...(message.attachments ? { attachments: message.attachments } : {}),
+      ...(attachments ? { attachments: publicAttachmentSummaries(attachments) } : {}),
     }
   }
   if (message.role === "tool") {
@@ -1452,6 +1471,18 @@ function publicMessage(message: ModelMessage): NexumMessage {
         }
       : {}),
   }
+}
+
+/** 只向公共历史返回附件元数据，绝不透传模型输入中的 Base64。 */
+function publicAttachmentSummaries(
+  attachments: readonly (ModelImageAttachment | NexumAttachmentSummary)[],
+): readonly NexumAttachmentSummary[] {
+  return attachments.map((attachment) => {
+    if ("base64" in attachment) {
+      return { name: attachment.name, mime: attachment.mime, kind: "image", status: "parsed" }
+    }
+    return attachment
+  })
 }
 
 /** 对消息中的结构化值按字段名和文本规则做展示层脱敏。 */
@@ -1670,6 +1701,15 @@ function parseSkillReference(text: string, value: unknown): NexumSkillReference 
  * @author lvdaxianer@yeah.net
  */
 function promptAdmissionError(error: unknown, traceId: string): Response {
+  if (error instanceof NexumModelResolutionError && error.code === "multimodal_unsupported") {
+    return errorResponse(422, NEXUM_MULTIMODAL_UNSUPPORTED, "当前未配置可用的多模态模型，无法解析图片附件", traceId)
+  }
+  if (error instanceof NexumModelResolutionError) {
+    return errorResponse(503, "NEXUM_MODEL_UNAVAILABLE", "当前没有可用的模型", traceId)
+  }
+  if (error instanceof NexumAttachmentInterpretationError) {
+    return errorResponse(422, NEXUM_ATTACHMENT_INTERPRETATION_FAILED, "图片附件解析失败，请稍后重试", traceId)
+  }
   if (error instanceof NexumSessionError && error.code === "session_not_found") {
     return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
   }
@@ -2516,6 +2556,99 @@ async function getModelConfig(modelConfigStore: NexumModelConfigStore | undefine
   return jsonResponse({ data: (await modelConfigStore.get()) ?? null }, traceId)
 }
 
+/** 返回注册表中的多模型安全配置。 */
+async function listModelDefinitions(modelConfigStore: NexumModelConfigStore | undefined, traceId: string): Promise<Response> {
+  if (!modelConfigStore) {
+    return errorResponse(503, "NEXUM_MODEL_CONFIG_NOT_CONFIGURED", "Nexum Model Config 尚未配置", traceId)
+  }
+  return jsonResponse({ data: { models: await modelConfigStore.list() } }, traceId)
+}
+
+/** 新增或更新一个模型注册表条目。 */
+async function upsertModelDefinition(
+  request: Request,
+  modelConfigStore: NexumModelConfigStore | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!modelConfigStore) {
+    return errorResponse(503, "NEXUM_MODEL_CONFIG_NOT_CONFIGURED", "Nexum Model Config 尚未配置", traceId)
+  }
+  const payload = await readJsonRequest(request)
+  if (!isRecord(payload) || typeof payload.id !== "string" || typeof payload.kind !== "string" || !Array.isArray(payload.capabilities)) {
+    return errorResponse(400, "NEXUM_INVALID_MODEL_CONFIG", "模型注册表字段无效", traceId)
+  }
+  if (payload.kind !== "llm" && payload.kind !== "multimodal") {
+    return errorResponse(400, "NEXUM_INVALID_MODEL_CONFIG", "模型类型必须是 llm 或 multimodal", traceId)
+  }
+  if (!payload.capabilities.every(isModelCapability)) {
+    return errorResponse(400, "NEXUM_INVALID_MODEL_CONFIG", "模型能力字段无效", traceId)
+  }
+  if (
+    typeof payload.baseUrl !== "string" ||
+    typeof payload.model !== "string" ||
+    (payload.credential !== undefined && typeof payload.credential !== "string") ||
+    (payload.credentialRef !== undefined && typeof payload.credentialRef !== "string")
+  ) {
+    return errorResponse(400, "NEXUM_INVALID_MODEL_CONFIG", "模型注册表字段无效", traceId)
+  }
+  try {
+    return jsonResponse({
+      data: await modelConfigStore.upsert({
+        id: payload.id,
+        kind: payload.kind,
+        capabilities: payload.capabilities,
+        baseUrl: payload.baseUrl,
+        model: payload.model,
+        ...(payload.credential !== undefined ? { credential: payload.credential } : {}),
+        ...(payload.credentialRef !== undefined ? { credentialRef: payload.credentialRef } : {}),
+      }),
+    }, traceId)
+  } catch (error) {
+    return modelConfigErrorResponse(error, traceId)
+  }
+}
+
+/** 切换默认任务模型。 */
+async function setDefaultModel(
+  modelID: string,
+  modelConfigStore: NexumModelConfigStore | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!modelConfigStore) {
+    return errorResponse(503, "NEXUM_MODEL_CONFIG_NOT_CONFIGURED", "Nexum Model Config 尚未配置", traceId)
+  }
+  try {
+    return jsonResponse({ data: await modelConfigStore.setDefault(modelID) }, traceId)
+  } catch (error) {
+    return modelConfigErrorResponse(error, traceId)
+  }
+}
+
+function modelConfigErrorResponse(error: unknown, traceId: string): Response {
+  if (error instanceof NexumModelConfigError) {
+    const messages: Record<string, string> = {
+      invalid_id: "模型 ID 无效",
+      invalid_kind: "模型类型无效",
+      invalid_capabilities: "模型能力无效",
+      invalid_url: "模型 Base URL 无效",
+      invalid_model: "模型名称无效",
+      invalid_credential: "模型凭据无效",
+      model_not_found: "模型配置不存在",
+    }
+    return errorResponse(
+      error.code === "model_not_found" ? 404 : 400,
+      error.code === "model_not_found" ? "NEXUM_MODEL_NOT_FOUND" : "NEXUM_INVALID_MODEL_CONFIG",
+      messages[error.code] ?? "模型配置无效",
+      traceId,
+    )
+  }
+  return errorResponse(500, "NEXUM_MODEL_CONFIG_UPDATE_FAILED", "模型配置保存失败", traceId)
+}
+
+function isModelCapability(value: unknown): value is NexumModelCapability {
+  return value === "text" || value === "reasoning" || value === "tool_calling" || value === "vision" || value === "streaming"
+}
+
 /** 返回只含白名单字段的 Provider/model 目录；适配器失败不影响模型 Prompt。 */
 async function getProviderCatalog(providerCatalog: NexumProviderCatalogPort | undefined, traceId: string): Promise<Response> {
   if (!providerCatalog) {
@@ -2540,6 +2673,7 @@ function publicProviderCatalog(catalog: Awaited<ReturnType<NexumProviderCatalogP
         providerID: safeCatalogText(model.providerID, "unknown-provider"),
         modelID: safeCatalogText(model.modelID, "unknown-model"),
         ...(model.displayName ? { displayName: safeCatalogText(model.displayName, "Unknown model") } : {}),
+        ...(model.kind === "llm" || model.kind === "multimodal" ? { kind: model.kind } : {}),
         capabilities: model.capabilities.filter((capability) => capabilities.has(capability)),
         ...(boundedCatalogNumber(model.contextWindow) !== undefined
           ? { contextWindow: boundedCatalogNumber(model.contextWindow) }
@@ -2625,15 +2759,7 @@ async function updateModelConfig(
     })
     return jsonResponse({ data: config }, traceId)
   } catch (error) {
-    if (error instanceof NexumModelConfigError) {
-      const messages = {
-        invalid_url: "模型 Base URL 无效",
-        invalid_model: "模型名称无效",
-        invalid_credential: "模型凭据无效",
-      } as const
-      return errorResponse(400, "NEXUM_INVALID_MODEL_CONFIG", messages[error.code], traceId)
-    }
-    return errorResponse(500, "NEXUM_MODEL_CONFIG_UPDATE_FAILED", "模型配置保存失败", traceId)
+    return modelConfigErrorResponse(error, traceId)
   }
 }
 
