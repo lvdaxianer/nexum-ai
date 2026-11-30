@@ -16,7 +16,9 @@
   "dependencies": {
     "@nexum/surface-adapter": "workspace:*",
     "dompurify": "catalog:",
+    "mammoth": "1.13.0",
     "marked": "catalog:",
+    "pdfjs-dist": "6.5.438",
     "solid-js": "catalog:"
   },
   "devDependencies": {
