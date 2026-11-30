@@ -57,6 +57,58 @@ CSS 变量覆盖样式。组件会根据容器宽度自动调整操作区，在�
 
 完整案例见[手把手构建一个完整 Agent 应用](docs/zh-CN/examples/full-stack-chat.md)。教程会从 SQLite 后端开始，逐步讲解 Server、Client 和 Chat Surface；Session 的查询、切换、历史、重命名、删除、取消和继续统一见 [Session 会话能力](docs/zh-CN/capabilities/session.md)。
 
+## 启动服务时配置普通模型和多模态模型
+
+本地 Server 从 `model-config.json` 读取模型注册表。默认路径是
+`.nexum/model-config.json`，也可以通过 `NEXUM_MODEL_CONFIG_FILE` 覆盖。默认
+任务模型建议配置为 `llm`。用户上传图片时，Runtime 会先选择
+`kind: "multimodal"` 且包含 `vision` 能力的模型进行解析，再把规范化后的
+文字交给默认任务模型；如果没有符合条件的模型，会返回
+`NEXUM_MULTIMODAL_UNSUPPORTED`，不会启动本次图片任务。
+
+服务启动前可以创建 `.nexum/model-config.json`：
+
+```json
+{
+  "version": 2,
+  "defaultModelID": "coding",
+  "models": [
+    {
+      "id": "coding",
+      "kind": "llm",
+      "capabilities": ["text", "streaming", "tool_calling"],
+      "baseUrl": "https://api.example.com/v1",
+      "model": "coding-model",
+      "credentialRef": "CODING_MODEL_API_KEY"
+    },
+    {
+      "id": "vision-parser",
+      "kind": "multimodal",
+      "capabilities": ["text", "vision", "streaming"],
+      "baseUrl": "https://vision.example.com/v1",
+      "model": "vision-model",
+      "credentialRef": "VISION_MODEL_API_KEY"
+    }
+  ]
+}
+```
+
+启动时把凭据引用对应的环境变量提供给 Server 进程：
+
+```bash
+export CODING_MODEL_API_KEY="your-coding-key"
+export VISION_MODEL_API_KEY="your-vision-key"
+export NEXUM_MODEL_CONFIG_FILE="$PWD/.nexum/model-config.json"
+bun run dev:server
+```
+
+服务启动后，也可以通过 `PUT /api/experimental/nexum/models` 新增或更新模型，
+再通过 `PUT /api/experimental/nexum/models/{id}/default` 选择默认任务模型。受信任
+的后端配置可以直接使用 `credential`，但更推荐使用 `credentialRef`；API 不会返回
+凭据原文。DOCX 和 PDF 的文字由 Chat Surface 在发送前提取，PDF 内嵌图片目前暂不
+解析。完整契约见[模型运行时能力](docs/zh-CN/capabilities/model-runtime.md)和
+[Runtime API](apis/zh-CN/nexum.md)。
+
 ## Nexum 解决什么问题
 
 一个 Agent 应用通常同时包含几类变化速度不同的内容：

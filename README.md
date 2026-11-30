@@ -68,6 +68,62 @@ connects a client to the Chat Surface. Session listing, switching, history,
 renaming, deletion, cancellation, and continuation are documented together in
 the [Session guide](docs/capabilities/session.md).
 
+## Configure text and multimodal models
+
+The local Server reads model definitions from `model-config.json`. By default
+the file is `.nexum/model-config.json`; override it with
+`NEXUM_MODEL_CONFIG_FILE`. The default task model should be an `llm`. An image
+attachment is first sent to a model whose `kind` is `multimodal` and whose
+capabilities include `vision`, then the normalized description is sent to the
+default task model. If no such model is configured, the image prompt is
+rejected with `NEXUM_MULTIMODAL_UNSUPPORTED`.
+
+Create `.nexum/model-config.json` before starting the service:
+
+```json
+{
+  "version": 2,
+  "defaultModelID": "coding",
+  "models": [
+    {
+      "id": "coding",
+      "kind": "llm",
+      "capabilities": ["text", "streaming", "tool_calling"],
+      "baseUrl": "https://api.example.com/v1",
+      "model": "coding-model",
+      "credentialRef": "CODING_MODEL_API_KEY"
+    },
+    {
+      "id": "vision-parser",
+      "kind": "multimodal",
+      "capabilities": ["text", "vision", "streaming"],
+      "baseUrl": "https://vision.example.com/v1",
+      "model": "vision-model",
+      "credentialRef": "VISION_MODEL_API_KEY"
+    }
+  ]
+}
+```
+
+Start the Server with the credential references available in the Server
+process:
+
+```bash
+export CODING_MODEL_API_KEY="your-coding-key"
+export VISION_MODEL_API_KEY="your-vision-key"
+export NEXUM_MODEL_CONFIG_FILE="$PWD/.nexum/model-config.json"
+bun run dev:server
+```
+
+The same registry can be changed after startup through
+`PUT /api/experimental/nexum/models`; select the default task model with
+`PUT /api/experimental/nexum/models/{id}/default`. A model can use an inline
+`credential` for trusted backend-only setup, but `credentialRef` is recommended;
+credential values are never returned by the API. DOCX and PDF text is extracted
+by Chat Surface before the prompt is sent. Embedded PDF images are not parsed
+yet. See the [model and runtime capability guide](docs/capabilities/model-runtime.md)
+and [Runtime API](apis/nexum.md) for the full contract.
+
 ## What problem does Nexum solve?
 
 An Agent application normally contains several concerns that change at
