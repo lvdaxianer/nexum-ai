@@ -11,8 +11,8 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit",
-    "typecheck:tsc": "tsc --noEmit"
+    "typecheck": "tsc6 --noEmit",
+    "typecheck:tsc": "tsc6 --noEmit"
   },
   "dependencies": {
     "@nexum/core": "workspace:*"

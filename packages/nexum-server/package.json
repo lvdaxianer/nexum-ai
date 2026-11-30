@@ -11,8 +11,8 @@
   "scripts": {
     "dev": "bun run src/main.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit",
-    "typecheck:tsc": "tsc --noEmit"
+    "typecheck": "tsc6 --noEmit",
+    "typecheck:tsc": "tsc6 --noEmit"
   },
   "dependencies": {
     "@nexum/application": "workspace:*",
