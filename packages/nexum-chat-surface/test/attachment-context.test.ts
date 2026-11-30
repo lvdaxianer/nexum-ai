@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { utils, write } from "xlsx"
 import {
   ATTACHMENT_ACCEPT,
   ATTACHMENT_LIMITS,
@@ -10,6 +11,30 @@ test("parses plain text into a text attachment context", async () => {
   const result = await parseAttachmentFile(new File(["标题\n正文"], "notes.txt", { type: "text/plain" }))
 
   expect(result).toEqual({ kind: "text", name: "notes.txt", mime: "text/plain", text: "标题\n正文" })
+})
+
+test("parses CSV quoting and line breaks into structured table text", async () => {
+  const csv = '姓名,备注\n张三,"包含,逗号"\n李四,"第一行\n第二行"\n'
+  const result = await parseAttachmentFile(new File([csv], "contacts.csv", { type: "text/csv" }))
+
+  expect(result).toMatchObject({ kind: "text", name: "contacts.csv", mime: "text/csv" })
+  expect(result.kind === "text" && result.text).toContain("## 工作表：contacts.csv")
+  expect(result.kind === "text" && result.text).toContain("张三\t包含,逗号")
+  expect(result.kind === "text" && result.text).toContain("李四\t第一行 第二行")
+})
+
+test("parses every non-empty XLSX worksheet with displayed values", async () => {
+  const workbook = utils.book_new()
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([["姓名", "金额"], ["张三", 1200]]), "销售")
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([["状态"], ["已完成"]]), "状态")
+  const bytes = write(workbook, { bookType: "xlsx", type: "array" })
+  const result = await parseAttachmentFile(new File([bytes], "sales.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }))
+
+  expect(result).toMatchObject({ kind: "text", name: "sales.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
+  expect(result.kind === "text" && result.text).toContain("## 工作表：销售")
+  expect(result.kind === "text" && result.text).toContain("张三\t1200")
+  expect(result.kind === "text" && result.text).toContain("## 工作表：状态")
+  expect(result.kind === "text" && result.text).toContain("已完成")
 })
 
 test("extracts text from a DOCX file", async () => {
@@ -36,10 +61,31 @@ test("keeps images as bounded Base64 media instead of text", async () => {
 
 test("validates accepted types and size limits before parsing", () => {
   expect(ATTACHMENT_ACCEPT).toContain(".pdf")
+  expect(ATTACHMENT_ACCEPT).toContain(".csv")
+  expect(ATTACHMENT_ACCEPT).toContain(".xlsx")
   expect(ATTACHMENT_ACCEPT).toContain("image/png")
   expect(validateAttachmentFile({ name: "report.pdf", size: ATTACHMENT_LIMITS.documentBytes })).toBeUndefined()
+  expect(validateAttachmentFile({ name: "sales.csv", size: ATTACHMENT_LIMITS.tableBytes })).toBeUndefined()
+  expect(validateAttachmentFile({ name: "sales.xlsx", size: ATTACHMENT_LIMITS.tableBytes + 1 })).toContain("不能超过")
   expect(validateAttachmentFile({ name: "report.doc", size: 1 })).toContain("不支持")
   expect(validateAttachmentFile({ name: "large.png", size: ATTACHMENT_LIMITS.imageBytes + 1 })).toContain("不能超过")
+})
+
+test("returns stable errors for empty and malformed tables", async () => {
+  await expect(parseAttachmentFile(new File(["\n"], "empty.csv", { type: "text/csv" }))).rejects.toThrow(
+    "无法从 CSV 附件提取表格：empty.csv",
+  )
+  await expect(parseAttachmentFile(new File(["not an xlsx"], "broken.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }))).rejects.toThrow(
+    "无法从 XLSX 附件提取表格：broken.xlsx",
+  )
+})
+
+test("rejects table text that exceeds the normalized output limit", async () => {
+  const csv = `value\n${"a".repeat(ATTACHMENT_LIMITS.tableTextChars)}`
+
+  await expect(parseAttachmentFile(new File([csv], "large.csv", { type: "text/csv" }))).rejects.toThrow(
+    "表格解析结果超过 2 MB，请拆分文件后重试：large.csv",
+  )
 })
 
 test("returns a stable error when a document cannot be parsed", async () => {

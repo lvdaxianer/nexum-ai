@@ -153,6 +153,7 @@ export type ChatSurfaceProps = {
 
 const historyPageSize = 50
 export const CHAT_FILE_MAX_BYTES = ATTACHMENT_LIMITS.textBytes
+export const CHAT_TABLE_MAX_BYTES = ATTACHMENT_LIMITS.tableBytes
 
 /** 组件内置权限模式选项（chip + 设置弹层）。 */
 const permissionModeOptions: ReadonlyArray<{
@@ -185,7 +186,7 @@ const markdown = new Marked({
 })
 
 /**
- * 校验聊天附件是否为支持的文档或图片。
+ * 校验聊天附件是否为支持的文档、表格或图片。
  *
  * @param file - 待校验的文件元数据
  * @returns 通过时返回 undefined，否则返回可直接展示的错误消息
@@ -1076,8 +1077,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
               if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() }
             }} placeholder={props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复，本轮完成后可继续输入…" : "描述下一步 Coding 任务…")} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
             <div class="nexum-chat-composer-bar prompt-bar">
-              <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={ATTACHMENT_ACCEPT} aria-label="选择文档或图片附件" tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
-              <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label="上传文档或图片附件">
+              <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={ATTACHMENT_ACCEPT} aria-label="选择文档、表格或图片附件" tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+              <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label="上传文档、表格或图片附件">
                 <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? "解析中…" : "上传附件"}
               </button>
               <span class="nexum-chat-hint" classList={{ "is-blocked": Boolean(props.composerDisabledHint) }}>

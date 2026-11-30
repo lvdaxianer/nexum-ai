@@ -1,13 +1,18 @@
+import { parseCsvTable, parseXlsxTable, TABLE_TEXT_MAX_CHARS } from "./table-attachment"
+
 const TEXT_EXTENSIONS = new Set([".md", ".txt"])
 const DOCUMENT_EXTENSIONS = new Set([".pdf", ".docx"])
+const TABLE_EXTENSIONS = new Set([".csv", ".xlsx"])
 const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"])
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp"
 
-export const ATTACHMENT_ACCEPT = ".md,.txt,.pdf,.docx,image/png,image/jpeg,image/gif,image/webp"
+export const ATTACHMENT_ACCEPT = ".md,.txt,.pdf,.docx,.csv,.xlsx,image/png,image/jpeg,image/gif,image/webp"
 
 export const ATTACHMENT_LIMITS = {
   textBytes: 512 * 1024,
   documentBytes: 10 * 1024 * 1024,
+  tableBytes: 10 * 1024 * 1024,
+  tableTextChars: TABLE_TEXT_MAX_CHARS,
   imageBytes: 20 * 1024 * 1024,
 } as const
 
@@ -32,6 +37,8 @@ export function validateAttachmentFile(file: Pick<File, "name" | "size">) {
     ? ATTACHMENT_LIMITS.textBytes
     : DOCUMENT_EXTENSIONS.has(extension)
       ? ATTACHMENT_LIMITS.documentBytes
+      : TABLE_EXTENSIONS.has(extension)
+        ? ATTACHMENT_LIMITS.tableBytes
       : IMAGE_MIME_TYPES.has(mime)
         ? ATTACHMENT_LIMITS.imageBytes
         : undefined
@@ -50,6 +57,8 @@ export async function parseAttachmentFile(file: File): Promise<AttachmentContext
     return { kind: "text", name: file.name, mime, text: await file.text() }
   }
 
+  if (extension === ".csv") return { kind: "text", name: file.name, mime, text: await parseCsvTable(file) }
+  if (extension === ".xlsx") return { kind: "text", name: file.name, mime, text: await parseXlsxTable(file) }
   if (extension === ".docx") return parseDocx(file)
   if (extension === ".pdf") return parsePdf(file)
 
@@ -117,6 +126,8 @@ function mimeOf(name: string) {
   if (extension === ".txt") return "text/plain"
   if (extension === ".pdf") return "application/pdf"
   if (extension === ".docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  if (extension === ".csv") return "text/csv"
+  if (extension === ".xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
   if (extension === ".jpg" || extension === ".jpeg") return "image/jpeg"
   if (extension === ".png") return "image/png"
   if (extension === ".gif") return "image/gif"

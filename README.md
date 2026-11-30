@@ -120,8 +120,10 @@ The same registry can be changed after startup through
 `PUT /api/experimental/nexum/models/{id}/default`. A model can use an inline
 `credential` for trusted backend-only setup, but `credentialRef` is recommended;
 credential values are never returned by the API. DOCX and PDF text is extracted
-by Chat Surface before the prompt is sent. Embedded PDF images are not parsed
-yet. See the [model and runtime capability guide](docs/capabilities/model-runtime.md)
+by Chat Surface before the prompt is sent. CSV and XLSX are also parsed locally
+into worksheet-delimited TSV text for the ordinary task model; spreadsheet
+embedded images and charts are not parsed yet. Embedded PDF images are not
+parsed yet. See the [model and runtime capability guide](docs/capabilities/model-runtime.md)
 and [Runtime API](apis/nexum.md) for the full contract.
 
 ## What problem does Nexum solve?
