@@ -1,154 +1,313 @@
 /**
- * Nexum Core 的单模型运行时配置存储。
+ * Nexum Core 的多模型配置存储实现。
  *
  * @author lvdaxianer@yeah.net
- * @date 2026-11-19
+ * @date 2026-11-30
  */
 
 import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { NexumModelConfigError } from "@nexum/core"
-import type { NexumModelConfig, NexumModelConfigInput, NexumModelConfigStore } from "@nexum/core"
+import type {
+  NexumModelCapability,
+  NexumModelConfig,
+  NexumModelConfigInput,
+  NexumModelConfigStore,
+} from "@nexum/core"
 
 export interface FileModelConfigStoreOptions {
   readonly filePath: string
 }
 
-/**
- * 创建单一活动模型配置存储。
- *
- * @returns 保留最后一次有效配置且不暴露凭据值的存储端口
- * @author lvdaxianer@yeah.net
- * @date 2026-11-19
- */
-export function createNexumModelConfigStore(): NexumModelConfigStore {
-  let active: ActiveModelConfig | undefined
+export type NexumStoredModelKind = "llm" | "multimodal"
 
-  return {
-    async get() {
-      return active ? { ...active.safe } : undefined
-    },
-    async update(input) {
-      active = createActiveModelConfig(input)
-      return { ...active.safe }
-    },
-    async resolveCredential() {
-      if (active?.credential !== undefined) return active.credential
-      if (active?.credentialRef !== undefined) return process.env[active.credentialRef]
-      return undefined
-    },
-  }
-}
-
-export function createFileModelConfigStore(options: FileModelConfigStoreOptions): NexumModelConfigStore {
-  let active: ActiveModelConfig | undefined
-  let loaded: Promise<void> | undefined
-  let writeQueue = Promise.resolve()
-
-  async function load(): Promise<void> {
-    if (!loaded) {
-      loaded = readModelConfig(options.filePath).then((value) => {
-        active = value
-      })
-    }
-    await loaded
-  }
-
-  return {
-    async get() {
-      await load()
-      return active ? { ...active.safe } : undefined
-    },
-    async update(input) {
-      await load()
-      const next = createActiveModelConfig(input)
-      const operation = writeQueue.then(async () => {
-        await persistModelConfig(options.filePath, next)
-        active = next
-      })
-      writeQueue = operation.then(
-        () => undefined,
-        () => undefined,
-      )
-      await operation
-      return { ...next.safe }
-    },
-    async resolveCredential() {
-      await load()
-      if (active?.credential !== undefined) return active.credential
-      if (active?.credentialRef !== undefined) return process.env[active.credentialRef]
-      return undefined
-    },
-  }
-}
-
-interface ActiveModelConfig {
-  readonly safe: NexumModelConfig
-  readonly credential?: string
-  readonly credentialRef?: string
-}
-
-interface StoredModelConfig {
-  readonly version: 1
+export interface NexumStoredModelDefinition {
+  readonly id: string
+  readonly kind: NexumStoredModelKind
+  readonly capabilities: readonly NexumModelCapability[]
   readonly baseUrl: string
   readonly model: string
   readonly credential?: string
   readonly credentialRef?: string
 }
 
-function createActiveModelConfig(input: NexumModelConfigInput): ActiveModelConfig {
-  const baseUrl = validateBaseUrl(input.baseUrl)
-  const model = input.model.trim()
-  if (!model) throw new NexumModelConfigError("invalid_model", "模型名称不能为空")
-  if (input.credential !== undefined && input.credentialRef !== undefined) {
-    throw new NexumModelConfigError("invalid_credential", "credential 与 credentialRef 只能配置一个")
-  }
-  if (input.credential !== undefined && !input.credential.trim()) {
-    throw new NexumModelConfigError("invalid_credential", "credential 不能为空")
-  }
-  if (input.credentialRef !== undefined && !input.credentialRef.trim()) {
-    throw new NexumModelConfigError("invalid_credential", "credentialRef 不能为空")
-  }
-  if (input.credential === undefined && input.credentialRef === undefined) {
-    throw new NexumModelConfigError("invalid_credential", "必须配置凭据值或凭据引用")
-  }
+export interface NexumModelDefinitionInput {
+  readonly id: string
+  readonly kind: NexumStoredModelKind
+  readonly capabilities: readonly NexumModelCapability[]
+  readonly baseUrl: string
+  readonly model: string
+  readonly credential?: string
+  readonly credentialRef?: string
+}
 
-  return {
-    safe: {
-      baseUrl,
-      model,
-      credentialConfigured: input.credential !== undefined || input.credentialRef !== undefined,
-      ...(input.credentialRef ? { credentialRef: input.credentialRef.trim() } : {}),
+export interface NexumModelDefinition {
+  readonly id: string
+  readonly kind: NexumStoredModelKind
+  readonly capabilities: readonly NexumModelCapability[]
+  readonly baseUrl: string
+  readonly model: string
+  readonly credentialConfigured: boolean
+  readonly credentialRef?: string
+}
+
+export interface NexumModelConfigState {
+  readonly defaultModelID?: string
+  readonly models: readonly NexumStoredModelDefinition[]
+}
+
+const DEFAULT_MODEL_ID = "default"
+
+/**
+ * 创建内存模型配置存储。
+ *
+ * @returns 支持旧单模型端口和多模型注册表的配置存储
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-30
+ */
+export function createNexumModelConfigStore(): NexumModelConfigStore {
+  let state = createEmptyState()
+  return createStoreOperations(
+    () => state,
+    undefined,
+    async (operation) => {
+      const result = operation(state)
+      state = result.state
+      return result.result
     },
-    ...(input.credential !== undefined ? { credential: input.credential } : {}),
-    ...(input.credentialRef ? { credentialRef: input.credentialRef.trim() } : {}),
+  )
+}
+
+/**
+ * 创建文件模型配置存储。
+ *
+ * @param options 文件配置路径
+ * @returns 支持 v1 读取和 v2 写入的配置存储
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-30
+ */
+export function createFileModelConfigStore(options: FileModelConfigStoreOptions): NexumModelConfigStore {
+  let state: NexumModelConfigState = createEmptyState()
+  let loaded: Promise<void> | undefined
+  let writeQueue = Promise.resolve()
+
+  async function load(): Promise<void> {
+    if (!loaded) loaded = readModelConfig(options.filePath).then((value) => { state = value })
+    await loaded
+  }
+
+  function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const next = writeQueue.then(operation)
+    writeQueue = next.then(() => undefined, () => undefined)
+    return next
+  }
+
+  return createStoreOperations(
+    () => state,
+    load,
+    (operation) => enqueue(async () => {
+      const result = operation(state)
+      await persistModelConfig(options.filePath, result.state)
+      state = result.state
+      return result.result
+    }),
+  )
+}
+
+export function createEmptyState(): NexumModelConfigState {
+  return { models: [] }
+}
+
+export function createNexumModelDefinition(input: NexumModelDefinitionInput): NexumStoredModelDefinition {
+  const id = validateModelID(input.id)
+  const kind = validateModelKind(input.kind)
+  const capabilities = validateCapabilities(input.capabilities)
+  const baseUrl = validateBaseUrl(input.baseUrl)
+  const model = validateModelName(input.model)
+  const credential = validateCredential(input.credential, input.credentialRef)
+  return {
+    id,
+    kind,
+    capabilities,
+    baseUrl,
+    model,
+    ...(credential.credential !== undefined ? { credential: credential.credential } : {}),
+    ...(credential.credentialRef !== undefined ? { credentialRef: credential.credentialRef } : {}),
   }
 }
 
-async function readModelConfig(filePath: string): Promise<ActiveModelConfig | undefined> {
-  const text = await readFile(filePath, "utf8").catch((error: unknown) => {
-    if (isMissingFile(error)) return undefined
-    throw error
+export function updateNexumModelConfig(
+  state: NexumModelConfigState,
+  input: NexumModelConfigInput,
+): { readonly state: NexumModelConfigState; readonly config: NexumModelConfig } {
+  const current = getStoredDefault(state)
+  const definition = createNexumModelDefinition({
+    ...input,
+    id: input.id ?? current?.id ?? DEFAULT_MODEL_ID,
+    kind: input.kind ?? current?.kind ?? "llm",
+    capabilities: input.capabilities ?? current?.capabilities ?? ["text"],
   })
-  if (text === undefined) return undefined
-  const value = JSON.parse(text) as unknown
-  if (!isStoredModelConfig(value)) throw new Error("模型配置文件格式无效")
-  return createActiveModelConfig(value)
+  const next = upsertState(state, definition, true)
+  return { state: next, config: toLegacyConfig(definition) }
 }
 
-async function persistModelConfig(filePath: string, active: ActiveModelConfig): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true })
-  const temporaryPath = `${filePath}.${randomUUID()}.tmp`
-  const payload: StoredModelConfig = {
-    version: 1,
-    baseUrl: active.safe.baseUrl,
-    model: active.safe.model,
-    ...(active.credential !== undefined ? { credential: active.credential } : {}),
-    ...(active.credentialRef !== undefined ? { credentialRef: active.credentialRef } : {}),
+export function upsertNexumModelDefinition(
+  state: NexumModelConfigState,
+  input: NexumModelDefinitionInput,
+): { readonly state: NexumModelConfigState; readonly definition: NexumModelDefinition } {
+  const definition = createNexumModelDefinition(input)
+  return { state: upsertState(state, definition, false), definition: toSafeDefinition(definition) }
+}
+
+export function setNexumModelConfigDefault(
+  state: NexumModelConfigState,
+  id: string,
+): { readonly state: NexumModelConfigState; readonly definition: NexumModelDefinition } {
+  const modelID = validateModelID(id)
+  const model = state.models.find((item) => item.id === modelID)
+  if (!model) throw new NexumModelConfigError("model_not_found", "模型配置不存在")
+  return { state: { ...state, defaultModelID: modelID }, definition: toSafeDefinition(model) }
+}
+
+export function toSafeDefinition(model: NexumStoredModelDefinition): NexumModelDefinition {
+  return {
+    id: model.id,
+    kind: model.kind,
+    capabilities: [...model.capabilities],
+    baseUrl: model.baseUrl,
+    model: model.model,
+    credentialConfigured: model.credential !== undefined || model.credentialRef !== undefined,
+    ...(model.credentialRef !== undefined ? { credentialRef: model.credentialRef } : {}),
   }
-  await writeFile(temporaryPath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
-  await rename(temporaryPath, filePath)
+}
+
+export function toLegacyConfig(model: NexumStoredModelDefinition): NexumModelConfig {
+  return {
+    baseUrl: model.baseUrl,
+    model: model.model,
+    credentialConfigured: model.credential !== undefined || model.credentialRef !== undefined,
+    ...(model.credentialRef !== undefined ? { credentialRef: model.credentialRef } : {}),
+  }
+}
+
+export function resolveNexumModelCredential(state: NexumModelConfigState, id?: string): string | undefined {
+  const model = id === undefined ? getStoredDefault(state) : state.models.find((item) => item.id === id.trim())
+  if (model?.credential !== undefined) return model.credential
+  if (model?.credentialRef !== undefined) return process.env[model.credentialRef]
+  return undefined
+}
+
+export function readNexumModelConfigState(value: unknown): NexumModelConfigState {
+  if (isV2Envelope(value)) return parseV2Envelope(value)
+  if (isV1Config(value)) return createV1State(value)
+  if (isLegacySqliteConfig(value)) return createLegacySqliteState(value)
+  throw new Error("模型配置文件格式无效")
+}
+
+export function serializeNexumModelConfigState(state: NexumModelConfigState): StoredModelConfigEnvelope {
+  return {
+    version: 2,
+    ...(state.defaultModelID !== undefined ? { defaultModelID: state.defaultModelID } : {}),
+    models: state.models.map((model) => ({
+      id: model.id,
+      kind: model.kind,
+      capabilities: [...model.capabilities],
+      baseUrl: model.baseUrl,
+      model: model.model,
+      ...(model.credential !== undefined ? { credential: model.credential } : {}),
+      ...(model.credentialRef !== undefined ? { credentialRef: model.credentialRef } : {}),
+    })),
+  }
+}
+
+function createStoreOperations(
+  getState: () => NexumModelConfigState,
+  load: () => Promise<void> = async () => undefined,
+  apply: <T>(operation: (state: NexumModelConfigState) => StateChange<T>) => Promise<T>,
+): NexumModelConfigStore {
+  return {
+    async get() {
+      await load()
+      const model = getStoredDefault(getState())
+      return model ? toLegacyConfig(model) : undefined
+    },
+    async update(input) {
+      await load()
+      return apply((state) => {
+        const result = updateNexumModelConfig(state, input)
+        return { state: result.state, result: result.config }
+      })
+    },
+    async list() {
+      await load()
+      return getState().models.map(toSafeDefinition)
+    },
+    async getById(id) {
+      await load()
+      const model = getState().models.find((item) => item.id === id.trim())
+      return model ? toSafeDefinition(model) : undefined
+    },
+    async upsert(input) {
+      await load()
+      return apply((state) => {
+        const result = upsertNexumModelDefinition(state, input)
+        return { state: result.state, result: result.definition }
+      })
+    },
+    async setDefault(id) {
+      await load()
+      return apply((state) => {
+        const result = setNexumModelConfigDefault(state, id)
+        return { state: result.state, result: result.definition }
+      })
+    },
+    async resolveCredential(id) {
+      await load()
+      return resolveNexumModelCredential(getState(), id)
+    },
+  }
+}
+
+interface StateChange<T> {
+  readonly state: NexumModelConfigState
+  readonly result: T
+}
+
+function getStoredDefault(state: NexumModelConfigState): NexumStoredModelDefinition | undefined {
+  if (state.defaultModelID !== undefined) return state.models.find((model) => model.id === state.defaultModelID)
+  return state.models[0]
+}
+
+function upsertState(
+  state: NexumModelConfigState,
+  definition: NexumStoredModelDefinition,
+  makeDefault: boolean,
+): NexumModelConfigState {
+  const models = state.models.some((model) => model.id === definition.id)
+    ? state.models.map((model) => model.id === definition.id ? definition : model)
+    : [...state.models, definition]
+  return {
+    models,
+    defaultModelID: makeDefault || state.defaultModelID === undefined ? definition.id : state.defaultModelID,
+  }
+}
+
+function validateModelID(value: string): string {
+  const id = value.trim()
+  if (!id) throw new NexumModelConfigError("invalid_id", "模型 ID 不能为空")
+  return id
+}
+
+function validateModelKind(value: NexumStoredModelKind): NexumStoredModelKind {
+  if (value !== "llm" && value !== "multimodal") throw new NexumModelConfigError("invalid_kind", "模型类型必须是 llm 或 multimodal")
+  return value
+}
+
+function validateCapabilities(value: readonly NexumModelCapability[]): readonly NexumModelCapability[] {
+  const capabilities = [...new Set(value)]
+  if (capabilities.length === 0) throw new NexumModelConfigError("invalid_capabilities", "模型至少需要一个能力")
+  return capabilities
 }
 
 function validateBaseUrl(value: string): string {
@@ -162,15 +321,93 @@ function validateBaseUrl(value: string): string {
   }
 }
 
-function isStoredModelConfig(value: unknown): value is StoredModelConfig {
-  return (
-    isRecord(value) &&
-    value.version === 1 &&
-    typeof value.baseUrl === "string" &&
-    typeof value.model === "string" &&
-    (value.credential === undefined || typeof value.credential === "string") &&
-    (value.credentialRef === undefined || typeof value.credentialRef === "string")
-  )
+function validateModelName(value: string): string {
+  const model = value.trim()
+  if (!model) throw new NexumModelConfigError("invalid_model", "模型名称不能为空")
+  return model
+}
+
+function validateCredential(
+  credential: string | undefined,
+  credentialRef: string | undefined,
+): { readonly credential?: string; readonly credentialRef?: string } {
+  if (credential !== undefined && credentialRef !== undefined) {
+    throw new NexumModelConfigError("invalid_credential", "credential 与 credentialRef 只能配置一个")
+  }
+  if (credential !== undefined && !credential.trim()) {
+    throw new NexumModelConfigError("invalid_credential", "credential 不能为空")
+  }
+  if (credentialRef !== undefined && !credentialRef.trim()) {
+    throw new NexumModelConfigError("invalid_credential", "credentialRef 不能为空")
+  }
+  if (credential === undefined && credentialRef === undefined) {
+    throw new NexumModelConfigError("invalid_credential", "必须配置凭据值或凭据引用")
+  }
+  return {
+    ...(credential !== undefined ? { credential } : {}),
+    ...(credentialRef !== undefined ? { credentialRef: credentialRef.trim() } : {}),
+  }
+}
+
+async function readModelConfig(filePath: string): Promise<NexumModelConfigState> {
+  const text = await readFile(filePath, "utf8").catch((error: unknown) => {
+    if (isMissingFile(error)) return undefined
+    throw error
+  })
+  if (text === undefined) return createEmptyState()
+  return readNexumModelConfigState(JSON.parse(text) as unknown)
+}
+
+async function persistModelConfig(filePath: string, state: NexumModelConfigState): Promise<void> {
+  await mkdir(dirname(filePath), { recursive: true })
+  const temporaryPath = `${filePath}.${randomUUID()}.tmp`
+  await writeFile(temporaryPath, `${JSON.stringify(serializeNexumModelConfigState(state), null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
+  await rename(temporaryPath, filePath)
+}
+
+function parseV2Envelope(value: StoredModelConfigEnvelope): NexumModelConfigState {
+  const models = value.models.map((model) => createNexumModelDefinition(model))
+  if (new Set(models.map((model) => model.id)).size !== models.length) throw new Error("模型配置包含重复模型 ID")
+  validateDefaultModelID(value.defaultModelID, models)
+  return { models, ...(value.defaultModelID !== undefined ? { defaultModelID: value.defaultModelID } : {}) }
+}
+
+function createV1State(value: StoredV1ModelConfig): NexumModelConfigState {
+  const model = createNexumModelDefinition({ ...value, id: DEFAULT_MODEL_ID, kind: "llm", capabilities: ["text"] })
+  return { defaultModelID: model.id, models: [model] }
+}
+
+function createLegacySqliteState(value: LegacySqliteModelConfig): NexumModelConfigState {
+  const model = createNexumModelDefinition({ ...value.safe, id: DEFAULT_MODEL_ID, kind: "llm", capabilities: ["text"], credential: value.credential, credentialRef: value.credentialRef })
+  return { defaultModelID: model.id, models: [model] }
+}
+
+function validateDefaultModelID(id: string | undefined, models: readonly NexumStoredModelDefinition[]): void {
+  if (id !== undefined && !models.some((model) => model.id === id)) throw new Error("模型配置默认模型不存在")
+}
+
+function isV2Envelope(value: unknown): value is StoredModelConfigEnvelope {
+  return isRecord(value) && value.version === 2 && Array.isArray(value.models) && value.models.every(isStoredModelDefinition)
+}
+
+function isV1Config(value: unknown): value is StoredV1ModelConfig {
+  return isRecord(value) && value.version === 1 && typeof value.baseUrl === "string" && typeof value.model === "string" && isCredentialFields(value)
+}
+
+function isLegacySqliteConfig(value: unknown): value is LegacySqliteModelConfig {
+  return isRecord(value) && isRecord(value.safe) && typeof value.safe.baseUrl === "string" && typeof value.safe.model === "string" && isCredentialFields(value)
+}
+
+function isStoredModelDefinition(value: unknown): value is NexumModelDefinitionInput {
+  return isRecord(value) && typeof value.id === "string" && (value.kind === "llm" || value.kind === "multimodal") && Array.isArray(value.capabilities) && value.capabilities.every(isModelCapability) && typeof value.baseUrl === "string" && typeof value.model === "string" && isCredentialFields(value)
+}
+
+function isModelCapability(value: unknown): value is NexumModelCapability {
+  return value === "text" || value === "reasoning" || value === "tool_calling" || value === "vision" || value === "streaming"
+}
+
+function isCredentialFields(value: Record<string, unknown>): boolean {
+  return (value.credential === undefined || typeof value.credential === "string") && (value.credentialRef === undefined || typeof value.credentialRef === "string")
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -179,4 +416,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isMissingFile(error: unknown): boolean {
   return isRecord(error) && error.code === "ENOENT"
+}
+
+interface StoredModelConfigEnvelope {
+  readonly version: 2
+  readonly defaultModelID?: string
+  readonly models: readonly NexumModelDefinitionInput[]
+}
+
+interface StoredV1ModelConfig {
+  readonly version: 1
+  readonly baseUrl: string
+  readonly model: string
+  readonly credential?: string
+  readonly credentialRef?: string
+}
+
+interface LegacySqliteModelConfig {
+  readonly safe: {
+    readonly baseUrl: string
+    readonly model: string
+  }
+  readonly credential?: string
+  readonly credentialRef?: string
 }
