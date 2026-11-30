@@ -881,6 +881,16 @@
 .nexum-chat-request > div:first-child {
   display: grid;
   gap: 4px;
+  min-width: 0;
+}
+
+/* 权限条目的操作与资源（如 shell 命令脚本）可能很长，强制单行省略号展示。 */
+.nexum-chat-request strong,
+.nexum-chat-request small {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nexum-chat-request-actions {

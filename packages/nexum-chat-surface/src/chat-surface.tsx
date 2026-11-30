@@ -943,7 +943,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               </Show>
             </span>
           </div>
-          <For each={permissions()}>{(request) => <div class="nexum-chat-request"><div><strong>{request.action} · {request.resource}</strong><small>{request.reason}</small></div><div class="nexum-chat-request-actions" data-testid="permission-actions"><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_once")}>{pendingDecisionID() === request.id ? "处理中…" : "允许一次"}</button><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_always")}>始终允许</button><button class="is-danger" disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "deny")}>拒绝</button></div></div>}</For>
+          <For each={permissions()}>{(request) => <div class="nexum-chat-request"><div><strong title={request.resource}>{request.action} · {request.resource}</strong><small title={request.reason}>{request.reason}</small></div><div class="nexum-chat-request-actions" data-testid="permission-actions"><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_once")}>{pendingDecisionID() === request.id ? "处理中…" : "允许一次"}</button><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_always")}>始终允许</button><button class="is-danger" disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "deny")}>拒绝</button></div></div>}</For>
         </section>
       </Show>
 
