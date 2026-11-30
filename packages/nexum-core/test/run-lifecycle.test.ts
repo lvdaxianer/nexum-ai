@@ -10,6 +10,7 @@ import {
   type ModelPort,
   type PermissionPort,
   type ToolPort,
+  type RuntimeEvent,
 } from "../src/index.ts"
 import { createNexumCodingLoop, createNexumSessionService } from "./test-ports.ts"
 
@@ -450,9 +451,87 @@ test("publishes a stable tool result before settling a timed out tool", async ()
   await expect(loop.run({ sessionID: session.sessionID, text: "执行超时命令" })).rejects.toMatchObject({ code: "timeout" })
 
   expect(events).toContainEqual({ type: "tool.result", data: { toolCallID: "call_timeout", ok: false, errorCode: "timeout", status: "timeout", output: "工具执行超时" } })
-  expect(events.at(-1)).toEqual({ type: "run.settled", data: { result: "failed" } })
+  expect(events.at(-1)).toEqual({ type: "run.settled", data: { result: "timeout" } })
   expect((await sessions.get(session.sessionID))?.status).toBe("failed")
   await rm(directory, { recursive: true, force: true })
+})
+
+test("publishes a distinct timeout terminal event for an overall run timeout", async () => {
+  const { directory, session, sessions } = await createSession()
+  const events: RuntimeEvent[] = []
+  const loop = dependencies(
+    { async publish(event) { events.push(event) } },
+    { async *prompt() { await new Promise(() => {}) } },
+    { sessions, runTimeoutMs: 10, maxModelRetries: 0 },
+  )
+
+  await expect(loop.run({
+    sessionID: session.sessionID,
+    text: "等待超时",
+    requestId: "request-timeout",
+    traceId: "trace-timeout",
+    workflowId: "workflow-timeout",
+  })).rejects.toMatchObject({ code: "timeout" })
+
+  expect(events.map((event) => event.type)).toContain("run.timeout")
+  expect(events).toContainEqual(expect.objectContaining({ type: "run.settled", data: expect.objectContaining({ result: "timeout" }) }))
+  expect(events.find((event) => event.type === "run.timeout")?.data).toEqual(expect.objectContaining({
+    timeoutMs: 10,
+    terminalState: "timeout",
+    eventCount: expect.any(Number),
+    elapsedMs: expect.any(Number),
+  }))
+  expect(events.map((event) => event.type).filter((type) => ["session.started", "run.started", "run.timeout", "session.completed"].includes(type)))
+    .toEqual(["session.started", "run.started", "run.timeout", "session.completed"])
+  expect(events.every((event) =>
+    event.requestId === "request-timeout" &&
+    event.traceId === "trace-timeout" &&
+    event.sessionID === session.sessionID &&
+    event.workflowId === "workflow-timeout"
+  )).toBe(true)
+  await rm(directory, { recursive: true, force: true })
+})
+
+test("preserves execution context and creates a stable failure fingerprint", async () => {
+  const first = await createSession()
+  const second = await createSession()
+  const firstEvents: RuntimeEvent[] = []
+  const secondEvents: RuntimeEvent[] = []
+  const model: ModelPort = {
+    async *prompt() {
+      throw new NexumModelError("network_error", "上游连接失败")
+    },
+  }
+  const createLoop = (events: RuntimeEvent[], sessionID: string) => dependencies(
+    { async publish(event) { events.push(event) } },
+    model,
+    { sessions: sessionID === first.session.sessionID ? first.sessions : second.sessions, maxModelRetries: 0 },
+  )
+
+  await expect(createLoop(firstEvents, first.session.sessionID).run({
+    sessionID: first.session.sessionID,
+    text: "相同失败输入",
+    requestId: "request-first",
+    traceId: "trace-first",
+    workflowId: "workflow-first",
+  })).rejects.toBeInstanceOf(NexumModelError)
+  await expect(createLoop(secondEvents, second.session.sessionID).run({
+    sessionID: second.session.sessionID,
+    text: "相同失败输入",
+    requestId: "request-second",
+    traceId: "trace-second",
+    workflowId: "workflow-second",
+  })).rejects.toBeInstanceOf(NexumModelError)
+
+  const firstSettled = firstEvents.find((event) => event.type === "run.settled")
+  const secondSettled = secondEvents.find((event) => event.type === "run.settled")
+  expect(firstSettled?.requestId).toBe("request-first")
+  expect(firstSettled?.traceId).toBe("trace-first")
+  expect(firstSettled?.workflowId).toBe("workflow-first")
+  expect(firstSettled?.data?.failureFingerprint).toBe(secondSettled?.data?.failureFingerprint)
+  expect(firstSettled?.data?.failureFingerprint).toMatch(/^sha256:/)
+  await rm(first.directory, { recursive: true, force: true })
+  await rm(second.directory, { recursive: true, force: true })
 })
 
 test("publishes a cancelled tool result before settling a cancelled run", async () => {
@@ -488,5 +567,51 @@ test("publishes a cancelled tool result before settling a cancelled run", async 
 
   expect(events).toContainEqual({ type: "tool.result", data: { toolCallID: "call_cancelled", ok: false, errorCode: "cancelled", status: "cancelled", output: "工具执行已取消" } })
   expect(events.at(-1)).toEqual({ type: "run.settled", data: { result: "cancelled" } })
+  await rm(directory, { recursive: true, force: true })
+})
+
+test("keeps contextual tool and run terminal events in stable order", async () => {
+  const { directory, session, sessions } = await createSession()
+  const events: RuntimeEvent[] = []
+  let modelCalls = 0
+  const loop = dependencies(
+    { async publish(event) { events.push(event) } },
+    {
+      async *prompt() {
+        modelCalls += 1
+        if (modelCalls === 1) {
+          yield { type: "tool-call", toolCallID: "call_ordered", toolName: "read", toolInput: { path: "README.md" } }
+          return
+        }
+        yield { type: "text", content: "完成" }
+        yield { type: "completed" }
+      },
+    },
+    { sessions },
+  )
+
+  await expect(loop.run({
+    sessionID: session.sessionID,
+    text: "执行有序工具",
+    requestId: "request-ordered",
+    traceId: "trace-ordered",
+    workflowId: "workflow-ordered",
+  })).resolves.toMatchObject({ status: "completed" })
+
+  expect(events.map((event) => event.type).filter((type) => [
+    "session.started",
+    "run.started",
+    "tool.started",
+    "tool.completed",
+    "run.completed",
+    "session.completed",
+  ].includes(type))).toEqual([
+    "session.started",
+    "run.started",
+    "tool.started",
+    "tool.completed",
+    "run.completed",
+    "session.completed",
+  ])
   await rm(directory, { recursive: true, force: true })
 })

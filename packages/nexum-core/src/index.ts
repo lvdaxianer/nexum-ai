@@ -5,6 +5,7 @@
  * @date 2026-11-19
  */
 
+import { createHash } from "node:crypto"
 import { basename, isAbsolute, normalize } from "node:path"
 import { NexumModelError } from "./model.js"
 import type { NexumAttachmentSummary, NexumModelUsage } from "./model.js"
@@ -65,6 +66,15 @@ export interface ModelToolDefinition {
   readonly name: string
   readonly description: string
   readonly parameters: Record<string, unknown>
+}
+
+/** 单次 workflow 可注入的 Tool catalog 快照。 */
+export interface NexumToolCatalog {
+  readonly version: string
+  readonly mode: "default" | "explicit" | "dix-only"
+  readonly definitions: readonly ModelToolDefinition[]
+  readonly workflowId?: string
+  readonly traceId?: string
 }
 
 /** 模型输入中的图片附件；由 Provider 适配器转换为目标协议。 */
@@ -163,8 +173,13 @@ export interface ToolPort {
 export interface NexumToolCatalogResolver {
   readonly resolve: (input: {
     readonly sessionID: string
+    readonly runID?: string
     readonly globalDefinitions: readonly ModelToolDefinition[]
     readonly activations?: readonly NexumSkillActivationTools[]
+    readonly catalog?: NexumToolCatalog
+    readonly requestId?: string
+    readonly traceId?: string
+    readonly workflowId?: string
   }) => Promise<readonly ModelToolDefinition[]>
 }
 
@@ -250,7 +265,7 @@ export interface NexumExecutionRecord {
   readonly recoverable: boolean
   readonly createdAt: string
   readonly updatedAt: string
-  readonly errorCode?: "not_continuable" | "attempt_limit" | "session_not_found"
+  readonly errorCode?: "not_continuable" | "attempt_limit" | "session_not_found" | "timeout"
 }
 
 /** 执行声明持久化端口。 */
@@ -346,7 +361,7 @@ export class NexumSessionError extends Error {
 }
 
 /** Coding Loop 运行边界错误。 */
-export type NexumRunErrorCode = "timeout" | "not_continuable"
+export type NexumRunErrorCode = "timeout" | "cancelled" | "session_disconnected" | "transport" | "not_continuable"
 
 /** Coding Loop 运行边界错误，供 Protocol 映射稳定公共错误。 */
 export class NexumRunError extends Error {
@@ -538,19 +553,28 @@ function nextSessionTimestamp(previous: string): string {
   return new Date(Math.max(current, Number.isNaN(previousTime) ? current : previousTime + 1)).toISOString()
 }
 
+/** 贯穿一次 Agent run 的可选关联上下文。 */
+export interface NexumExecutionContext {
+  readonly requestId?: string
+  readonly traceId?: string
+  readonly workflowId?: string
+}
+
 /** Coding Loop 的一次 Prompt 输入。 */
-export interface NexumCodingLoopInput {
+export interface NexumCodingLoopInput extends NexumExecutionContext {
   readonly sessionID: string
   readonly text: string
   readonly skills?: readonly NexumSkillReference[]
   readonly attachments?: readonly ModelImageAttachment[]
+  readonly toolCatalog?: NexumToolCatalog
 }
 
 /** Admission 阶段完成后的规范化 Prompt 输入。 */
-export interface NexumPreparedPrompt {
+export interface NexumPreparedPrompt extends NexumExecutionContext {
   readonly text: string
   readonly skills?: readonly NexumSkillReference[]
   readonly attachmentSummaries?: readonly NexumAttachmentSummary[]
+  readonly toolCatalog?: NexumToolCatalog
 }
 
 /** 在 Session 状态变更前准备用户 Prompt 的端口。 */
@@ -602,7 +626,7 @@ export interface NexumCodingLoop {
   readonly run: (input: NexumCodingLoopInput) => Promise<SessionRecord>
   readonly start?: (input: NexumCodingLoopInput) => NexumCodingLoopStart
   readonly canContinue?: (sessionID: string) => Promise<boolean>
-  readonly continueStart?: (sessionID: string) => Promise<NexumCodingLoopContinueStart>
+  readonly continueStart?: (sessionID: string, context?: NexumExecutionContext) => Promise<NexumCodingLoopContinueStart>
   readonly continue?: (sessionID: string) => Promise<SessionRecord>
   readonly cancel: (sessionID: string) => Promise<SessionRecord>
   readonly recover?: () => Promise<readonly NexumExecutionRecord[]>
@@ -610,7 +634,7 @@ export interface NexumCodingLoop {
 
 type NexumCodingLoopExecutionInput =
   | (NexumPreparedPrompt & { readonly sessionID: string; readonly executionID?: string })
-  | { readonly sessionID: string; readonly mode: "continue" | "recovery"; readonly executionID: string }
+  | (NexumExecutionContext & Pick<NexumCodingLoopInput, "toolCatalog"> & { readonly sessionID: string; readonly mode: "continue" | "recovery"; readonly executionID: string })
 
 type NexumCodingLoopStartInput =
   | (NexumCodingLoopInput & { readonly executionID?: string })
@@ -675,6 +699,8 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
 
   const execute = async (input: NexumCodingLoopExecutionInput, runState: ActiveRun) => {
     const executionID = runState.executionID
+    const startedAt = Date.now()
+    let eventCount = 0
     const session = await options.sessions.get(input.sessionID).catch((error) => {
       if (activeRuns.get(input.sessionID) === runState) activeRuns.delete(input.sessionID)
       throw error
@@ -706,7 +732,14 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     let runPromptTokens = 0
     let runCompletionTokens = 0
     let runModelCalls = 0
+    const context = {
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      ...(input.traceId ? { traceId: input.traceId } : {}),
+      ...(input.workflowId ? { workflowId: input.workflowId } : {}),
+    }
+    const contextualLifecycle = Object.keys(context).length > 0
     const publish = async (type: string, data?: Record<string, unknown>) => {
+      eventCount += 1
       if (options.events.nextSequence) {
         await options.events.publish({
           eventID: crypto.randomUUID(),
@@ -715,6 +748,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
           type,
           sequence: await options.events.nextSequence(input.sessionID),
           occurredAt: new Date().toISOString(),
+          ...context,
           data,
         })
         return
@@ -729,14 +763,22 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         type,
         sequence,
         occurredAt: new Date().toISOString(),
+        ...context,
         data,
       })
     }
-    const publishSettled = async (result: "completed" | "failed" | "cancelled") => {
+    const publishSettled = async (
+      result: "completed" | "failed" | "cancelled" | "timeout",
+      data?: Record<string, unknown>,
+    ) => {
       if (settled) return
       settled = true
       await publishRunUsage().catch(() => undefined)
-      await publish("run.settled", { result })
+      await publish("run.settled", {
+        result,
+        ...(contextualLifecycle && data?.failureCode ? { failureCode: data.failureCode } : {}),
+        ...(contextualLifecycle && data?.failureFingerprint ? { failureFingerprint: data.failureFingerprint } : {}),
+      })
     }
     /** 结算前回报本轮模型用量与上下文估算体量；遥测失败不影响结算。 */
     const publishRunUsage = async () => {
@@ -751,8 +793,23 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     const publishTerminalEvents = async (
       type: string,
       data: Record<string, unknown> | undefined,
-      result: "completed" | "failed" | "cancelled",
+      result: "completed" | "failed" | "cancelled" | "timeout",
     ) => {
+      if (contextualLifecycle) {
+        const timeoutMs = normalizeTimeout(options.runTimeoutMs)
+        const summaryData = {
+          ...data,
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+          elapsedMs: Date.now() - startedAt,
+          eventCount,
+          terminalState: result,
+        }
+        const terminalType = result === "timeout" ? "run.timeout" : `run.${result}`
+        await publish(terminalType, summaryData)
+        if (type !== "session.completed") await publish(type, summaryData)
+        await publishSettled(result, summaryData)
+        return publish("session.completed")
+      }
       const sessionEvent = await publish(type, data).then(
         () => ({ ok: true as const }),
         (error) => ({ ok: false as const, error }),
@@ -763,6 +820,10 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       )
       if (!sessionEvent.ok) return sessionEvent
       return settledEvent
+    }
+    if (contextualLifecycle) {
+      await publish("session.started")
+      await publish("run.started")
     }
     // canonicalHistory 只保存需要跨 Prompt 恢复的消息；modelMessages 在其基础上临时注入 skill 与项目上下文。
     let canonicalHistory: ModelMessage[] = continuation
@@ -840,11 +901,18 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       skillSystemMessages = skillPrompt.systemMessages
       modelMessages = await injectTemporaryContext(canonicalHistory)
       const resolveToolDefinitions = async (): Promise<void> => {
+        const requestedCatalog = input.toolCatalog
         const definitions = options.toolCatalog
           ? await options.toolCatalog.resolve({
               sessionID: input.sessionID,
-              globalDefinitions: options.tools ?? [],
+              globalDefinitions: requestedCatalog?.mode !== "default" && requestedCatalog
+                ? requestedCatalog.definitions
+                : options.tools ?? [],
               ...(skillPrompt.toolDeclarations ? { activations: skillPrompt.toolDeclarations } : {}),
+              ...(requestedCatalog ? { catalog: requestedCatalog } : {}),
+              ...(input.requestId ? { requestId: input.requestId } : {}),
+              ...(input.traceId ? { traceId: input.traceId } : {}),
+              ...(input.workflowId ? { workflowId: input.workflowId } : {}),
             })
           : options.tools
         toolDefinitions = selectAgentTools(agentMode, definitions)
@@ -986,6 +1054,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                   toolName: request.toolName,
                   input: redactNexumSensitiveValue(request.input) as Record<string, unknown>,
                 })
+                if (contextualLifecycle) await publish("tool.started", { toolCallID, toolName: request.toolName })
                 const planRestriction = agentMode === "plan" ? restrictPlanToolRequest(request) : undefined
                 if (planRestriction) {
                   const result = {
@@ -1003,6 +1072,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                     status: result.status,
                     output: result.output,
                   })
+                  await publish("tool.completed", { toolCallID, ok: false, errorCode: result.errorCode, status: result.status })
                   appendCanonical([{ role: "tool", toolCallID, content: result.output }])
                   continue
                 }
@@ -1023,6 +1093,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                   stopObserving?.()
                 }
                 if (effect !== "allow") {
+                  if (contextualLifecycle) await publish("tool.completed", { toolCallID, ok: false, errorCode: "permission_denied", status: "failed" })
                   throw new Error(effect === "deny" ? "工具请求被拒绝" : "工具请求需要权限审批")
                 }
                 const toolController = new AbortController()
@@ -1051,6 +1122,14 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                     status: timedOut ? "timeout" : cancelled ? "cancelled" : "failed",
                     output: cancelled ? "工具执行已取消" : timedOut ? "工具执行超时" : safeErrorMessage(error),
                   })
+                  if (contextualLifecycle) {
+                    await publish("tool.completed", {
+                      toolCallID,
+                      ok: false,
+                      errorCode: timedOut ? "timeout" : cancelled ? "cancelled" : "tool_failed",
+                      status: timedOut ? "timeout" : cancelled ? "cancelled" : "failed",
+                    })
+                  }
                   throw error
                 } finally {
                   runState.controller.signal.removeEventListener("abort", abortTool)
@@ -1064,6 +1143,14 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                   ...(result.errorCode ? { errorCode: result.errorCode } : {}),
                   ...(result.status ? { status: result.status } : {}),
                 })
+                if (contextualLifecycle) {
+                  await publish("tool.completed", {
+                    toolCallID,
+                    ok: result.ok,
+                    ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+                    ...(result.status ? { status: result.status } : {}),
+                  })
+                }
                 appendCanonical([{ role: "tool", toolCallID, content: result.output }])
                 if (result.status === "timeout") throw new NexumRunError("timeout", "工具执行超时", input.sessionID)
                 if (result.status === "cancelled") throw new NexumCancellationError()
@@ -1117,13 +1204,39 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         (runState.cancelled || runState.controller.signal.aborted || error instanceof NexumCancellationError)
       ) {
         const current = await options.sessions.get(input.sessionID)
-        await publishTerminalEvents("session.cancelled", undefined, "cancelled")
+        const failureCode = "NEXUM_RUN_CANCELLED"
+        const failureData = contextualLifecycle
+          ? { failureCode, failureFingerprint: createFailureFingerprint(failureCode, "cancelled") }
+          : undefined
+        await publishTerminalEvents("session.cancelled", failureData, "cancelled")
         const cancelled =
           current?.status === "cancelled" ? current : await options.sessions.setStatus(input.sessionID, "cancelled")
         await settleExecution(executionID, "cancelled")
         return cancelled
       }
-      await publishTerminalEvents("session.failed", { message: safeErrorMessage(error) }, "failed")
+      if (runState.timedOut || (error instanceof NexumRunError && error.code === "timeout")) {
+        const failureCode = "NEXUM_RUN_TIMEOUT"
+        const failureData = contextualLifecycle
+          ? {
+              message: safeErrorMessage(error),
+              failureCode,
+              failureFingerprint: createFailureFingerprint(failureCode, "timeout"),
+            }
+          : { message: safeErrorMessage(error) }
+        await publishTerminalEvents("session.failed", failureData, "timeout")
+        await options.sessions.setStatus(input.sessionID, "failed")
+        await settleExecution(executionID, "failed", "timeout")
+        throw error
+      }
+      const failureCode = failureCodeFor(error)
+      const failureData = contextualLifecycle
+        ? {
+            message: safeErrorMessage(error),
+            failureCode,
+            failureFingerprint: createFailureFingerprint(failureCode, "failed"),
+          }
+        : { message: safeErrorMessage(error) }
+      await publishTerminalEvents("session.failed", failureData, "failed")
       await options.sessions.setStatus(input.sessionID, "failed")
       await settleExecution(executionID, "failed")
       throw error
@@ -1175,7 +1288,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
           : await prepareCodingLoopInput(input, options, runState.controller.signal)
         const executionInput: NexumCodingLoopExecutionInput = "mode" in input
           ? input
-          : { sessionID: input.sessionID, ...preparedInput, executionID }
+          : { ...input, ...preparedInput, executionID }
         if (!sessionAdmission) sessionAdmission = options.sessions.setStatus(input.sessionID, "running")
         await options.executionStore?.claim({
           executionID,
@@ -1216,14 +1329,14 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       return started.promise
     },
     canContinue,
-    async continueStart(sessionID) {
+    async continueStart(sessionID, context) {
       if (activeRuns.has(sessionID) || continuationAdmissions.has(sessionID)) {
         return { accepted: false, reason: "session_busy" }
       }
       continuationAdmissions.add(sessionID)
       try {
         if (!(await canContinue(sessionID))) return { accepted: false, reason: "not_continuable" }
-        const started = start({ sessionID, mode: "continue", executionID: crypto.randomUUID() })
+        const started = start({ sessionID, mode: "continue", executionID: crypto.randomUUID(), ...context })
         if (!started.accepted) return { accepted: false, reason: "session_busy" }
         return started
       } finally {
@@ -1246,6 +1359,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       }
       // 只有运行中的 Session 存在可取消的活动任务，空闲和终态都不能伪造取消成功。
       if (!canCancelSessionStatus(current.status)) {
+        if (current.status === "completed" || current.status === "failed" || current.status === "cancelled") return current
         throw new NexumSessionError("session_not_cancellable", "Session 当前状态不允许取消", sessionID)
       }
       const active = activeRuns.get(sessionID)
@@ -1883,7 +1997,11 @@ function safeErrorMessage(error: unknown): string {
     }[error.code]
   }
   if (error instanceof NexumRunError) {
-    return error.code === "timeout" ? "Coding Loop 运行超时" : "Session 没有可继续的上下文"
+    if (error.code === "timeout") return "Coding Loop 运行超时"
+    if (error.code === "cancelled") return "Coding Loop 已取消"
+    if (error.code === "session_disconnected") return "Session 连接已断开"
+    if (error.code === "transport") return "传输连接失败"
+    return "Session 没有可继续的上下文"
   }
   if (error instanceof NexumSkillInvocationError) {
     return error.code === "skill_not_found"
@@ -1893,6 +2011,21 @@ function safeErrorMessage(error: unknown): string {
         : "Skill 权限被拒绝"
   }
   return "Coding Loop 执行失败"
+}
+
+function failureCodeFor(error: unknown): string {
+  if (error instanceof NexumModelError) return `NEXUM_MODEL_${error.code.toUpperCase()}`
+  if (error instanceof NexumRunError) {
+    if (error.code === "session_disconnected") return "NEXUM_SESSION_DISCONNECTED"
+    if (error.code === "transport") return "NEXUM_TRANSPORT_ERROR"
+    if (error.code === "cancelled") return "NEXUM_RUN_CANCELLED"
+    if (error.code === "timeout") return "NEXUM_RUN_TIMEOUT"
+  }
+  return "NEXUM_RUN_FAILED"
+}
+
+function createFailureFingerprint(failureCode: string, terminalState: string): string {
+  return `sha256:${createHash("sha256").update(JSON.stringify({ failureCode, terminalState, operation: "coding-loop" })).digest("hex")}`
 }
 
 /** 判断 Session 是否允许进入目标状态。 */
@@ -1912,6 +2045,9 @@ export interface RuntimeEvent {
   readonly type: string
   readonly sessionID: string
   readonly sequence: number
+  readonly requestId?: string
+  readonly traceId?: string
+  readonly workflowId?: string
   /** Optional for compatibility with injected test/adaptor publishers; Core always sets it. */
   readonly occurredAt?: string
   readonly data?: Record<string, unknown>

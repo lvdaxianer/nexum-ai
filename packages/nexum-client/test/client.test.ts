@@ -142,6 +142,65 @@ test("sends image attachments with the session prompt", async () => {
   })
 })
 
+test("reconnects an SSE stream from the last event cursor", async () => {
+  const requests: Request[] = []
+  let calls = 0
+  const event = (sequence: number, type: string) => `event: ${type}\nid: event_${sequence}\ndata: ${JSON.stringify({ eventID: `event_${sequence}`, runID: "run_001", type, sessionID: "session_001", sequence, occurredAt: "2026-12-01T00:00:00.000Z" })}\n\n`
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      calls += 1
+      return calls === 1
+        ? new Response(event(1, "tool.completed"), { headers: { "content-type": "text/event-stream" } })
+        : new Response(event(2, "session.completed"), { headers: { "content-type": "text/event-stream" } })
+    },
+  })
+
+  const events = []
+  for await (const item of client.experimental.nexum.session.events({ sessionID: "session_001" }, { reconnectBaseDelayMs: 0 })) {
+    events.push(item)
+  }
+
+  expect(events.map((item) => item.sequence)).toEqual([1, 2])
+  expect(requests[1]?.headers.get("last-event-id")).toBe("event_1")
+  expect(new URL(requests[1]!.url).searchParams.get("afterSequence")).toBe("1")
+})
+
+test("does not duplicate a completed Tool after SSE reconnect", async () => {
+  let calls = 0
+  const event = (sequence: number, type: string) => `id: event_${sequence}\ndata: ${JSON.stringify({ eventID: `event_${sequence}`, runID: "run_001", type, sessionID: "session_001", sequence, occurredAt: "2026-12-01T00:00:00.000Z" })}\n\n`
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => {
+      calls += 1
+      if (calls === 1) return new Response(event(1, "tool.completed"), { headers: { "content-type": "text/event-stream" } })
+      return new Response(`${event(1, "tool.completed")}${event(2, "session.completed")}`, { headers: { "content-type": "text/event-stream" } })
+    },
+  })
+
+  const events = []
+  for await (const item of client.experimental.nexum.session.events({ sessionID: "session_001" }, { reconnectBaseDelayMs: 0 })) {
+    events.push(item)
+  }
+
+  expect(events.map((item) => item.sequence)).toEqual([1, 2])
+})
+
+test("returns a stable transport error after bounded SSE reconnects", async () => {
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => { throw new Error("socket closed") },
+  })
+
+  const consume = async () => {
+    for await (const _event of client.experimental.nexum.session.events({ sessionID: "session_001" }, { maxReconnects: 2, reconnectBaseDelayMs: 0 })) {}
+  }
+
+  await expect(consume()).rejects.toMatchObject({ code: "NEXUM_TRANSPORT_ERROR" } satisfies Partial<NexumClientError>)
+})
+
 test("deletes a session through the stable DELETE endpoint", async () => {
   const requests: Request[] = []
   const client = Nexum.make({

@@ -98,6 +98,8 @@ export type NexumRuntimeStorageOptions = FilePersistenceOptions & SqlitePersiste
 
 export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly defaultAgentMode?: NexumAgentMode
+  readonly modelTimeoutMs?: number
+  readonly runTimeoutMs?: number
   readonly toolTimeoutMs?: number
   readonly shellTimeoutMs?: number
   readonly shellCleanupTimeoutMs?: number
@@ -234,6 +236,8 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     skills: skillInvocation,
     rolePrompt,
     ...(options.attachmentInterpreter ? { attachmentInterpreter: options.attachmentInterpreter } : {}),
+    modelTimeoutMs: options.modelTimeoutMs,
+    runTimeoutMs: options.runTimeoutMs,
     toolTimeoutMs: options.toolTimeoutMs,
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
   }

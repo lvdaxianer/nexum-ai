@@ -4,6 +4,7 @@ import type {
   ModelToolDefinition,
   NexumSkillRegistry,
   NexumSkillToolProvider,
+  RuntimeEvent,
   ToolPort,
 } from "@nexum/core"
 import { createInMemorySessionToolBindingStore } from "@nexum/persistence"
@@ -127,7 +128,7 @@ test("publishes safe Session Tool lifecycle events", async () => {
     activations: [{ skillID: "dip", skillDigest: "digest-safe", declarations: [{ providerID: "missing-provider", names: ["safe_tool"] }] }],
   })
 
-  expect(events.map((event) => event.type)).toEqual(["skill.tools.failed"])
+  expect(events.map((event) => event.type)).toEqual(["skill.tools.failed", "skill.tools.catalog.resolved"])
   expect(JSON.stringify(events)).not.toContain("credential")
   expect(JSON.stringify(events)).not.toContain("connection")
 })
@@ -147,7 +148,7 @@ test("converts a Provider execution exception into a stable failed ToolResult", 
       },
     }],
     globalTool: { async execute() { return { ok: true, output: "global" } } },
-    events: { async publish(event) { events.push({ type: event.type, data: event.data }) } },
+    events: { async publish(event) { events.push(event) } },
   })
 
   await runtime.resolveCatalog({
@@ -159,4 +160,46 @@ test("converts a Provider execution exception into a stable failed ToolResult", 
 
   expect(result).toMatchObject({ ok: false, errorCode: "tool_failed", status: "failed" })
   expect(JSON.stringify(events)).not.toContain("credential")
+})
+
+test("DIX-only catalog does not expose or execute Host Tools", async () => {
+  const globalCalls: string[] = []
+  const events: RuntimeEvent[] = []
+  const runtime = createNexumSessionToolRuntime({
+    registry: registryFor("dip", []),
+    store: createInMemorySessionToolBindingStore(),
+    globalTool: {
+      async execute(request) {
+        globalCalls.push(request.toolName)
+        return { ok: true, output: "host" }
+      },
+    },
+    events: { async publish(event) { events.push(event) } },
+  })
+  const catalog = await runtime.resolveCatalog({
+    sessionID: "session-dix",
+    globalDefinitions: [{ name: "shell", description: "host shell", parameters: {} }],
+    requestId: "request-dix",
+    catalog: {
+      version: "dix-v1",
+      mode: "dix-only",
+      definitions: [
+        { name: "dx_create_dip", description: "DIX", parameters: {} },
+        { name: "shell", description: "forbidden host tool", parameters: {} },
+      ],
+      workflowId: "workflow-dix",
+      traceId: "trace-dix",
+    },
+  })
+
+  expect(catalog.definitions.map((definition) => definition.name)).toEqual(["dx_create_dip"])
+  await expect(runtime.port.execute({ sessionID: "session-dix", toolName: "shell", action: "shell", resource: "shell", input: {} })).resolves.toMatchObject({ ok: false })
+  expect(globalCalls).toEqual([])
+  expect(events).toContainEqual(expect.objectContaining({
+    type: "skill.tools.catalog.resolved",
+    data: expect.objectContaining({ version: "dix-v1", toolIDs: ["dx_create_dip"], workflowId: "workflow-dix", traceId: "trace-dix" }),
+    requestId: "request-dix",
+    traceId: "trace-dix",
+    workflowId: "workflow-dix",
+  }))
 })

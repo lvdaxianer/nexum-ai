@@ -62,6 +62,7 @@ import {
   type NexumSkillRegistryUpdateEventData,
   type NexumSkillReference,
   type NexumSessionMessages,
+  type NexumWorkflowToolCatalog,
 } from "@nexum/protocol"
 import { resolve } from "node:path"
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
@@ -72,6 +73,7 @@ const DEFAULT_HOSTNAME = "127.0.0.1"
 const DEFAULT_PORT = 4097
 const DEFAULT_CORS_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"] as const
 const TRACE_ID_HEADER = "x-trace-id"
+const REQUEST_ID_HEADER = "x-request-id"
 const TRACE_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/
 const MODEL_PROBE_TIMEOUT_MS = 30_000
 const NEXUM_PROTOCOL_VERSION = "nexum.runtime.v1"
@@ -161,7 +163,14 @@ function createSkillUpdatePublisher(
       () => undefined,
     )
     return operation.catch((error) => {
-      logger.error("nexum.skill_update_publish_failed", { change: data.change, skillID: data.skillID }, error)
+      const errorName = error instanceof Error ? error.name : "UnknownError"
+      const failureFingerprint = `sha256:${createHash("sha256").update(JSON.stringify({ operation: "skill-update", change: data.change, errorName })).digest("hex")}`
+      logger.error("nexum.skill_update_publish_failed", {
+        change: data.change,
+        skillID: data.skillID,
+        errorName,
+        failureFingerprint,
+      })
     })
   }
 }
@@ -200,6 +209,9 @@ export interface NexumServerOptions {
   readonly eventHub?: NexumEventHub
   readonly corsOrigins?: readonly string[]
   readonly idleTimeout?: number
+  readonly modelTimeoutMs?: number
+  readonly runTimeoutMs?: number
+  readonly sseHeartbeatMs?: number
   readonly persistence?: NexumPersistence
   readonly databasePath?: string
   readonly logger?: NexumLogger
@@ -248,6 +260,8 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
       ...(options.skillRegistryFile ? { skillRegistryFile: options.skillRegistryFile } : {}),
       ...(options.skillInvocation ? { skillInvocation: options.skillInvocation } : {}),
       ...(options.codingLoop ? { codingLoop: options.codingLoop } : {}),
+      ...(options.modelTimeoutMs !== undefined ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
+      ...(options.runTimeoutMs !== undefined ? { runTimeoutMs: options.runTimeoutMs } : {}),
       ...(options.mcp ? { mcp: options.mcp } : {}),
       ...(options.mcpOAuth ? { mcpOAuth: options.mcpOAuth } : {}),
       ...(options.persistence ? { persistence: options.persistence } : {}),
@@ -286,6 +300,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
     fetch: async (request) => {
       if (request.method === "OPTIONS") return corsPreflight(request, corsOrigins)
       const traceId = traceIdFrom(request.headers.get(TRACE_ID_HEADER))
+      const requestId = requestIdFrom(request.headers.get(REQUEST_ID_HEADER))
       const path = new URL(request.url).pathname
       return withNexumLogContext(traceId, async () => {
         const startedAt = Date.now()
@@ -312,19 +327,22 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   mcp,
                   mcpOAuth,
                   mcpConfigStore,
+                  requestId,
                   traceId,
+                  options.sseHeartbeatMs,
                   logger,
                 )
               : errorResponse(401, "NEXUM_AUTH_REQUIRED", "请求需要有效的 Bearer token", traceId)
-          logRequest(logger, request, traceId, startedAt, response.status)
-          return withCorsHeaders(response, request, corsOrigins)
+          logRequest(logger, request, requestId, traceId, startedAt, response.status)
+          return withCorsHeaders(response, request, corsOrigins, requestId)
         } catch (error) {
-          logRequestFailure(logger, request, traceId, error)
-          logRequest(logger, request, traceId, startedAt, 500)
+          logRequestFailure(logger, request, requestId, traceId, error)
+          logRequest(logger, request, requestId, traceId, startedAt, 500)
           return withCorsHeaders(
             errorResponse(500, "NEXUM_INTERNAL_ERROR", "Nexum Service 暂时不可用", traceId),
             request,
             corsOrigins,
+            requestId,
           )
         }
       })
@@ -351,17 +369,18 @@ function corsPreflight(request: Request, origins: readonly string[]): Response {
     )
   }
   const response = new Response(null, { status: 204 })
-  return withCorsHeaders(response, request, origins)
+  return withCorsHeaders(response, request, origins, requestIdFrom(request.headers.get(REQUEST_ID_HEADER)))
 }
 
-function withCorsHeaders(response: Response, request: Request, origins: readonly string[]): Response {
+function withCorsHeaders(response: Response, request: Request, origins: readonly string[], requestId?: string): Response {
   const headers = new Headers(response.headers)
   const origin = request.headers.get("origin")
   headers.set("vary", "origin")
+  if (requestId) headers.set(REQUEST_ID_HEADER, requestId)
   if (origin && isAllowedOrigin(origin, origins)) {
     headers.set("access-control-allow-origin", origin)
     headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS")
-    headers.set("access-control-allow-headers", "authorization, content-type, x-trace-id, last-event-id")
+    headers.set("access-control-allow-headers", "authorization, content-type, x-trace-id, x-request-id, last-event-id")
     headers.set("access-control-max-age", "300")
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
@@ -438,7 +457,9 @@ async function handleRequest(
   mcp?: McpPort,
   mcpOAuth?: McpOAuthControlPort,
   mcpConfigStore?: McpServerConfigStore,
+  requestId?: string,
   requestTraceId?: string,
+  sseHeartbeatMs?: number,
   logger?: NexumLogger,
 ): Promise<Response> {
   const traceId = requestTraceId ?? traceIdFrom(request.headers.get(TRACE_ID_HEADER))
@@ -532,7 +553,7 @@ async function handleRequest(
     if (request.method !== "POST") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
-    return continueSession(request, decodeURIComponent(continueMatch[1]!), sessionService, codingLoop, traceId, logger)
+    return continueSession(request, decodeURIComponent(continueMatch[1]!), sessionService, codingLoop, traceId, requestId, logger)
   }
 
   const messagesMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/messages$`))
@@ -557,6 +578,7 @@ async function handleRequest(
         request,
         { sessionID, messageStore, interactionStore, eventHub, sessionService },
         traceId,
+        requestId,
         logger,
       )
     }
@@ -659,7 +681,7 @@ async function handleRequest(
     if (request.method !== "POST") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
-    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, codingLoop, traceId, logger)
+    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, codingLoop, traceId, requestId, logger)
   }
 
   const stateMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/state$/)
@@ -683,7 +705,7 @@ async function handleRequest(
     if (request.method !== "POST") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
-    return cancelSession(decodeURIComponent(cancelMatch[1]!), sessionService, codingLoop, traceId)
+    return cancelSession(decodeURIComponent(cancelMatch[1]!), sessionService, codingLoop, traceId, requestId)
   }
 
   const eventsMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/events$/)
@@ -702,6 +724,8 @@ async function handleRequest(
       request.headers.get("last-event-id") ?? url.searchParams.get("after"),
       afterSequence,
       traceId,
+      requestId,
+      sseHeartbeatMs,
     )
   }
 
@@ -1567,6 +1591,7 @@ async function createPrompt(
   sessionService: NexumSessionService,
   codingLoop: NexumCodingLoop | undefined,
   traceId: string,
+  requestId?: string,
   logger?: NexumLogger,
 ): Promise<Response> {
   const session = await sessionService.get(sessionID)
@@ -1589,8 +1614,23 @@ async function createPrompt(
   if (attachments instanceof Response) return attachments
   const skills = parseSkillReferences(payload.text, payload.skills, traceId)
   if (skills instanceof Response) return skills
+  const toolCatalog = parseWorkflowToolCatalog(payload.toolCatalog, traceId)
+  if (toolCatalog instanceof Response) return toolCatalog
+  const workflowId = parseCorrelationValue(payload.workflowId)
+  if (payload.workflowId !== undefined && !workflowId) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "workflowId 无效", traceId)
+  }
 
-  const input = { sessionID, text: payload.text, ...(skills ? { skills } : {}), ...(attachments ? { attachments } : {}) }
+  const input = {
+    sessionID,
+    text: payload.text,
+    ...(skills ? { skills } : {}),
+    ...(attachments ? { attachments } : {}),
+    ...(requestId ? { requestId } : {}),
+    ...(traceId ? { traceId } : {}),
+    ...(workflowId ? { workflowId } : {}),
+    ...(toolCatalog ? { toolCatalog: { ...toolCatalog, traceId } } : {}),
+  }
   const started = codingLoop.start?.(input)
   if (started) {
     if (!started.accepted) {
@@ -1603,7 +1643,7 @@ async function createPrompt(
       await started.admission
     } catch (error) {
       void started.promise.catch(() => undefined)
-      if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, traceId, error)
+      if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
       return promptAdmissionError(error, traceId)
     }
     void started.promise.catch(() => undefined)
@@ -1613,7 +1653,7 @@ async function createPrompt(
   try {
     await sessionService.setStatus(sessionID, "running")
   } catch (error) {
-    if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, traceId, error)
+    if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
     return promptAdmissionError(error, traceId)
   }
   void codingLoop.run(input).catch(() => {
@@ -1680,6 +1720,35 @@ function parseSkillReferences(text: string, value: unknown, traceId: string): re
   return references.filter((reference): reference is NexumSkillReference => reference !== undefined)
 }
 
+function parseWorkflowToolCatalog(value: unknown, traceId: string): NexumWorkflowToolCatalog | undefined | Response {
+  if (value === undefined) return undefined
+  if (!isRecord(value) || typeof value.version !== "string" || value.version.length === 0 || value.version.length > 128) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "toolCatalog.version 无效", traceId)
+  }
+  if (value.mode !== "default" && value.mode !== "explicit" && value.mode !== "dix-only") {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "toolCatalog.mode 无效", traceId)
+  }
+  if (!Array.isArray(value.definitions) || value.definitions.length > 128) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "toolCatalog.definitions 无效", traceId)
+  }
+  const definitions = value.definitions
+  if (!definitions.every(isValidWorkflowToolDefinition)) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "toolCatalog.definitions 包含无效 Tool", traceId)
+  }
+  return {
+    version: value.version,
+    mode: value.mode,
+    definitions,
+  }
+}
+
+function isValidWorkflowToolDefinition(value: unknown): value is NexumWorkflowToolCatalog["definitions"][number] {
+  return isRecord(value) &&
+    typeof value.name === "string" && value.name.length > 0 && value.name.length <= 128 &&
+    typeof value.description === "string" && value.description.length <= 4_096 &&
+    isRecord(value.parameters)
+}
+
 /**
  * 校验单个 Skill 引用的结构、文本范围和 ID 文本一致性。
  * @param text 用户原始输入
@@ -1740,6 +1809,7 @@ async function continueSession(
   sessionService: NexumSessionService,
   codingLoop: NexumCodingLoop | undefined,
   traceId: string,
+  requestId: string | undefined,
   logger?: NexumLogger,
 ): Promise<Response> {
   const admissionError = continueAdmissionError(await sessionService.get(sessionID), codingLoop, traceId)
@@ -1753,7 +1823,12 @@ async function continueSession(
     return errorResponse(409, "NEXUM_SESSION_NOT_CONTINUABLE", "Session 没有可继续的上下文", traceId)
   }
 
-  return startContinue(request, codingLoop!, sessionID, traceId, logger)
+  const workflowId = parseCorrelationValue(payload.workflowId)
+  if (payload.workflowId !== undefined && !workflowId) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "workflowId 无效", traceId)
+  }
+
+  return startContinue(request, codingLoop!, sessionID, traceId, requestId, workflowId, logger)
 }
 
 /**
@@ -1794,10 +1869,16 @@ async function startContinue(
   codingLoop: NexumCodingLoop,
   sessionID: string,
   traceId: string,
+  requestId: string | undefined,
+  workflowId: string | undefined,
   logger?: NexumLogger,
 ): Promise<Response> {
   try {
-    const started = await codingLoop.continueStart!(sessionID)
+    const started = await codingLoop.continueStart!(sessionID, {
+      ...(requestId ? { requestId } : {}),
+      traceId,
+      ...(workflowId ? { workflowId } : {}),
+    })
     if (!started.accepted) return continueAdmissionResponse(started.reason, traceId)
     if (!started.admission) return errorResponse(503, "NEXUM_CONTINUE_FAILED", "Nexum Continue 暂时不可用", traceId)
     try {
@@ -1805,14 +1886,14 @@ async function startContinue(
     } catch (error) {
       void started.promise.catch(() => undefined)
       if (!(error instanceof NexumSessionError) && !(error instanceof NexumRunError))
-        logRequestFailure(logger, request, traceId, error)
+        logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
       return continueErrorResponse(error, traceId)
     }
     void started.promise.catch(() => undefined)
     return jsonResponse({ data: { status: "accepted" } }, traceId)
   } catch (error) {
     if (!(error instanceof NexumSessionError) && !(error instanceof NexumRunError))
-      logRequestFailure(logger, request, traceId, error)
+      logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
     return continueErrorResponse(error, traceId)
   }
 }
@@ -1869,14 +1950,19 @@ async function cancelSession(
   sessionService: NexumSessionService,
   codingLoop: NexumCodingLoop | undefined,
   traceId: string,
+  _requestId?: string,
 ): Promise<Response> {
   const session = await sessionService.get(sessionID)
   if (!session) {
     return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
   }
 
+  if (session.status === "completed" || session.status === "failed" || session.status === "cancelled") {
+    return jsonResponse({ data: { status: "cancelled", idempotent: true } }, traceId)
+  }
+
   try {
-    // 服务端先复用 Core 能力判断，避免空闲或终态请求被误报为取消成功。
+    // 服务端先复用 Core 能力判断，避免空闲请求被误报为取消成功。
     if (!canCancelSessionStatus(session.status)) {
       return errorResponse(409, "NEXUM_SESSION_CANCEL_CONFLICT", "Session 当前状态不允许取消", traceId)
     }
@@ -1890,8 +1976,19 @@ async function cancelSession(
     if (error instanceof NexumSessionError && error.code === "session_not_found") {
       return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
     }
+    if (error instanceof NexumRunError) return cancelRunErrorResponse(error, traceId)
     return errorResponse(409, "NEXUM_SESSION_CANCEL_CONFLICT", "Session 当前状态不允许取消", traceId)
   }
+}
+
+function cancelRunErrorResponse(error: NexumRunError, traceId: string): Response {
+  if (error.code === "timeout") return errorResponse(504, "NEXUM_RUN_TIMEOUT", "Agent run 超时", traceId)
+  if (error.code === "cancelled") return jsonResponse({ data: { status: "cancelled" } }, traceId)
+  if (error.code === "session_disconnected") {
+    return errorResponse(503, "NEXUM_SESSION_DISCONNECTED", "Session 连接已断开", traceId)
+  }
+  if (error.code === "transport") return errorResponse(503, "NEXUM_TRANSPORT_ERROR", "Nexum 传输失败", traceId)
+  return errorResponse(409, "NEXUM_SESSION_CANCEL_CONFLICT", "Session 当前状态不允许取消", traceId)
 }
 
 /** 将指定 Session 的运行事件转换为 SSE 响应。 */
@@ -1902,6 +1999,8 @@ async function streamEvents(
   afterEventID: string | null,
   afterSequence: number | undefined,
   traceId: string,
+  requestId: string | undefined,
+  heartbeatMs = 15_000,
 ): Promise<Response> {
   if (!(await sessionService.get(sessionID))) {
     return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
@@ -1923,26 +2022,50 @@ async function streamEvents(
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(encoder.encode(": nexum-events-connected\n\n"))
+      controller.enqueue(encoder.encode(formatSseEvent(createTransportEvent("transport.connected", { status: "connected" }))))
       void (async () => {
+        let nextPromise = iterator.next()
         try {
           while (true) {
-            const next = await iterator.next()
-            if (next.done || closed) return
-            const eventID = next.value.eventID ?? `${next.value.sessionID}:${next.value.sequence}`
-            controller.enqueue(
-              encoder.encode(
-                `event: ${next.value.type}\nid: ${eventID}\ndata: ${JSON.stringify({
-                  ...next.value,
-                  eventID,
-                  runID: next.value.runID ?? "unknown",
-                  occurredAt: next.value.occurredAt ?? new Date().toISOString(),
-                })}\n\n`,
-              ),
-            )
+            if (closed) return
+            let heartbeatTimer: ReturnType<typeof setTimeout> | undefined
+            const heartbeat = new Promise<{ readonly kind: "heartbeat" }>((resolve) => {
+              heartbeatTimer = setTimeout(() => resolve({ kind: "heartbeat" }), Math.max(1, heartbeatMs))
+            })
+            const next = await Promise.race([
+              nextPromise.then((value) => ({ kind: "event" as const, value })),
+              heartbeat,
+            ])
+            if (heartbeatTimer) clearTimeout(heartbeatTimer)
+            if (next.kind === "heartbeat") {
+              controller.enqueue(encoder.encode(formatSseEvent(createTransportEvent("transport.heartbeat", { status: "alive" }))))
+              continue
+            }
+            const iteratorResult = next.value
+            if (iteratorResult.done || closed) {
+              if (!closed) controller.enqueue(encoder.encode(formatSseEvent(createTransportEvent("transport.disconnected", { reason: "stream_closed" }))))
+              controller.close()
+              return
+            }
+            const event = iteratorResult.value
+            const eventID = event.eventID ?? `${event.sessionID}:${event.sequence}`
+            controller.enqueue(encoder.encode(formatSseEvent({
+              ...event,
+              eventID,
+              runID: event.runID ?? "unknown",
+              occurredAt: event.occurredAt ?? new Date().toISOString(),
+              ...(event.requestId ?? requestId ? { requestId: event.requestId ?? requestId } : {}),
+              traceId: event.traceId ?? traceId,
+            })))
+            nextPromise = iterator.next()
           }
         } catch {
           if (!closed) {
             closed = true
+            controller.enqueue(encoder.encode(formatSseEvent(createTransportEvent("transport.disconnected", {
+              reason: "iterator_error",
+              failureCode: "NEXUM_TRANSPORT_ERROR",
+            }))))
             controller.close()
           }
         }
@@ -1961,6 +2084,24 @@ async function streamEvents(
       [TRACE_ID_HEADER]: traceId,
     },
   })
+
+  function createTransportEvent(type: string, data: Record<string, unknown>): RuntimeEvent {
+    return {
+      eventID: `transport:${randomUUID()}`,
+      runID: "transport",
+      type,
+      sessionID,
+      sequence: 0,
+      occurredAt: new Date().toISOString(),
+      ...(requestId ? { requestId } : {}),
+      traceId,
+      data: { ...data, transport: true },
+    }
+  }
+}
+
+function formatSseEvent(event: RuntimeEvent): string {
+  return `event: ${event.type}\nid: ${event.eventID ?? `${event.sessionID}:${event.sequence}`}\ndata: ${JSON.stringify(event)}\n\n`
 }
 
 /** 返回页面刷新和断线恢复所需的安全 Session 快照。 */
@@ -2527,6 +2668,7 @@ async function deleteSession(
   request: Request,
   input: NexumSessionDeleteInput,
   traceId: string,
+  requestId?: string,
   logger?: NexumLogger,
 ): Promise<Response> {
   try {
@@ -2537,7 +2679,7 @@ async function deleteSession(
     })
     return jsonResponse({ data: { id: input.sessionID, deleted: true } }, traceId)
   } catch (error) {
-    if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, traceId, error)
+    if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
     return deleteSessionError(error, traceId)
   }
 }
@@ -2970,18 +3112,48 @@ function traceIdFrom(value: string | null): string {
   return candidate && TRACE_ID_PATTERN.test(candidate) ? candidate : crypto.randomUUID()
 }
 
+function requestIdFrom(value: string | null): string {
+  const candidate = value?.trim()
+  return candidate && TRACE_ID_PATTERN.test(candidate) ? candidate : crypto.randomUUID()
+}
+
+function parseCorrelationValue(value: unknown): string | undefined {
+  return typeof value === "string" && TRACE_ID_PATTERN.test(value.trim()) ? value.trim() : undefined
+}
+
 /** 记录统一 HTTP 异常边界的安全诊断上下文，同时保持响应 caller-safe。 */
-function logRequestFailure(logger: NexumLogger | undefined, request: Request, traceId: string, error: unknown): void {
+function logRequestFailure(
+  logger: NexumLogger | undefined,
+  request: Request,
+  requestId: string,
+  traceId: string,
+  error: unknown,
+): void {
   const requestLogger = logger ?? createNexumLogger()
-  requestLogger.error(
-    "nexum.request_failed",
-    {
-      traceId,
-      method: request.method,
-      path: new URL(request.url).pathname,
-    },
-    error,
-  )
+  const path = new URL(request.url).pathname
+  const failureCode = error instanceof NexumRunError
+    ? error.code === "timeout"
+      ? "NEXUM_RUN_TIMEOUT"
+      : error.code === "cancelled"
+        ? "NEXUM_RUN_CANCELLED"
+        : error.code === "session_disconnected"
+          ? "NEXUM_SESSION_DISCONNECTED"
+          : error.code === "transport"
+            ? "NEXUM_TRANSPORT_ERROR"
+            : "NEXUM_SESSION_NOT_CONTINUABLE"
+    : error instanceof NexumSessionError
+      ? `NEXUM_SESSION_${error.code.toUpperCase()}`
+      : "NEXUM_INTERNAL_ERROR"
+  const failureFingerprint = `sha256:${createHash("sha256").update(JSON.stringify({ failureCode, method: request.method, path })).digest("hex")}`
+  requestLogger.error("nexum.request_failed", {
+    requestId,
+    traceId,
+    method: request.method,
+    path,
+    failureCode,
+    failureFingerprint,
+    errorName: error instanceof Error ? error.name : "UnknownError",
+  })
 }
 
 /**
@@ -2995,15 +3167,24 @@ function logRequestFailure(logger: NexumLogger | undefined, request: Request, tr
  * @author lvdaxianer@yeah.net
  * @date 2026-11-28
  */
-function logRequest(logger: NexumLogger | undefined, request: Request, traceId: string, startedAt: number, status: number): void {
+function logRequest(
+  logger: NexumLogger | undefined,
+  request: Request,
+  requestId: string,
+  traceId: string,
+  startedAt: number,
+  status: number,
+): void {
   const requestLogger = logger ?? createNexumLogger()
   const endedAt = Date.now()
   requestLogger.info("nexum.request", {
+    requestId,
     traceId,
     method: request.method,
     path: new URL(request.url).pathname,
     startedAt: new Date(startedAt).toISOString(),
     endedAt: new Date(endedAt).toISOString(),
+    elapsedMs: endedAt - startedAt,
     durationMs: endedAt - startedAt,
     status,
   })

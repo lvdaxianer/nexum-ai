@@ -30,11 +30,18 @@ test("uses Nexum protocol identity and API boundary", () => {
 
 test("publishes typed reasoning events in the protocol contract", () => {
   expect(NEXUM_EVENT_TYPES).toEqual([
+    "transport.connected",
+    "transport.heartbeat",
+    "transport.disconnected",
+    "session.started",
+    "run.started",
     "assistant.thinking",
     "assistant.reasoning",
     "assistant.text",
     "tool.request",
     "tool.result",
+    "tool.started",
+    "tool.completed",
     "permission.requested",
     "question.request",
     "question.result",
@@ -52,9 +59,28 @@ test("publishes typed reasoning events in the protocol contract", () => {
     "session.completed",
     "session.failed",
     "session.cancelled",
+    "run.completed",
+    "run.failed",
+    "run.cancelled",
+    "run.timeout",
     "run.usage",
     "run.settled",
   ])
+
+  const contextEvent: NexumEvent<"run.timeout"> = {
+    eventID: "event_timeout_001",
+    runID: "run_001",
+    type: "run.timeout",
+    sessionID: "session_001",
+    sequence: 2,
+    occurredAt: "2026-11-22T03:00:01.000Z",
+    requestId: "request_001",
+    traceId: "trace_001",
+    workflowId: "workflow_001",
+    data: { failureCode: "NEXUM_RUN_TIMEOUT" },
+  }
+
+  expect(contextEvent.workflowId).toBe("workflow_001")
 
   const data: NexumReasoningEventData = { content: "先检查可用仓库源" }
   const thinkingData: NexumThinkingEventData = { message: "正在读取仓库信息", elapsedMs: 1200 }

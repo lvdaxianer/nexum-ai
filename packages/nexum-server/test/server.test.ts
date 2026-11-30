@@ -575,7 +575,7 @@ test("accepts a prompt and delegates it to the injected coding loop", async () =
   temporaryDirectories.push(directory)
   const sessionService = createNexumSessionService()
   const session = await sessionService.create({ directory })
-  const prompts: Array<{ sessionID: string; text: string }> = []
+  const prompts: NexumCodingLoopInput[] = []
   const server = await startNexumServer({
     port: 0,
     sessionService,
@@ -593,14 +593,18 @@ test("accepts a prompt and delegates it to the injected coding loop", async () =
 
   const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-request-id": "request_prompt", "x-trace-id": "trace_prompt" },
     body: JSON.stringify({ text: "请读取 README.md" }),
   })
   const body = (await response.json()) as { data: { status: string } }
 
   expect(response.status).toBe(200)
   expect(body.data).toEqual({ status: "accepted" })
-  expect(prompts).toEqual([{ sessionID: session.sessionID, text: "请读取 README.md" }])
+  expect(prompts[0]).toMatchObject({ sessionID: session.sessionID, text: "请读取 README.md" })
+  expect(prompts[0]?.requestId).toBe("request_prompt")
+  expect(prompts[0]?.traceId).toBe("trace_prompt")
+  expect(response.headers.get("x-request-id")).toBe("request_prompt")
+  expect(response.headers.get("x-trace-id")).toBe("trace_prompt")
 
   const cancelResponse = await fetch(
     new URL(`/api/nexum/session/${session.sessionID}/cancel`, server.url),
@@ -643,7 +647,9 @@ test("validates and forwards bounded image attachments in a prompt", async () =>
   })
 
   expect(accepted.status).toBe(200)
-  expect(prompts[0]).toEqual({ sessionID: session.sessionID, text: "请描述图片", attachments: [image] })
+  expect(prompts[0]).toMatchObject({ sessionID: session.sessionID, text: "请描述图片", attachments: [image] })
+  expect(prompts[0]?.requestId).toEqual(expect.any(String))
+  expect(prompts[0]?.traceId).toEqual(expect.any(String))
 
   const rejected = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
     method: "POST",
@@ -689,10 +695,12 @@ test("forwards only text-consistent structured Skill references", async () => {
 
   expect(accepted.status).toBe(200)
   expect(rejected.status).toBe(400)
-  expect(prompts[0]).toEqual({ sessionID: session.sessionID, text: "说明 @known-skill", skills: [reference] })
+  expect(prompts[0]).toMatchObject({ sessionID: session.sessionID, text: "说明 @known-skill", skills: [reference] })
+  expect(prompts[0]?.requestId).toEqual(expect.any(String))
+  expect(prompts[0]?.traceId).toEqual(expect.any(String))
 })
 
-test("rejects cancellation after the session reaches a terminal status", async () => {
+test("accepts repeated cancellation after the session reaches a terminal status", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-terminal-cancel-"))
   temporaryDirectories.push(directory)
   const sessionService = createNexumSessionService()
@@ -716,11 +724,10 @@ test("rejects cancellation after the session reaches a terminal status", async (
   servers.push(server)
 
   const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/cancel`, server.url), { method: "POST" })
-  const body = (await response.json()) as { errorCode: string; message: string }
+  const body = (await response.json()) as { data: { status: string; idempotent: boolean } }
 
-  expect(response.status).toBe(409)
-  expect(body.errorCode).toBe("NEXUM_SESSION_CANCEL_CONFLICT")
-  expect(body.message).toBe("Session 当前状态不允许取消")
+  expect(response.status).toBe(200)
+  expect(body.data).toEqual({ status: "cancelled", idempotent: true })
   expect(cancelled).toBe(false)
 })
 
@@ -1212,7 +1219,7 @@ test("composes the default coding loop when no runtime is injected", async () =>
 
   let eventText = ""
   const decoder = new TextDecoder()
-  for (let attempt = 0; attempt < 4 && !eventText.includes('"type":"session.completed"'); attempt++) {
+  for (let attempt = 0; attempt < 20 && !eventText.includes('"type":"session.completed"'); attempt++) {
     const event = await Promise.race([
       reader.read(),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error("默认 Runtime 事件读取超时")), 1_000)),
@@ -1440,6 +1447,34 @@ test("streams ordered session events over SSE", async () => {
     sequence: 2,
   })
   await Bun.sleep(10)
+})
+
+test("emits structured SSE connection and heartbeat events", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-heartbeat-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const eventHub = createNexumEventHub()
+  const server = await startNexumServer({ port: 0, sessionService, eventHub, sseHeartbeatMs: 5 })
+  servers.push(server)
+
+  const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/events`, server.url), {
+    headers: { "x-trace-id": "heartbeat_trace", "x-request-id": "heartbeat_request" },
+  })
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error("SSE 响应缺少可读流")
+  const decoder = new TextDecoder()
+  let text = decoder.decode((await reader.read()).value)
+  text += decoder.decode((await Promise.race([
+    reader.read(),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("SSE heartbeat 读取超时")), 500)),
+  ])).value)
+
+  expect(text).toContain("event: transport.connected")
+  expect(text).toContain("event: transport.heartbeat")
+  expect(text).toContain('"traceId":"heartbeat_trace"')
+  expect(text).toContain('"requestId":"heartbeat_request"')
+  await reader.cancel()
 })
 
 test("starts an SSE replay after a sequence cursor", async () => {

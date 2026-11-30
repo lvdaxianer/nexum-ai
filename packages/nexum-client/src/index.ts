@@ -81,6 +81,7 @@ export type {
   NexumSessionMessages,
   NexumSessionPromptInput,
   NexumSessionState,
+  NexumWorkflowToolCatalog,
   NexumSkillMention,
   NexumSkillReference,
   NexumSkillDeleteResult,
@@ -109,6 +110,10 @@ export type NexumEventOptions = {
   readonly signal?: AbortSignal
   readonly afterSequence?: number
   readonly headers?: Headers | ReadonlyArray<readonly [string, string]> | Record<string, string>
+  readonly maxReconnects?: number
+  readonly maxReconnectTimeMs?: number
+  readonly reconnectBaseDelayMs?: number
+  readonly reconnectMaxDelayMs?: number
 }
 
 export class NexumClientError extends Error {
@@ -221,12 +226,14 @@ export const Nexum = {
                   text: input.text,
                   ...(input.skills ? { skills: input.skills } : {}),
                   ...(input.attachments ? { attachments: input.attachments } : {}),
+                  ...(input.workflowId ? { workflowId: input.workflowId } : {}),
+                  ...(input.toolCatalog ? { toolCatalog: input.toolCatalog } : {}),
                 }),
               }),
-            continue: (input: { readonly sessionID: string }) =>
+            continue: (input: { readonly sessionID: string; readonly workflowId?: string }) =>
               experimentalRequest<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/continue`, {
                 method: "POST",
-                body: "{}",
+                body: JSON.stringify(input.workflowId ? { workflowId: input.workflowId } : {}),
               }),
             cancel: (input: { readonly sessionID: string }) =>
               request<{ readonly status: "cancelled" }>(`/session/${encodeURIComponent(input.sessionID)}/cancel`, { method: "POST" }),
@@ -344,30 +351,103 @@ async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: N
     for (const [key, value] of Object.entries(options.headers ?? {})) headers.set(key, value)
   }
   headers.set("accept", "text/event-stream")
-  const response = await fetcher(url, { headers, signal: options.signal })
-  if (!response.ok) throw readError(response.status, await response.json())
-  if (!response.body) throw new NexumClientError(response.status, "NEXUM_EVENT_STREAM_EMPTY", "Nexum 事件流为空")
+  const streamURL = new URL(url.toString())
+  const maxReconnects = Math.max(0, Math.floor(options.maxReconnects ?? 3))
+  const maxReconnectTimeMs = Math.max(0, Math.floor(options.maxReconnectTimeMs ?? 30_000))
+  const reconnectBaseDelayMs = Math.max(0, Math.floor(options.reconnectBaseDelayMs ?? 250))
+  const reconnectMaxDelayMs = Math.max(reconnectBaseDelayMs, Math.floor(options.reconnectMaxDelayMs ?? 5_000))
+  let reconnectCount = 0
+  let lastSequence = options.afterSequence ?? 0
+  let lastEventId: string | undefined
+  const reconnectStartedAt = Date.now()
 
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ""
-  let eventData: string[] = []
   while (true) {
-    const chunk = await reader.read()
-    buffer += decoder.decode(chunk.value, { stream: !chunk.done })
-    const lines = buffer.split(/\r?\n/)
-    buffer = lines.pop() ?? ""
-    for (const line of lines) {
-      if (line === "") {
-        const data = eventData.join("\n")
-        eventData = []
-        if (data) yield JSON.parse(data) as NexumEvent
-        continue
+    try {
+      const attemptURL = new URL(streamURL.toString())
+      if (lastSequence > 0) attemptURL.searchParams.set("afterSequence", String(lastSequence))
+      const attemptHeaders = new Headers(headers)
+      if (lastEventId) attemptHeaders.set("last-event-id", lastEventId)
+      const response = await fetcher(attemptURL, { headers: attemptHeaders, signal: options.signal })
+      if (!response.ok) throw readError(response.status, await response.json())
+      if (!response.body) throw new Error("Nexum 事件流为空")
+
+      let terminal = false
+      for await (const item of consumeEventStream(response.body)) {
+        const event = item.event
+        const eventID = item.eventID
+        if (event.sequence <= lastSequence) continue
+        lastSequence = event.sequence
+        lastEventId = eventID ?? event.eventID
+        if (isTerminalEvent(event.type)) terminal = true
+        yield event
       }
-      if (line.startsWith("data:")) eventData.push(line.slice(5).trimStart())
+      if (terminal) return
+      throw new Error("Nexum 事件流在终态前断开")
+    } catch (error) {
+      if (options.signal?.aborted) throw error
+      if (error instanceof NexumClientError && error.code !== "NEXUM_TRANSPORT_ERROR") throw error
+      if (reconnectCount >= maxReconnects || Date.now() - reconnectStartedAt >= maxReconnectTimeMs) {
+        throw new NexumClientError(0, "NEXUM_TRANSPORT_ERROR", "Nexum 事件流连接失败")
+      }
+      const exponential = Math.min(reconnectMaxDelayMs, reconnectBaseDelayMs * 2 ** reconnectCount)
+      const delay = Math.min(reconnectMaxDelayMs, Math.floor(exponential * (0.75 + Math.random() * 0.5)))
+      const remainingTime = Math.max(0, maxReconnectTimeMs - (Date.now() - reconnectStartedAt))
+      if (remainingTime === 0) throw new NexumClientError(0, "NEXUM_TRANSPORT_ERROR", "Nexum 事件流连接失败")
+      reconnectCount += 1
+      await waitForReconnect(Math.min(delay, remainingTime), options.signal)
     }
-    if (chunk.done) break
   }
+
+  async function* consumeEventStream(body: ReadableStream<Uint8Array>): AsyncGenerator<{ readonly event: NexumEvent; readonly eventID?: string }> {
+    const reader = body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    let eventData: string[] = []
+    let eventID: string | undefined
+    while (true) {
+      const chunk = await reader.read()
+      buffer += decoder.decode(chunk.value, { stream: !chunk.done })
+      const lines = buffer.split(/\r?\n/)
+      buffer = lines.pop() ?? ""
+      for (const line of lines) {
+        if (line === "") {
+          const data = eventData.join("\n")
+          eventData = []
+          if (data) {
+            const event = JSON.parse(data) as NexumEvent
+            yield { event, ...(eventID ? { eventID } : {}) }
+          }
+          eventID = undefined
+          continue
+        }
+        if (line.startsWith("id:")) eventID = line.slice(3).trim()
+        if (line.startsWith("data:")) eventData.push(line.slice(5).trimStart())
+      }
+      if (chunk.done) return
+    }
+  }
+
+  async function waitForReconnect(delayMs: number, signal?: AbortSignal): Promise<void> {
+    if (delayMs === 0) return
+    await new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout>
+      const abort = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener("abort", abort)
+        reject(new DOMException("The operation was aborted", "AbortError"))
+      }
+      timer = setTimeout(() => {
+        signal?.removeEventListener("abort", abort)
+        resolve()
+      }, delayMs)
+      signal?.addEventListener("abort", abort, { once: true })
+    })
+  }
+
+}
+
+function isTerminalEvent(type: string): boolean {
+  return type === "session.completed" || type === "session.failed" || type === "session.cancelled" || type === "run.settled" || type === "run.timeout"
 }
 
 function readError(status: number, payload: unknown): NexumClientError {

@@ -12,7 +12,7 @@ test.each([
   expect(canCancelSessionStatus(status)).toBe(expected)
 })
 
-test("Core rejects cancellation after a run has reached a terminal status", async () => {
+test("Core makes cancellation after a run has reached a terminal status idempotent", async () => {
   const sessions = createNexumSessionService()
   const session = await sessions.create({ directory: "/tmp/nexum-cancel-capability" })
   await sessions.setStatus(session.sessionID, "running")
@@ -25,5 +25,5 @@ test("Core rejects cancellation after a run has reached a terminal status", asyn
     events: { async publish() {} },
   })
 
-  await expect(loop.cancel(session.sessionID)).rejects.toMatchObject({ code: "session_not_cancellable" })
+  await expect(loop.cancel(session.sessionID)).resolves.toMatchObject({ status: "completed" })
 })

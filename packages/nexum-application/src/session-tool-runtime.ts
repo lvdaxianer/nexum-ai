@@ -3,6 +3,7 @@
 import type {
   EventSink,
   ModelToolDefinition,
+  NexumToolCatalog,
   NexumSkillActivationTools,
   NexumSkillRegistry,
   NexumSkillToolProvider,
@@ -13,6 +14,8 @@ import type {
   ToolRequest,
   ToolResult,
 } from "@nexum/core"
+
+const DIX_FORBIDDEN_HOST_TOOL_NAMES = new Set(["shell", "read", "write", "edit"])
 
 export interface NexumSessionToolRuntimeOptions {
   readonly registry: NexumSkillRegistry
@@ -25,6 +28,11 @@ export interface NexumSessionToolRuntimeOptions {
 export interface NexumSessionToolCatalog {
   readonly definitions: readonly ModelToolDefinition[]
   readonly bindings: readonly NexumToolBinding[]
+  readonly version: string
+  readonly mode: NexumToolCatalog["mode"]
+  readonly toolIDs: readonly string[]
+  readonly workflowId?: string
+  readonly traceId?: string
 }
 
 export interface NexumSessionToolRuntime {
@@ -32,13 +40,18 @@ export interface NexumSessionToolRuntime {
     readonly sessionID: string
     readonly globalDefinitions: readonly ModelToolDefinition[]
     readonly activations?: readonly NexumSkillActivationTools[]
+    readonly catalog?: NexumToolCatalog
+    readonly requestId?: string
+    readonly traceId?: string
+    readonly workflowId?: string
   }) => Promise<NexumSessionToolCatalog>
   readonly port: ToolPort
 }
 
 export function createNexumSessionToolRuntime(options: NexumSessionToolRuntimeOptions): NexumSessionToolRuntime {
   const sessionBindings = new Map<string, NexumToolBinding>()
-  const globalNames = new Set<string>()
+  const sessionCatalogs = new Map<string, { readonly globalNames: ReadonlySet<string>; readonly allowedNames: ReadonlySet<string> }>()
+  const sessionContexts = new Map<string, { readonly requestId?: string; readonly traceId?: string; readonly workflowId?: string }>()
   const sequences = new Map<string, number>()
 
   return {
@@ -50,9 +63,23 @@ export function createNexumSessionToolRuntime(options: NexumSessionToolRuntimeOp
     readonly sessionID: string
     readonly globalDefinitions: readonly ModelToolDefinition[]
     readonly activations?: readonly NexumSkillActivationTools[]
+    readonly catalog?: NexumToolCatalog
+    readonly requestId?: string
+    readonly traceId?: string
+    readonly workflowId?: string
   }): Promise<NexumSessionToolCatalog> {
-    globalNames.clear()
-    input.globalDefinitions.forEach((definition) => globalNames.add(definition.name))
+    const explicitCatalog = input.catalog && input.catalog.mode !== "default" ? input.catalog : undefined
+    const globalDefinitions = explicitCatalog?.mode === "dix-only"
+      ? explicitCatalog.definitions.filter((definition) => !DIX_FORBIDDEN_HOST_TOOL_NAMES.has(definition.name))
+      : explicitCatalog?.definitions ?? input.globalDefinitions
+    const context = {
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      ...(input.traceId ?? explicitCatalog?.traceId ? { traceId: input.traceId ?? explicitCatalog?.traceId } : {}),
+      ...(input.workflowId ?? explicitCatalog?.workflowId ? { workflowId: input.workflowId ?? explicitCatalog?.workflowId } : {}),
+    }
+    if (Object.keys(context).length > 0) sessionContexts.set(input.sessionID, context)
+    else sessionContexts.delete(input.sessionID)
+    const globalNames = new Set(globalDefinitions.map((definition) => definition.name))
     const stored = await options.store.list(input.sessionID)
     const summaries = await options.registry.list()
     const activationBySkill = new Map((input.activations ?? []).map((activation) => [activation.skillID, activation]))
@@ -130,12 +157,35 @@ export function createNexumSessionToolRuntime(options: NexumSessionToolRuntimeOp
       if (key.startsWith(`${input.sessionID}:`)) sessionBindings.delete(key)
     }
     loaded.forEach((binding, name) => sessionBindings.set(`${input.sessionID}:${name}`, binding))
-    const sessionDefinitions = [...loaded.values()].map((binding) => binding.definition).filter((definition) => !globalNames.has(definition.name))
-    return { definitions: [...input.globalDefinitions, ...sessionDefinitions], bindings: [...loaded.values()] }
+    const sessionDefinitions = explicitCatalog?.mode === "dix-only"
+      ? []
+      : [...loaded.values()].map((binding) => binding.definition).filter((definition) => !globalNames.has(definition.name))
+    const definitions = [...globalDefinitions, ...sessionDefinitions]
+    sessionCatalogs.set(input.sessionID, {
+      globalNames,
+      allowedNames: new Set(definitions.map((definition) => definition.name)),
+    })
+    await publish(input.sessionID, "skill.tools.catalog.resolved", {
+      version: explicitCatalog?.version ?? "default",
+      toolIDs: definitions.map((definition) => definition.name),
+      ...(explicitCatalog?.workflowId || input.workflowId ? { workflowId: explicitCatalog?.workflowId ?? input.workflowId } : {}),
+      ...(explicitCatalog?.traceId || input.traceId ? { traceId: explicitCatalog?.traceId ?? input.traceId } : {}),
+    }, input.requestId, { traceId: context.traceId, workflowId: context.workflowId })
+    return {
+      definitions,
+      bindings: [...loaded.values()],
+      version: explicitCatalog?.version ?? "default",
+      mode: explicitCatalog?.mode ?? "default",
+      toolIDs: definitions.map((definition) => definition.name),
+      ...(explicitCatalog?.workflowId || input.workflowId ? { workflowId: explicitCatalog?.workflowId ?? input.workflowId } : {}),
+      ...(explicitCatalog?.traceId || input.traceId ? { traceId: explicitCatalog?.traceId ?? input.traceId } : {}),
+    }
   }
 
   async function execute(request: ToolRequest): Promise<ToolResult> {
-    if (globalNames.has(request.toolName)) return options.globalTool.execute(request)
+    const catalog = sessionCatalogs.get(request.sessionID)
+    if (!catalog?.allowedNames.has(request.toolName)) return { ok: false, output: "Tool 不在当前 workflow catalog 中", errorCode: "tool_failed", status: "failed" }
+    if (catalog.globalNames.has(request.toolName)) return options.globalTool.execute(request)
     const binding = sessionBindings.get(`${request.sessionID}:${request.toolName}`)
     if (!binding) return { ok: false, output: "Session Tool 不可用", errorCode: "tool_failed", status: "failed" }
     await publish(request.sessionID, "skill.tools.requested", { toolName: request.toolName })
@@ -151,12 +201,29 @@ export function createNexumSessionToolRuntime(options: NexumSessionToolRuntimeOp
     return result
   }
 
-  async function publish(sessionID: string, type: string, data: Record<string, unknown>): Promise<void> {
+  async function publish(
+    sessionID: string,
+    type: string,
+    data: Record<string, unknown>,
+    requestId?: string,
+    context?: { readonly requestId?: string; readonly traceId?: string; readonly workflowId?: string },
+  ): Promise<void> {
     if (!options.events) return
+    const eventContext = context ?? sessionContexts.get(sessionID)
     const sequence = options.events.nextSequence
       ? await options.events.nextSequence(sessionID)
       : (sequences.set(sessionID, (sequences.get(sessionID) ?? 0) + 1), sequences.get(sessionID)!)
-    await options.events.publish({ eventID: crypto.randomUUID(), sessionID, type, sequence, occurredAt: new Date().toISOString(), data })
+    await options.events.publish({
+      eventID: crypto.randomUUID(),
+      sessionID,
+      type,
+      sequence,
+      occurredAt: new Date().toISOString(),
+      ...(requestId ? { requestId } : eventContext?.requestId ? { requestId: eventContext.requestId } : {}),
+      ...(eventContext?.traceId ? { traceId: eventContext.traceId } : {}),
+      ...(eventContext?.workflowId ? { workflowId: eventContext.workflowId } : {}),
+      data,
+    })
   }
 }
 

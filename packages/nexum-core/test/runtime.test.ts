@@ -52,3 +52,37 @@ test("closes the optional MCP owner exactly once with the runtime", async () => 
 
   expect(closes).toBe(1)
 })
+
+test("prompt, cancel, and codingLoop use the same replacement loop", async () => {
+  const sessions = createNexumSessionService()
+  const events: EventSink = { async publish() {} }
+  const calls: string[] = []
+  const firstLoop = {
+    async run() {
+      calls.push("first.run")
+      throw new Error("unexpected first loop")
+    },
+    async cancel() {
+      calls.push("first.cancel")
+      throw new Error("unexpected first loop")
+    },
+  }
+  const secondLoop = {
+    async run() {
+      calls.push("second.run")
+      return { status: "completed" } as never
+    },
+    async cancel() {
+      calls.push("second.cancel")
+      return { status: "cancelled" } as never
+    },
+  }
+  const runtime = createNexumRuntime({ sessions, loop: firstLoop, events })
+
+  runtime.codingLoop = secondLoop
+  await runtime.prompt({ sessionID: "session-001", text: "hello" })
+  await runtime.cancel("session-001")
+
+  expect(runtime.codingLoop).toBe(secondLoop)
+  expect(calls).toEqual(["second.run", "second.cancel"])
+})

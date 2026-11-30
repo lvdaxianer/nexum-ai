@@ -1,0 +1,43 @@
+# Spec Delta
+
+## Purpose
+
+为每次 Agent 执行建立跨 HTTP、Session、run 和 Tool 的安全关联上下文，使调用方可以区分超时、取消、断开和传输失败，并能用稳定摘要重建生产故障而不泄露敏感内容。
+
+## ADDED Requirements
+
+### Requirement: Execution events SHALL preserve correlation context
+
+每个由一次 Agent run 产生的 session、run 和 tool 事件 SHALL 保留 requestId、traceId、sessionId 以及可选 workflowId；同一请求链路中的这些字段不得被替换或串到另一 Session。
+
+#### Scenario: Correlation IDs remain consistent
+- **WHEN** 一个请求启动 run 并产生 session、run 和 tool 事件
+- **THEN** 所有事件中的 requestId、traceId、sessionId 和 workflowId 与请求上下文一致
+
+### Requirement: Run failures SHALL expose stable classifications
+
+运行终态 SHALL 区分 timeout、cancelled、session disconnected 和 transport error，并分别映射为 `NEXUM_RUN_TIMEOUT`、`NEXUM_RUN_CANCELLED`、`NEXUM_SESSION_DISCONNECTED` 和 `NEXUM_TRANSPORT_ERROR`；公共错误不得暴露原始异常文本。
+
+#### Scenario: Run timeout is classified
+- **WHEN** run 超过配置的整体 timeoutMs
+- **THEN** 运行进入 timeout 终态并返回 `NEXUM_RUN_TIMEOUT`
+
+#### Scenario: Cancel is classified separately
+- **WHEN** 用户在运行中取消 Session
+- **THEN** 运行进入 cancelled 终态并返回 `NEXUM_RUN_CANCELLED`，而不是 timeout 或普通失败
+
+### Requirement: Execution summaries SHALL be safe and deterministic
+
+运行日志和终态事件 SHALL 记录 timeoutMs、elapsedMs、eventCount、reconnectCount、lastEventId、terminalState、failureCode 和 failureFingerprint 等安全摘要；相同失败输入和失败类别 SHALL 生成相同 fingerprint，摘要不得包含 token、cookie、Authorization、完整请求/响应体或脚本正文。
+
+#### Scenario: Same failure has same fingerprint
+- **WHEN** 两次执行产生相同的稳定失败类别和安全输入摘要
+- **THEN** 两次 failureFingerprint 相同，且不包含 requestId 等易变标识
+
+### Requirement: Runtime loop replacement SHALL update all execution controls
+
+Runtime SHALL 让 prompt、cancel 和 codingLoop 使用同一个当前 loop 实例；替换当前 loop 后，后续 prompt 和 cancel MUST 不再调用旧 loop 闭包。
+
+#### Scenario: Prompt and cancel use the replacement loop
+- **WHEN** 运行时将当前 codingLoop 替换为新实例后调用 prompt 和 cancel
+- **THEN** 两个操作都调用新实例，旧实例不再收到调用

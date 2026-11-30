@@ -3,9 +3,17 @@ export const NEXUM_API_PREFIX = "/api/nexum" as const
 export const NEXUM_EXPERIMENTAL_API_PREFIX = "/api/experimental/nexum" as const
 export const NEXUM_MULTIMODAL_UNSUPPORTED = "NEXUM_MULTIMODAL_UNSUPPORTED" as const
 export const NEXUM_ATTACHMENT_INTERPRETATION_FAILED = "NEXUM_ATTACHMENT_INTERPRETATION_FAILED" as const
+export const NEXUM_RUN_TIMEOUT = "NEXUM_RUN_TIMEOUT" as const
+export const NEXUM_RUN_CANCELLED = "NEXUM_RUN_CANCELLED" as const
+export const NEXUM_SESSION_DISCONNECTED = "NEXUM_SESSION_DISCONNECTED" as const
+export const NEXUM_TRANSPORT_ERROR = "NEXUM_TRANSPORT_ERROR" as const
 export const NEXUM_ERROR_CODES = [
   NEXUM_MULTIMODAL_UNSUPPORTED,
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
+  NEXUM_RUN_TIMEOUT,
+  NEXUM_RUN_CANCELLED,
+  NEXUM_SESSION_DISCONNECTED,
+  NEXUM_TRANSPORT_ERROR,
 ] as const
 
 export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
@@ -13,11 +21,18 @@ export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
 export type JsonObject = Record<string, unknown>
 
 export const NEXUM_EVENT_TYPES = [
+  "transport.connected",
+  "transport.heartbeat",
+  "transport.disconnected",
+  "session.started",
+  "run.started",
   "assistant.thinking",
   "assistant.reasoning",
   "assistant.text",
   "tool.request",
   "tool.result",
+  "tool.started",
+  "tool.completed",
   "permission.requested",
   "question.request",
   "question.result",
@@ -35,6 +50,10 @@ export const NEXUM_EVENT_TYPES = [
   "session.completed",
   "session.failed",
   "session.cancelled",
+  "run.completed",
+  "run.failed",
+  "run.cancelled",
+  "run.timeout",
   "run.usage",
   "run.settled",
 ] as const
@@ -80,7 +99,23 @@ export type NexumModelRetryEventData = {
 }
 
 export type NexumRunSettledEventData = {
-  readonly result: "completed" | "failed" | "cancelled"
+  readonly result: "completed" | "failed" | "cancelled" | "timeout"
+  readonly failureCode?: string
+  readonly failureFingerprint?: string
+  readonly timeoutMs?: number
+  readonly elapsedMs?: number
+  readonly eventCount?: number
+  readonly terminalState?: string
+}
+
+export type NexumRunTerminalEventData = {
+  readonly failureCode?: string
+  readonly failureFingerprint?: string
+  readonly message?: string
+  readonly timeoutMs?: number
+  readonly elapsedMs?: number
+  readonly eventCount?: number
+  readonly terminalState?: string
 }
 
 /** 一轮运行结算前的用量与上下文体量回报。 */
@@ -101,6 +136,10 @@ export type NexumEventDataByType = {
   "model.retry": NexumModelRetryEventData
   "run.usage": NexumRunUsageEventData
   "run.settled": NexumRunSettledEventData
+  "run.completed": NexumRunTerminalEventData
+  "run.failed": NexumRunTerminalEventData
+  "run.cancelled": NexumRunTerminalEventData
+  "run.timeout": NexumRunTerminalEventData
 }
 
 export type NexumEnvelope<T> = {
@@ -299,6 +338,18 @@ export type NexumSessionPromptInput = {
   readonly text: string
   readonly skills?: readonly NexumSkillReference[]
   readonly attachments?: readonly NexumImageAttachment[]
+  readonly workflowId?: string
+  readonly toolCatalog?: NexumWorkflowToolCatalog
+}
+
+export type NexumWorkflowToolCatalog = {
+  readonly version: string
+  readonly mode: "default" | "explicit" | "dix-only"
+  readonly definitions: readonly {
+    readonly name: string
+    readonly description: string
+    readonly parameters: JsonObject
+  }[]
 }
 
 export type NexumMessage =
@@ -504,7 +555,7 @@ export type NexumExecutionRecovery = {
   readonly recoverable: boolean
   readonly createdAt: string
   readonly updatedAt: string
-  readonly errorCode?: "not_continuable" | "attempt_limit" | "session_not_found"
+  readonly errorCode?: "not_continuable" | "attempt_limit" | "session_not_found" | "timeout"
 }
 
 export type NexumEvent<T extends NexumEventType = NexumEventType> = {
@@ -514,6 +565,9 @@ export type NexumEvent<T extends NexumEventType = NexumEventType> = {
   readonly sessionID: string
   readonly sequence: number
   readonly occurredAt: string
+  readonly requestId?: string
+  readonly traceId?: string
+  readonly workflowId?: string
   readonly data?: T extends keyof NexumEventDataByType ? NexumEventDataByType[T] : JsonObject
 }
 

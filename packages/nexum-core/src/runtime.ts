@@ -44,6 +44,7 @@ export interface NexumRuntime {
   readonly mcp?: McpPort
   readonly mcpOAuth?: McpOAuthControlPort
   readonly host?: HostPort
+  codingLoop: NexumCodingLoop
   readonly prompt: (input: NexumCodingLoopInput) => Promise<SessionRecord>
   readonly cancel: (sessionID: string) => Promise<SessionRecord>
   readonly close: () => Promise<void>
@@ -51,6 +52,7 @@ export interface NexumRuntime {
 
 export function createNexumRuntime(options: NexumRuntimeOptions): NexumRuntime {
   let status: NexumRuntimeStatus = "ready"
+  let codingLoop = options.loop
   const capabilities = options.capabilities ?? defaultCapabilities(options)
   const ensureReady = (): void => {
     if (status === "closed") throw new NexumRuntimeError("runtime_closed")
@@ -65,13 +67,19 @@ export function createNexumRuntime(options: NexumRuntimeOptions): NexumRuntime {
     ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.mcpOAuth ? { mcpOAuth: options.mcpOAuth } : {}),
     ...(options.host ? { host: options.host } : {}),
+    get codingLoop() {
+      return codingLoop
+    },
+    set codingLoop(value) {
+      codingLoop = value
+    },
     prompt: async (input) => {
       ensureReady()
-      return options.loop.run(input)
+      return codingLoop.run(input)
     },
     cancel: async (sessionID) => {
       ensureReady()
-      return options.loop.cancel(sessionID)
+      return codingLoop.cancel(sessionID)
     },
     close: async () => {
       if (status === "closed") return
