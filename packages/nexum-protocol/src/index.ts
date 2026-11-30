@@ -1,6 +1,14 @@
 export const NEXUM_PROTOCOL_VERSION = "nexum.runtime.v1" as const
 export const NEXUM_API_PREFIX = "/api/nexum" as const
 export const NEXUM_EXPERIMENTAL_API_PREFIX = "/api/experimental/nexum" as const
+export const NEXUM_MULTIMODAL_UNSUPPORTED = "NEXUM_MULTIMODAL_UNSUPPORTED" as const
+export const NEXUM_ATTACHMENT_INTERPRETATION_FAILED = "NEXUM_ATTACHMENT_INTERPRETATION_FAILED" as const
+export const NEXUM_ERROR_CODES = [
+  NEXUM_MULTIMODAL_UNSUPPORTED,
+  NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
+] as const
+
+export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
 
 export type JsonObject = Record<string, unknown>
 
@@ -149,6 +157,7 @@ export type NexumProviderModel = {
   readonly providerID: string
   readonly modelID: string
   readonly displayName?: string
+  readonly kind?: NexumModelKind
   readonly capabilities: readonly NexumModelCapability[]
   readonly contextWindow?: number
   readonly maxOutputTokens?: number
@@ -219,6 +228,22 @@ export type NexumSkillReference = {
   readonly mention: NexumSkillMention
 }
 
+export type NexumModelKind = "llm" | "multimodal"
+
+export type NexumAttachmentSummary = {
+  readonly name: string
+  readonly mime: string
+  readonly kind: "image" | "document"
+  readonly status: "parsed" | "failed"
+}
+
+export type NexumAttachmentInterpretationResult = {
+  readonly attachment: NexumAttachmentSummary
+  readonly text: string
+}
+
+export type NexumImageInterpretationResult = NexumAttachmentInterpretationResult
+
 export type NexumImageAttachment = {
   readonly name: string
   readonly mime: "image/png" | "image/jpeg" | "image/gif" | "image/webp"
@@ -237,7 +262,7 @@ export type NexumMessage =
       readonly role: "user"
       readonly content: string
       readonly skills?: readonly NexumSkillReference[]
-      readonly attachments?: readonly NexumImageAttachment[]
+      readonly attachments?: readonly NexumAttachmentSummary[]
     }
   | {
       readonly role: "assistant"

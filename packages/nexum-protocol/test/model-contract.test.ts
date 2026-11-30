@@ -1,0 +1,74 @@
+import { expect, test } from "bun:test"
+import {
+  NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
+  NEXUM_ERROR_CODES,
+  NEXUM_MULTIMODAL_UNSUPPORTED,
+} from "../src/index.ts"
+import type {
+  NexumAttachmentSummary,
+  NexumErrorCode,
+  NexumImageAttachment,
+  NexumImageInterpretationResult,
+  NexumMessage,
+  NexumProviderModel,
+  NexumSessionPromptInput,
+} from "../src/index.ts"
+
+test("publishes compatible model kinds and preserves existing capabilities", () => {
+  const llmModel = {
+    providerID: "provider-a",
+    modelID: "text-model",
+    kind: "llm",
+    capabilities: ["text", "streaming"],
+  } satisfies NexumProviderModel
+  const multimodalModel = {
+    providerID: "provider-a",
+    modelID: "vision-model",
+    kind: "multimodal",
+    capabilities: ["text", "vision"],
+  } satisfies NexumProviderModel
+
+  expect(llmModel.kind).toBe("llm")
+  expect(multimodalModel.kind).toBe("multimodal")
+  expect(multimodalModel.capabilities).toContain("vision")
+})
+
+test("keeps attachment Base64 in prompt input and out of history summaries", () => {
+  const attachment: NexumImageAttachment = {
+    name: "screen.png",
+    mime: "image/png",
+    base64: "AQIDBA==",
+  }
+  const prompt: NexumSessionPromptInput = { text: "请描述图片", attachments: [attachment] }
+  const summary: NexumAttachmentSummary = {
+    name: attachment.name,
+    mime: attachment.mime,
+    kind: "image",
+    status: "parsed",
+  }
+  const interpretation: NexumImageInterpretationResult = {
+    attachment: summary,
+    text: "图片中有一块屏幕",
+  }
+  const message: NexumMessage = { role: "user", content: prompt.text, attachments: [summary] }
+  const summaryHasBase64: "base64" extends keyof NexumAttachmentSummary ? true : false = false
+  const interpretationHasBase64: "base64" extends keyof NexumImageInterpretationResult ? true : false = false
+
+  expect(prompt.attachments?.[0]?.base64).toBe("AQIDBA==")
+  expect(JSON.stringify(message)).not.toContain("AQIDBA==")
+  expect(JSON.stringify(interpretation)).not.toContain("AQIDBA==")
+  expect(summaryHasBase64).toBe(false)
+  expect(interpretationHasBase64).toBe(false)
+})
+
+test("publishes stable multimodal protocol error codes", () => {
+  const unsupported: NexumErrorCode = NEXUM_MULTIMODAL_UNSUPPORTED
+  const interpretationFailed: NexumErrorCode = NEXUM_ATTACHMENT_INTERPRETATION_FAILED
+
+  expect(NEXUM_ERROR_CODES).toEqual([
+    "NEXUM_MULTIMODAL_UNSUPPORTED",
+    "NEXUM_ATTACHMENT_INTERPRETATION_FAILED",
+  ])
+  expect(unsupported).toBe("NEXUM_MULTIMODAL_UNSUPPORTED")
+  expect(interpretationFailed).toBe("NEXUM_ATTACHMENT_INTERPRETATION_FAILED")
+})
