@@ -89,6 +89,29 @@ test("sends structured Skill references without inferring them from text", async
   expect(await requests[0]?.json()).toEqual({ text: "这里的 @known-skill 只是说明文字", skills: [] })
 })
 
+test("sends image attachments with the session prompt", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({ data: { status: "accepted" }, meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_image" } })
+    },
+  })
+
+  await client.experimental.nexum.session.prompt({
+    sessionID: "session_001",
+    text: "请描述图片",
+    attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }],
+  })
+
+  expect(await requests[0]?.json()).toEqual({
+    text: "请描述图片",
+    attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }],
+  })
+})
+
 test("deletes a session through the stable DELETE endpoint", async () => {
   const requests: Request[] = []
   const client = Nexum.make({

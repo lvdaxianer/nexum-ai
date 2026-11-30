@@ -55,6 +55,7 @@ export type {
   NexumProviderCatalog,
   NexumMessage,
   NexumMessageToolCall,
+  NexumImageAttachment,
   NexumPermission,
   NexumPermissionPolicyDeleteResult,
   NexumPermissionPolicyEffect,
@@ -201,7 +202,11 @@ export const Nexum = {
             prompt: (input: { readonly sessionID: string } & NexumSessionPromptInput) =>
               request<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/prompt`, {
                 method: "POST",
-                body: JSON.stringify({ text: input.text, ...(input.skills ? { skills: input.skills } : {}) }),
+                body: JSON.stringify({
+                  text: input.text,
+                  ...(input.skills ? { skills: input.skills } : {}),
+                  ...(input.attachments ? { attachments: input.attachments } : {}),
+                }),
               }),
             continue: (input: { readonly sessionID: string }) =>
               experimentalRequest<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/continue`, {

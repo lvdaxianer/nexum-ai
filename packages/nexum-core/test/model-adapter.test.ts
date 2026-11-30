@@ -31,6 +31,35 @@ test("sends the active model configuration to one OpenAI-compatible endpoint", a
   expect(request?.init?.body).toContain('"stream":true')
 })
 
+test("lowers user image attachments to OpenAI-compatible image_url content parts", async () => {
+  const config = createNexumModelConfigStore()
+  await config.update({ baseUrl: "https://model.example.com/v1", model: "vision-model", credential: "test-credential" })
+  let requestBody: Record<string, unknown> | undefined
+  const model = createOpenAICompatibleModelPort({
+    config,
+    fetch: async (_url, init) => {
+      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      return Response.json({ choices: [{ message: { content: "图片描述" } }] })
+    },
+  })
+
+  for await (const _chunk of model.prompt({
+    sessionID: "session-model",
+    text: "请描述图片",
+    messages: [{ role: "user", content: "请描述图片", attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }] }],
+  })) {}
+
+  expect(requestBody?.messages).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "请描述图片" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,AQIDBA==" } },
+      ],
+    },
+  ])
+})
+
 test("parses bounded usage metadata without changing the response shape", async () => {
   const config = createNexumModelConfigStore()
   await config.update({ baseUrl: "https://model.example.com/v1", model: "coding-model", credential: "test-credential" })

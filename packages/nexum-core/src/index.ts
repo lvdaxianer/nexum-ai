@@ -62,6 +62,13 @@ export interface ModelToolDefinition {
   readonly parameters: Record<string, unknown>
 }
 
+/** 模型输入中的图片附件；由 Provider 适配器转换为目标协议。 */
+export interface ModelImageAttachment {
+  readonly name: string
+  readonly mime: "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+  readonly base64: string
+}
+
 /** 模型响应中的工具调用。 */
 export interface ModelToolCall {
   readonly id: string
@@ -72,7 +79,12 @@ export interface ModelToolCall {
 /** OpenAI-compatible Chat Completions 消息的内部表示。 */
 export type ModelMessage =
   | { readonly role: "system"; readonly content: string; readonly sourceID?: string }
-  | { readonly role: "user"; readonly content: string; readonly skills?: readonly NexumSkillReference[] }
+  | {
+      readonly role: "user"
+      readonly content: string
+      readonly skills?: readonly NexumSkillReference[]
+      readonly attachments?: readonly ModelImageAttachment[]
+    }
   | {
       readonly role: "assistant"
       readonly content?: string
@@ -85,6 +97,7 @@ export type ModelMessage =
 export interface ModelPrompt {
   readonly sessionID: string
   readonly text: string
+  readonly attachments?: readonly ModelImageAttachment[]
   readonly toolResults?: readonly ToolResult[]
   readonly messages?: readonly ModelMessage[]
   readonly tools?: readonly ModelToolDefinition[]
@@ -521,6 +534,7 @@ export interface NexumCodingLoopInput {
   readonly sessionID: string
   readonly text: string
   readonly skills?: readonly NexumSkillReference[]
+  readonly attachments?: readonly ModelImageAttachment[]
 }
 
 /** Coding Loop 的可替换运行依赖。 */
@@ -653,6 +667,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     }
     const promptText = "mode" in input ? (lastMessage?.content ?? "") : input.text
     const promptSkills = "mode" in input ? (lastMessage?.role === "user" ? lastMessage.skills ?? [] : []) : input.skills ?? []
+    const promptAttachments = "mode" in input ? (lastMessage?.role === "user" ? lastMessage.attachments ?? [] : []) : input.attachments ?? []
     if (continuation && !promptText.trim()) {
       throw new NexumRunError("not_continuable", "Session 没有可继续的上下文", input.sessionID)
     }
@@ -724,11 +739,24 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     // canonicalHistory 只保存需要跨 Prompt 恢复的消息；modelMessages 在其基础上临时注入 skill 与项目上下文。
     let canonicalHistory: ModelMessage[] = continuation
       ? [...history]
-      : [...history, { role: "user", content: promptText, ...(promptSkills.length > 0 ? { skills: promptSkills } : {}) }]
+      : [
+          ...history,
+          {
+            role: "user",
+            content: promptText,
+            ...(promptSkills.length > 0 ? { skills: promptSkills } : {}),
+            ...(promptAttachments.length > 0 ? { attachments: promptAttachments } : {}),
+          },
+        ]
     let modelMessages: ModelMessage[] = [...canonicalHistory]
     let skillSystemMessages: readonly ModelMessage[] = []
     const temporarySourceIDs = new Set<string>()
-    let prompt: ModelPrompt = { sessionID: input.sessionID, text: promptText, messages: modelMessages }
+    let prompt: ModelPrompt = {
+      sessionID: input.sessionID,
+      text: promptText,
+      messages: modelMessages,
+      ...(promptAttachments.length > 0 ? { attachments: promptAttachments } : {}),
+    }
     const persist = () => messageStore.save(input.sessionID, canonicalHistory)
     const appendCanonical = (added: readonly ModelMessage[]) => {
       canonicalHistory = [...canonicalHistory, ...added]
