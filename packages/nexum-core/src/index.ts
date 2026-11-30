@@ -7,7 +7,7 @@
 
 import { basename, isAbsolute, normalize } from "node:path"
 import { NexumModelError } from "./model.js"
-import type { NexumModelUsage } from "./model.js"
+import type { NexumAttachmentSummary, NexumModelUsage } from "./model.js"
 import type {
   ContextCompactionPort,
   ContextCompactionResult,
@@ -54,6 +54,11 @@ export type {
 } from "./local-function.js"
 import type { NexumRolePromptStore } from "./role-prompt.js"
 import type { NexumHostRisk } from "./host.js"
+import type {
+  NexumAttachmentInterpreter,
+} from "./attachment-interpreter.js"
+import { NexumAttachmentInterpretationError } from "./attachment-interpreter.js"
+import { NexumModelResolutionError } from "./model-resolver.js"
 
 /** Agent 请求模型生成时携带的最小输入。 */
 export interface ModelToolDefinition {
@@ -83,7 +88,11 @@ export type ModelMessage =
       readonly role: "user"
       readonly content: string
       readonly skills?: readonly NexumSkillReference[]
+      /**
+       * 兼容直接调用 ModelPort 的旧输入；Coding Loop 不会写入此字段。
+       */
       readonly attachments?: readonly ModelImageAttachment[]
+      readonly attachmentSummaries?: readonly NexumAttachmentSummary[]
     }
   | {
       readonly role: "assistant"
@@ -537,6 +546,18 @@ export interface NexumCodingLoopInput {
   readonly attachments?: readonly ModelImageAttachment[]
 }
 
+/** Admission 阶段完成后的规范化 Prompt 输入。 */
+export interface NexumPreparedPrompt {
+  readonly text: string
+  readonly skills?: readonly NexumSkillReference[]
+  readonly attachmentSummaries?: readonly NexumAttachmentSummary[]
+}
+
+/** 在 Session 状态变更前准备用户 Prompt 的端口。 */
+export interface NexumPromptPreparer {
+  readonly prepare: (input: NexumCodingLoopInput) => Promise<NexumPreparedPrompt>
+}
+
 /** Coding Loop 的可替换运行依赖。 */
 export interface NexumCodingLoopOptions {
   readonly model: ModelPort
@@ -545,6 +566,8 @@ export interface NexumCodingLoopOptions {
   readonly sessions: NexumSessionService
   readonly events: EventSink
   readonly messageStore: MessageStore
+  readonly promptPreparer?: NexumPromptPreparer
+  readonly attachmentInterpreter?: NexumAttachmentInterpreter
   readonly executionStore?: NexumExecutionStore
   readonly tools?: readonly ModelToolDefinition[]
   readonly toolCatalog?: NexumToolCatalogResolver
@@ -586,6 +609,10 @@ export interface NexumCodingLoop {
 }
 
 type NexumCodingLoopExecutionInput =
+  | (NexumPreparedPrompt & { readonly sessionID: string; readonly executionID?: string })
+  | { readonly sessionID: string; readonly mode: "continue" | "recovery"; readonly executionID: string }
+
+type NexumCodingLoopStartInput =
   | (NexumCodingLoopInput & { readonly executionID?: string })
   | { readonly sessionID: string; readonly mode: "continue" | "recovery"; readonly executionID: string }
 
@@ -659,7 +686,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     const agentMode = session.mode === "plan" ? "plan" : "build"
     let toolDefinitions: readonly ModelToolDefinition[] | undefined
 
-    const history = await messageStore.load(input.sessionID)
+    const history = (await messageStore.load(input.sessionID)).map(sanitizeCanonicalMessage)
     const continuation = "mode" in input && (input.mode === "continue" || input.mode === "recovery")
     const lastMessage = history.at(-1)
     if (continuation && (!lastMessage || (lastMessage.role !== "user" && lastMessage.role !== "tool"))) {
@@ -667,7 +694,8 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     }
     const promptText = "mode" in input ? (lastMessage?.content ?? "") : input.text
     const promptSkills = "mode" in input ? (lastMessage?.role === "user" ? lastMessage.skills ?? [] : []) : input.skills ?? []
-    const promptAttachments = "mode" in input ? (lastMessage?.role === "user" ? lastMessage.attachments ?? [] : []) : input.attachments ?? []
+    const promptAttachmentSummaries =
+      "mode" in input ? (lastMessage?.role === "user" ? lastMessage.attachmentSummaries ?? [] : []) : input.attachmentSummaries ?? []
     if (continuation && !promptText.trim()) {
       throw new NexumRunError("not_continuable", "Session 没有可继续的上下文", input.sessionID)
     }
@@ -745,7 +773,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
             role: "user",
             content: promptText,
             ...(promptSkills.length > 0 ? { skills: promptSkills } : {}),
-            ...(promptAttachments.length > 0 ? { attachments: promptAttachments } : {}),
+            ...(promptAttachmentSummaries.length > 0 ? { attachmentSummaries: promptAttachmentSummaries } : {}),
           },
         ]
     let modelMessages: ModelMessage[] = [...canonicalHistory]
@@ -755,7 +783,6 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       sessionID: input.sessionID,
       text: promptText,
       messages: modelMessages,
-      ...(promptAttachments.length > 0 ? { attachments: promptAttachments } : {}),
     }
     const persist = () => messageStore.save(input.sessionID, canonicalHistory)
     const appendCanonical = (added: readonly ModelMessage[]) => {
@@ -1120,10 +1147,9 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       lastMessage && (lastMessage.role === "user" || lastMessage.role === "tool") && lastMessage.content.trim(),
     )
   }
-  const start = (input: NexumCodingLoopExecutionInput): NexumCodingLoopStart => {
+  const start = (input: NexumCodingLoopStartInput): NexumCodingLoopStart => {
     if (activeRuns.has(input.sessionID)) return { accepted: false }
     const executionID = input.executionID ?? crypto.randomUUID()
-    const executionInput = { ...input, executionID } as NexumCodingLoopExecutionInput
     const runState: ActiveRun = {
       controller: new AbortController(),
       cancelled: false,
@@ -1138,26 +1164,37 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       }, timeoutMs)
     }
     activeRuns.set(input.sessionID, runState)
-    const sessionAdmission = options.sessions.setStatus(input.sessionID, "running")
-    const admission = (async () => {
+    const requiresPreparation =
+      "mode" in input ? false : options.promptPreparer !== undefined || (input.attachments?.length ?? 0) > 0
+    let sessionAdmission: Promise<SessionRecord> | undefined
+    if (!requiresPreparation) sessionAdmission = options.sessions.setStatus(input.sessionID, "running")
+    const admissionResult = (async () => {
       try {
+        const preparedInput = "mode" in input
+          ? input
+          : await prepareCodingLoopInput(input, options, runState.controller.signal)
+        const executionInput: NexumCodingLoopExecutionInput = "mode" in input
+          ? input
+          : { sessionID: input.sessionID, ...preparedInput, executionID }
+        if (!sessionAdmission) sessionAdmission = options.sessions.setStatus(input.sessionID, "running")
         await options.executionStore?.claim({
           executionID,
           sessionID: input.sessionID,
           mode: "mode" in input ? input.mode : "prompt",
           maxAttempts: maxRecoveryAttempts,
         })
-        return await sessionAdmission
+        return { session: await sessionAdmission, input: executionInput }
       } catch (error) {
         if (activeRuns.get(input.sessionID) === runState) activeRuns.delete(input.sessionID)
-        await sessionAdmission.then(
+        await sessionAdmission?.then(
           (session) => session.status === "running" ? options.sessions.setStatus(input.sessionID, "failed") : session,
           () => undefined,
         )
         throw error
       }
     })()
-    const promise = admission.then(() => execute(executionInput, runState))
+    const admission = admissionResult.then((result) => result.session)
+    const promise = admissionResult.then((result) => execute(result.input, runState))
     runState.promise = promise
     const cleanup = () => {
       if (runState.timeoutTimer) clearTimeout(runState.timeoutTimer)
@@ -1269,6 +1306,100 @@ interface ActiveRun {
   cancelled: boolean
   timedOut: boolean
   timeoutTimer?: ReturnType<typeof setTimeout>
+}
+
+/**
+ * 在 Session admission 中完成用户输入规范化。
+ *
+ * @param input - 原始用户输入
+ * @param options - Coding Loop 运行端口
+ * @returns 不含原始附件的执行输入
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-30
+ */
+async function prepareCodingLoopInput(
+  input: NexumCodingLoopInput,
+  options: NexumCodingLoopOptions,
+  signal?: AbortSignal,
+): Promise<NexumPreparedPrompt> {
+  try {
+    // promptPreparer 负责完整输入时，Core 只信任它返回的规范化结构。
+    if (options.promptPreparer) return await options.promptPreparer.prepare(input)
+    return await prepareWithAttachmentInterpreter(input, options.attachmentInterpreter, signal)
+  } catch (error) {
+    if (error instanceof NexumAttachmentInterpretationError || error instanceof NexumModelResolutionError) throw error
+    throw new NexumAttachmentInterpretationError("attachment_interpretation_failed", "附件解析失败")
+  }
+}
+
+/**
+ * 使用附件解释器生成不含原始内容的 Prompt。
+ *
+ * @param input - 原始用户输入
+ * @param interpreter - 可选附件解释端口
+ * @returns 规范化 Prompt
+ */
+async function prepareWithAttachmentInterpreter(
+  input: NexumCodingLoopInput,
+  interpreter: NexumAttachmentInterpreter | undefined,
+  signal?: AbortSignal,
+): Promise<NexumPreparedPrompt> {
+  // 没有附件时保留原有文本流程，不要求额外的解释端口。
+  if (!input.attachments || input.attachments.length === 0) {
+    return { text: input.text, ...(input.skills ? { skills: input.skills } : {}) }
+  }
+  // 有原始附件但没有解释器时必须拒绝，不能把 Base64 传给主模型。
+  if (!interpreter) {
+    throw new NexumAttachmentInterpretationError("attachment_interpretation_failed", "未配置附件解释器")
+  }
+  const interpretation = await interpreter.interpret({
+    sessionID: input.sessionID,
+    text: input.text,
+    attachments: input.attachments,
+    ...(signal ? { signal } : {}),
+  })
+  return {
+    text: normalizePreparedText(input.text, interpretation.text),
+    ...(input.skills ? { skills: input.skills } : {}),
+    ...(interpretation.attachmentSummaries.length > 0
+      ? { attachmentSummaries: interpretation.attachmentSummaries }
+      : {}),
+  }
+}
+
+/**
+ * 合并用户问题和已解析附件文本。
+ *
+ * @param text - 用户问题
+ * @param attachmentText - 附件解析文本
+ * @returns 规范化任务文本
+ */
+function normalizePreparedText(text: string, attachmentText: string): string {
+  return [text, attachmentText].filter((part) => part.trim()).join(" ").replace(/\s+/g, " ").trim()
+}
+
+/**
+ * 从旧历史中移除原始图片并转换为安全摘要。
+ *
+ * @param message - 已加载的 canonical 消息
+ * @returns 不含原始附件内容的消息
+ * @author lvdaxianer@yeah.net
+ * @date 2026-11-30
+ */
+function sanitizeCanonicalMessage(message: ModelMessage): ModelMessage {
+  // 非用户消息或已经没有旧原始附件时无需重建。
+  if (message.role !== "user" || !message.attachments || message.attachments.length === 0) return message
+  return {
+    role: "user",
+    content: message.content,
+    ...(message.skills ? { skills: message.skills } : {}),
+    attachmentSummaries: message.attachmentSummaries ?? message.attachments.map((attachment) => ({
+      name: attachment.name,
+      mime: attachment.mime,
+      kind: "image" as const,
+      status: "failed" as const,
+    })),
+  }
 }
 
 /** Coding Loop 内部取消控制流错误。 */
@@ -1877,17 +2008,35 @@ export type {
 } from "./model-config.js"
 export { NexumModelError } from "./model.js"
 export type {
+  NexumAttachmentSummary,
   NexumFetch,
   NexumModelCapability,
   NexumModelDescriptor,
   NexumModelErrorCode,
   NexumModelErrorDetails,
+  NexumModelKind,
   NexumModelPricing,
   NexumModelUsage,
   NexumProviderCatalog,
   NexumProviderCatalogPort,
   NexumProviderDescriptor,
 } from "./model.js"
+export { createNexumModelResolver, NexumModelResolutionError } from "./model-resolver.js"
+export type {
+  NexumModelBinding,
+  NexumModelResolutionErrorCode,
+  NexumModelResolutionRequest,
+  NexumModelResolver,
+} from "./model-resolver.js"
+export {
+  createNexumAttachmentInterpreter,
+  NexumAttachmentInterpretationError,
+} from "./attachment-interpreter.js"
+export type {
+  NexumAttachmentInterpretationInput,
+  NexumAttachmentInterpretationResult,
+  NexumAttachmentInterpreter,
+} from "./attachment-interpreter.js"
 export { createNexumModelProbePort, NexumModelProbeError } from "./model-probe.js"
 export type {
   NexumModelProbeInput,

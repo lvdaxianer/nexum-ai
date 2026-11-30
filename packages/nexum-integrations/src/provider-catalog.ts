@@ -18,21 +18,20 @@ export function createOpenAICompatibleProviderCatalog(
 ): NexumProviderCatalogPort {
   return {
     async list() {
-      const config = await options.config.get()
-      const providers: readonly NexumProviderDescriptor[] = config
+      const models = await options.config.list()
+      const providers: readonly NexumProviderDescriptor[] = models.length > 0
         ? [
             {
               providerID: options.providerID ?? "openai-compatible",
               displayName: options.displayName ?? "OpenAI-compatible",
               status: "available",
-              models: [
-                {
-                  providerID: options.providerID ?? "openai-compatible",
-                  modelID: config.model,
-                  displayName: config.model,
-                  capabilities: ["text", "streaming", "tool_calling"],
-                },
-              ],
+              models: models.map((model) => ({
+                providerID: options.providerID ?? "openai-compatible",
+                modelID: model.id === "default" ? model.model : model.id,
+                displayName: model.model,
+                kind: model.kind,
+                capabilities: model.capabilities,
+              })),
             },
           ]
         : []

@@ -1,7 +1,20 @@
 /** Nexum Core 的模型配置端口。 */
 
+import type { NexumModelCapability } from "./model.js"
+
+export type { NexumModelCapability } from "./model.js"
+
+/** 模型在运行时承担的输入处理类型。 */
+export type NexumModelKind = "llm" | "multimodal"
+
+/** 默认兼容旧配置的模型标识。 */
+export const NEXUM_DEFAULT_MODEL_ID = "default"
+
 /** 模型配置输入，凭据可以直接传值或引用环境变量名。 */
 export interface NexumModelConfigInput {
+  readonly id?: string
+  readonly kind?: NexumModelKind
+  readonly capabilities?: readonly NexumModelCapability[]
   readonly baseUrl: string
   readonly model: string
   readonly credential?: string
@@ -16,15 +29,48 @@ export interface NexumModelConfig {
   readonly credentialRef?: string
 }
 
+/** 多模型注册表中的模型定义输入。 */
+export interface NexumModelDefinitionInput {
+  readonly id: string
+  readonly kind: NexumModelKind
+  readonly capabilities: readonly NexumModelCapability[]
+  readonly baseUrl: string
+  readonly model: string
+  readonly credential?: string
+  readonly credentialRef?: string
+}
+
+/** 多模型注册表中的安全模型定义。 */
+export interface NexumModelDefinition {
+  readonly id: string
+  readonly kind: NexumModelKind
+  readonly capabilities: readonly NexumModelCapability[]
+  readonly baseUrl: string
+  readonly model: string
+  readonly credentialConfigured: boolean
+  readonly credentialRef?: string
+}
+
 /** 模型配置存储端口。 */
 export interface NexumModelConfigStore {
   readonly get: () => Promise<NexumModelConfig | undefined>
   readonly update: (input: NexumModelConfigInput) => Promise<NexumModelConfig>
-  readonly resolveCredential: () => Promise<string | undefined>
+  readonly list: () => Promise<readonly NexumModelDefinition[]>
+  readonly getById: (id: string) => Promise<NexumModelDefinition | undefined>
+  readonly upsert: (input: NexumModelDefinitionInput) => Promise<NexumModelDefinition>
+  readonly setDefault: (id: string) => Promise<NexumModelDefinition>
+  readonly resolveCredential: (id?: string) => Promise<string | undefined>
 }
 
 /** 模型配置领域错误码。 */
-export type NexumModelConfigErrorCode = "invalid_url" | "invalid_model" | "invalid_credential"
+export type NexumModelConfigErrorCode =
+  | "invalid_id"
+  | "invalid_kind"
+  | "invalid_capabilities"
+  | "invalid_url"
+  | "invalid_model"
+  | "invalid_credential"
+  | "model_not_found"
 
 /** 模型配置校验错误。 */
 export class NexumModelConfigError extends Error {

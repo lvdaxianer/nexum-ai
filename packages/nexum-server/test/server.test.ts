@@ -26,7 +26,7 @@ import {
   createMemoryPersistence,
   createNexumModelConfigStore,
 } from "@nexum/persistence-memory"
-import { createNexumQuestionPort } from "@nexum/application"
+import { createEmbeddedRuntime, createNexumQuestionPort } from "@nexum/application"
 import { createNexumEventHub } from "../src/events.ts"
 import { startNexumServer, type NexumServer } from "../src/index.ts"
 
@@ -348,8 +348,9 @@ test("pages canonical session messages without exposing credential-shaped values
   })
   expect(firstBody.data.messages[2]?.message).toMatchObject({
     role: "user",
-    attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }],
+    attachments: [{ name: "screen.png", mime: "image/png", kind: "image", status: "parsed" }],
   })
+  expect(JSON.stringify(firstBody.data.messages[2]?.message)).not.toContain("AQIDBA==")
   expect(firstBody.data.hasMore).toBe(true)
   expect(firstBody.data.nextBefore).toBe(4)
 
@@ -1752,6 +1753,74 @@ test("stores model configuration without returning its credential", async () => 
   const getResponse = await fetch(new URL("/api/nexum/model", server.url))
   expect(getResponse.status).toBe(200)
   expect(await getResponse.json()).toMatchObject({ data: updateBody.data, meta: { protocolVersion: "nexum.runtime.v1" } })
+})
+
+test("rejects image admission when no configured multimodal model can interpret it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-image-admission-"))
+  temporaryDirectories.push(directory)
+  const modelConfig = createNexumModelConfigStore()
+  await modelConfig.update({
+    baseUrl: "https://model.example.com/v1",
+    model: "text-model",
+    credential: "secret",
+  })
+  const runtime = createEmbeddedRuntime({
+    modelConfig,
+    model: {
+      async *prompt() {
+        yield { type: "completed" }
+      },
+    },
+  })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+
+  const created = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ directory }),
+  })
+  const session = (await created.json()) as { data: { id: string } }
+  const response = await fetch(new URL(`/api/nexum/session/${session.data.id}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      text: "请描述图片",
+      attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }],
+    }),
+  })
+
+  expect(response.status).toBe(422)
+  expect(await response.json()).toMatchObject({ errorCode: "NEXUM_MULTIMODAL_UNSUPPORTED" })
+  expect((await runtime.sessionService.get(session.data.id))?.status).toBe("idle")
+})
+
+test("configures and selects a multimodal model through the experimental registry API", async () => {
+  const modelConfig = createNexumModelConfigStore()
+  const server = await startNexumServer({ port: 0, modelConfigStore: modelConfig })
+  servers.push(server)
+
+  const upsert = await fetch(new URL("/api/experimental/nexum/models", server.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id: "vision-parser",
+      kind: "multimodal",
+      capabilities: ["text", "vision", "streaming"],
+      baseUrl: "https://vision.example.com/v1",
+      model: "vision-model",
+      credential: "vision-secret",
+    }),
+  })
+  const listed = await fetch(new URL("/api/experimental/nexum/models", server.url))
+  const selected = await fetch(new URL("/api/experimental/nexum/models/vision-parser/default", server.url), { method: "PUT" })
+
+  expect(upsert.status).toBe(200)
+  expect(await upsert.json()).toMatchObject({ data: { id: "vision-parser", kind: "multimodal", credentialConfigured: true } })
+  expect(listed.status).toBe(200)
+  expect(await listed.json()).toMatchObject({ data: { models: [{ id: "vision-parser", kind: "multimodal" }] } })
+  expect(selected.status).toBe(200)
+  expect(JSON.stringify(await selected.json())).not.toContain("vision-secret")
 })
 
 test("returns an explicit null data value when no model configuration exists", async () => {

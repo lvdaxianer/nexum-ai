@@ -18,6 +18,21 @@ export type NexumModelErrorCode =
 /** Provider/model 可以安全展示给调用方的能力。 */
 export type NexumModelCapability = "text" | "reasoning" | "tool_calling" | "vision" | "streaming"
 
+/**
+ * 模型在 Core 路由中的用途类型。
+ */
+export type NexumModelKind = "llm" | "multimodal"
+
+/**
+ * 可持久化的附件安全摘要；不包含原始内容。
+ */
+export interface NexumAttachmentSummary {
+  readonly name: string
+  readonly mime: string
+  readonly kind: "image" | "document"
+  readonly status: "parsed" | "failed"
+}
+
 /** 模型目录中的价格估算；不代表最终结算金额。 */
 export interface NexumModelPricing {
   readonly inputPerMillionTokens?: number
@@ -41,6 +56,7 @@ export interface NexumModelDescriptor {
   readonly providerID: string
   readonly modelID: string
   readonly displayName?: string
+  readonly kind?: NexumModelKind
   readonly capabilities: readonly NexumModelCapability[]
   readonly contextWindow?: number
   readonly maxOutputTokens?: number

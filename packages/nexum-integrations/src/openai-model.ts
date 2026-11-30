@@ -21,6 +21,8 @@ import { NexumModelError } from "@nexum/core"
 /** OpenAI-compatible ModelPort 配置。 */
 export interface OpenAICompatibleModelPortOptions {
   readonly config: NexumModelConfigStore
+  /** 可选的注册表模型 ID；未提供时使用默认模型。 */
+  readonly modelID?: string
   readonly fetch?: NexumFetch
 }
 
@@ -51,10 +53,10 @@ export function createOpenAICompatibleModelPort(options: OpenAICompatibleModelPo
 
   return {
     async *prompt(input) {
-      const config = await options.config.get()
+      const config = options.modelID ? await options.config.getById(options.modelID) : await options.config.get()
       if (!config) throw new NexumModelError("not_configured", "模型尚未配置")
 
-      const credential = await options.config.resolveCredential()
+      const credential = await options.config.resolveCredential(options.modelID)
       const headers: Record<string, string> = {
         accept: "application/json",
         "content-type": "application/json",

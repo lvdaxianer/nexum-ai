@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto"
 import {
   NEXUM_DEFAULT_ROLE_PROMPT,
-  NexumModelConfigError,
   NexumPermissionPolicyError,
   NexumRolePromptError,
   nexumAnyToolAction,
@@ -20,8 +19,6 @@ import {
   type NexumExecutionRecord,
   type NexumExecutionStore,
   type NexumAgentMode,
-  type NexumModelConfig,
-  type NexumModelConfigInput,
   type NexumModelConfigStore,
   type NexumPermissionPolicyEffect,
   type NexumPermissionPolicyRule,
@@ -38,6 +35,18 @@ import {
   type SessionStore,
 } from "@nexum/core"
 import type { Database } from "bun:sqlite"
+import {
+  createEmptyState,
+  readNexumModelConfigState,
+  resolveNexumModelCredential,
+  serializeNexumModelConfigState,
+  setNexumModelConfigDefault,
+  toLegacyConfig,
+  toSafeDefinition,
+  updateNexumModelConfig,
+  upsertNexumModelDefinition,
+} from "@nexum/persistence/internal/model-config"
+import type { NexumModelConfigState } from "@nexum/persistence/internal/model-config"
 import { deleteRecord, readRecord, readRecords, writeRecord } from "./records.ts"
 
 export function createSqliteSessionStore(database: Database): SessionStore {
@@ -160,21 +169,47 @@ export function createSqliteInteractionStore(database: Database): NexumInteracti
 export function createSqliteModelConfigStore(database: Database): NexumModelConfigStore {
   return {
     async get() {
-      const active = readRecord<ActiveModelConfig>(database, "model-config", "active")
-      return active ? { ...active.safe } : undefined
+      const state = readSqliteModelConfigState(database)
+      const model = state.defaultModelID === undefined
+        ? state.models[0]
+        : state.models.find((item) => item.id === state.defaultModelID)
+      return model ? toLegacyConfig(model) : undefined
     },
     async update(input) {
-      const active = createActiveModelConfig(input)
-      writeRecord(database, "model-config", "active", active)
-      return { ...active.safe }
+      const result = updateNexumModelConfig(readSqliteModelConfigState(database), input)
+      writeSqliteModelConfigState(database, result.state)
+      return result.config
     },
-    async resolveCredential() {
-      const active = readRecord<ActiveModelConfig>(database, "model-config", "active")
-      if (active?.credential !== undefined) return active.credential
-      if (active?.credentialRef !== undefined) return process.env[active.credentialRef]
-      return undefined
+    async list() {
+      return readSqliteModelConfigState(database).models.map(toSafeDefinition)
+    },
+    async getById(id) {
+      const model = readSqliteModelConfigState(database).models.find((item) => item.id === id.trim())
+      return model ? toSafeDefinition(model) : undefined
+    },
+    async upsert(input) {
+      const result = upsertNexumModelDefinition(readSqliteModelConfigState(database), input)
+      writeSqliteModelConfigState(database, result.state)
+      return result.definition
+    },
+    async setDefault(id) {
+      const result = setNexumModelConfigDefault(readSqliteModelConfigState(database), id)
+      writeSqliteModelConfigState(database, result.state)
+      return result.definition
+    },
+    async resolveCredential(id) {
+      return resolveNexumModelCredential(readSqliteModelConfigState(database), id)
     },
   }
+}
+
+function readSqliteModelConfigState(database: Database): NexumModelConfigState {
+  const value = readRecord<unknown>(database, "model-config", "active")
+  return value === undefined ? createEmptyState() : readNexumModelConfigState(value)
+}
+
+function writeSqliteModelConfigState(database: Database, state: NexumModelConfigState): void {
+  writeRecord(database, "model-config", "active", serializeNexumModelConfigState(state))
 }
 
 export function createSqliteRolePromptStore(database: Database): NexumRolePromptStore {
@@ -347,32 +382,6 @@ export function createSqliteMcpCredentialStore(database: Database): McpCredentia
     async remove(serverID) {
       deleteRecord(database, "mcp-credential", serverID)
     },
-  }
-}
-
-interface ActiveModelConfig {
-  readonly safe: NexumModelConfig
-  readonly credential?: string
-  readonly credentialRef?: string
-}
-
-function createActiveModelConfig(input: NexumModelConfigInput): ActiveModelConfig {
-  let url: URL
-  try {
-    url = new URL(input.baseUrl.trim())
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error()
-  } catch {
-    throw new NexumModelConfigError("invalid_url", "Base URL 必须是合法的 HTTP 或 HTTPS 地址")
-  }
-  const model = input.model.trim()
-  if (!model) throw new NexumModelConfigError("invalid_model", "模型名称不能为空")
-  if (input.credential !== undefined && input.credentialRef !== undefined || input.credential !== undefined && !input.credential.trim() || input.credentialRef !== undefined && !input.credentialRef.trim() || input.credential === undefined && input.credentialRef === undefined) {
-    throw new NexumModelConfigError("invalid_credential", "必须配置唯一且非空的凭据值或凭据引用")
-  }
-  return {
-    safe: { baseUrl: url.toString().replace(/\/$/, ""), model, credentialConfigured: true, ...(input.credentialRef ? { credentialRef: input.credentialRef.trim() } : {}) },
-    ...(input.credential !== undefined ? { credential: input.credential } : {}),
-    ...(input.credentialRef ? { credentialRef: input.credentialRef.trim() } : {}),
   }
 }
 

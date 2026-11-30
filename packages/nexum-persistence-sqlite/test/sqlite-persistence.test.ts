@@ -53,6 +53,16 @@ test("persists runtime records across database reopen", async () => {
   expect(await second.executionStore.get("exec_sqlite")).toMatchObject({ status: "running", attempt: 1, recoverable: true })
   expect(await second.modelConfig.get()).toEqual({ baseUrl: "https://model.example.test/v1", model: "demo", credentialConfigured: true })
   expect(await second.modelConfig.resolveCredential()).toBe("secret")
+  expect(await second.modelConfig.list()).toEqual([{
+    id: "default",
+    kind: "llm",
+    capabilities: ["text"],
+    baseUrl: "https://model.example.test/v1",
+    model: "demo",
+    credentialConfigured: true,
+  }])
+  const configPayload = databasePayload(second.databasePath)
+  expect(configPayload).toMatchObject({ version: 2, defaultModelID: "default" })
   expect(await second.rolePrompt.get()).toMatchObject({ prompt: "回答中文", source: "custom" })
   expect(await second.permissionPolicyStore.list()).toHaveLength(1)
   expect(await second.memory.search({ text: "persistent" })).toHaveLength(1)
@@ -61,6 +71,68 @@ test("persists runtime records across database reopen", async () => {
   await expect(iterator.next()).resolves.toMatchObject({ value: { eventID: "evt_1" }, done: false })
   await iterator.return?.()
   second.close()
+})
+
+test("stores multiple SQLite models in the active v2 registry payload", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-sqlite-models-"))
+  directories.push(directory)
+  const persistence = await createSqlitePersistence({ databasePath: join(directory, "runtime.db") })
+
+  await persistence.modelConfig.upsert({
+    id: "vision",
+    kind: "multimodal",
+    capabilities: ["text", "vision"],
+    baseUrl: "https://vision.example.test/v1",
+    model: "vision-model",
+    credential: "vision-secret",
+  })
+  await persistence.modelConfig.upsert({
+    id: "coding",
+    kind: "llm",
+    capabilities: ["text", "tool_calling"],
+    baseUrl: "https://coding.example.test/v1",
+    model: "coding-model",
+    credentialRef: "CODING_API_KEY",
+  })
+  await persistence.modelConfig.setDefault("coding")
+
+  expect(await persistence.modelConfig.get()).toMatchObject({ model: "coding-model" })
+  expect(await persistence.modelConfig.resolveCredential("vision")).toBe("vision-secret")
+  expect((await persistence.modelConfig.list()).map((model) => model.id)).toEqual(["vision", "coding"])
+  expect(databasePayload(persistence.databasePath)).toMatchObject({ version: 2, defaultModelID: "coding" })
+  persistence.close()
+})
+
+test("reads the legacy SQLite active record before writing v2", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-sqlite-legacy-model-"))
+  directories.push(directory)
+  const databasePath = join(directory, "runtime.db")
+  const initial = await createSqlitePersistence({ databasePath })
+  initial.close()
+
+  const database = new Database(databasePath)
+  database.query("INSERT INTO nexum_record (namespace, record_key, payload) VALUES ('model-config', 'active', $payload)").run({
+    $payload: JSON.stringify({
+      safe: { baseUrl: "https://legacy.example.test/v1", model: "legacy-model", credentialConfigured: true },
+      credential: "legacy-secret",
+    }),
+  })
+  database.close()
+
+  const persistence = await createSqlitePersistence({ databasePath })
+  expect(await persistence.modelConfig.get()).toEqual({
+    baseUrl: "https://legacy.example.test/v1",
+    model: "legacy-model",
+    credentialConfigured: true,
+  })
+  expect(await persistence.modelConfig.resolveCredential()).toBe("legacy-secret")
+  await persistence.modelConfig.update({
+    baseUrl: "https://next.example.test/v1",
+    model: "next-model",
+    credential: "next-secret",
+  })
+  expect(databasePayload(databasePath)).toMatchObject({ version: 2, defaultModelID: "default" })
+  persistence.close()
 })
 
 test("keeps credential reads separate from safe model configuration", async () => {
@@ -72,6 +144,13 @@ test("keeps credential reads separate from safe model configuration", async () =
   expect(await persistence.modelConfig.get()).toBeUndefined()
   persistence.close()
 })
+
+function databasePayload(databasePath: string): Record<string, unknown> {
+  const database = new Database(databasePath)
+  const row = database.query("SELECT payload FROM nexum_record WHERE namespace = 'model-config' AND record_key = 'active'").get() as { payload: string }
+  database.close()
+  return JSON.parse(row.payload) as Record<string, unknown>
+}
 
 test("serializes independent SQLite writes without losing records", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-sqlite-concurrency-"))

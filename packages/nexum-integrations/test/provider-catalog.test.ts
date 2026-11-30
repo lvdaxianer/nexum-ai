@@ -21,6 +21,7 @@ test("lists a safe configured OpenAI-compatible model catalog", async () => {
           providerID: "openai-compatible",
           modelID: "coding-model",
           displayName: "coding-model",
+          kind: "llm",
           capabilities: ["text", "streaming", "tool_calling"],
         },
       ],
