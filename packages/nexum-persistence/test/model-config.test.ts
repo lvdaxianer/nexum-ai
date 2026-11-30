@@ -25,7 +25,7 @@ test("stores one safe OpenAI-compatible model configuration", async () => {
     {
       id: "default",
       kind: "llm",
-      capabilities: ["text"],
+      capabilities: ["text", "streaming", "tool_calling"],
       ...saved,
     },
   ])
@@ -150,7 +150,11 @@ test("reads v1 file configuration and writes the v2 registry envelope", async ()
     const payload = await Bun.file(filePath).json()
     expect(payload).toMatchObject({ version: 2, defaultModelID: "default" })
     expect(payload.models).toHaveLength(1)
-    expect(payload.models[0]).toMatchObject({ id: "default", kind: "llm", capabilities: ["text"] })
+    expect(payload.models[0]).toMatchObject({
+      id: "default",
+      kind: "llm",
+      capabilities: ["text", "streaming", "tool_calling"],
+    })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

@@ -56,7 +56,7 @@ test("persists runtime records across database reopen", async () => {
   expect(await second.modelConfig.list()).toEqual([{
     id: "default",
     kind: "llm",
-    capabilities: ["text"],
+    capabilities: ["text", "streaming", "tool_calling"],
     baseUrl: "https://model.example.test/v1",
     model: "demo",
     credentialConfigured: true,
