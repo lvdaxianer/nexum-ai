@@ -1189,6 +1189,15 @@ function ReasoningView(props: { readonly item: ChatItem }) {
     if (ms === undefined) return ""
     return ` · 用时 ${Math.max(1, Math.round(ms / 1000))}s`
   }
+  let copyElement: HTMLDivElement | undefined
+  /** 流式且展开时让思考内容跟随尾部滚动，始终展示最新推理。 */
+  createEffect(() => {
+    chars()
+    if (!live() || !open()) return
+    queueMicrotask(() => {
+      if (copyElement) copyElement.scrollTop = copyElement.scrollHeight
+    })
+  })
   return (
     <details
       class={`nexum-chat-reasoning reasoning-fold ${live() ? "is-live" : ""} ${chars() === 0 ? "is-empty" : ""}`}
@@ -1203,7 +1212,7 @@ function ReasoningView(props: { readonly item: ChatItem }) {
         </Show>
       </summary>
       <Show when={chars() > 0} fallback={<div class="reasoning-copy reasoning-empty-copy">模型未返回可展示的思考内容</div>}>
-        <div class="reasoning-copy">{props.item.content}</div>
+        <div class="reasoning-copy" ref={(element) => (copyElement = element)}>{props.item.content}</div>
       </Show>
     </details>
   )
