@@ -185,7 +185,7 @@ action and refresh the Session list after success.
 
 | Method | Path | Body | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/api/nexum/session/{sessionID}/prompt` | `{ "text": "...", "skills": [...] }` | Admit and run user input with explicitly selected Skills |
+| `POST` | `/api/nexum/session/{sessionID}/prompt` | `{ "text": "...", "skills": [...], "attachments": [...] }` | Admit and run user input with Skills and image attachments |
 | `POST` | `/api/nexum/session/{sessionID}/cancel` | empty | Cancel the active run |
 | `POST` | `/api/experimental/nexum/session/{sessionID}/continue` | `{}` | Continue from a recoverable User/Tool boundary |
 | `GET` | `/api/nexum/session/{sessionID}/events` | `afterSequence` query | Subscribe to SSE |
@@ -198,6 +198,12 @@ final answer.
 
 `Content-Type: application/json` is required. `text` is a non-empty string.
 `skills` is optional; when present it must be an array of structured references.
+`attachments` is optional and accepts up to 4 image objects. Each object requires
+`name`, one of `image/png`, `image/jpeg`, `image/gif`, or `image/webp`, and
+canonical Base64 in `base64`. The total decoded image size is limited to 20 MiB;
+the multimodal prompt JSON body is limited to 32 MiB. ChatSurface parses Markdown,
+plain text, PDF, and DOCX files in the browser and sends extracted text through
+`text`; PDF embedded images are intentionally not processed in this flow.
 The server validates that each `mention.start`/`mention.end` range is a valid
 UTF-16 range in `text` and that `text.slice(start, end) === mention.text`.
 The server never scans ordinary text for `@skill`, so an omitted or empty
@@ -213,6 +219,11 @@ Content-Type: application/json
     "id": "dix-coding-workflow",
     "name": "DIX Coding Workflow",
     "mention": { "start": 4, "end": 24, "text": "@dix-coding-workflow" }
+  }],
+  "attachments": [{
+    "name": "architecture.png",
+    "mime": "image/png",
+    "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"
   }]
 }
 ```
@@ -479,7 +490,9 @@ Query parameters:
 The response is `NexumSessionMessages` with `messages`, `total`, `hasMore`, and
 an optional `snapshotID`. Load `state()` first, load the initial history, then
 subscribe to events from `state.lastSequence`. A custom UI should follow this
-same order when switching Sessions.
+same order when switching Sessions. User history messages may include image
+`attachments`; clients should render the attachment name and type as a summary,
+not the Base64 payload.
 
 ## Run control details
 
@@ -494,7 +507,11 @@ Content-Type: application/json
 
 The response only confirms durable admission. The model result arrives through
 SSE. `text` is the user's current task; the Runtime role prompt is configured
-separately through `/api/nexum/role-prompt`.
+separately through `/api/nexum/role-prompt`. Image attachments remain in the
+canonical user message and are lowered by the OpenAI integration to data-URL
+`image_url` content. Text attachments use explicit context delimiters so the
+ChatSurface history shows the question and filename without exposing image
+Base64.
 
 ### Cancel and continue
 

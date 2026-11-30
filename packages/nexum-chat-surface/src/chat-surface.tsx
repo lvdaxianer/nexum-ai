@@ -18,6 +18,8 @@ import type {
 } from "./index"
 import { Marked } from "marked"
 import DOMPurify from "dompurify"
+import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, parseAttachmentFile, validateAttachmentFile } from "./attachment-context"
+import type { AttachmentContext } from "./attachment-context"
 
 type ChatStatus = "streaming" | "running" | "waiting" | "completed" | "failed" | "cancelled"
 type PermissionRequest = NexumPermission
@@ -150,11 +152,7 @@ export type ChatSurfaceProps = {
 }
 
 const historyPageSize = 50
-const KIB_BYTES = 1024
-const CHAT_FILE_MAX_KIB = 512
-export const CHAT_FILE_MAX_BYTES = CHAT_FILE_MAX_KIB * KIB_BYTES
-const CHAT_FILE_EXTENSIONS = [".md", ".txt"] as const
-const CHAT_FILE_ACCEPT = ".md,.txt,text/markdown,text/plain"
+export const CHAT_FILE_MAX_BYTES = ATTACHMENT_LIMITS.textBytes
 
 /** 组件内置权限模式选项（chip + 设置弹层）。 */
 const permissionModeOptions: ReadonlyArray<{
@@ -187,7 +185,7 @@ const markdown = new Marked({
 })
 
 /**
- * 校验聊天附件是否为支持的文本文件。
+ * 校验聊天附件是否为支持的文档或图片。
  *
  * @param file - 待校验的文件元数据
  * @returns 通过时返回 undefined，否则返回可直接展示的错误消息
@@ -195,10 +193,7 @@ const markdown = new Marked({
  * @date 2026-11-26
  */
 export function validateChatFile(file: Pick<File, "name" | "size">): string | undefined {
-  const name = file.name.toLowerCase()
-  if (!CHAT_FILE_EXTENSIONS.some((extension) => name.endsWith(extension))) return "只支持 .md 和 .txt 文件"
-  if (file.size > CHAT_FILE_MAX_BYTES) return `文件不能超过 ${CHAT_FILE_MAX_KIB} KiB`
-  return undefined
+  return validateAttachmentFile(file)
 }
 
 /**
@@ -222,6 +217,16 @@ export function composeChatPrompt(text: string, file: ChatFileContext): string {
     CHAT_FILE_BODY_END,
     CHAT_FILE_CONTEXT_END,
   ].join("\n")
+}
+
+export function buildChatMessageInput(input: { readonly text: string; readonly attachment?: AttachmentContext }) {
+  const attachment = input.attachment
+  if (!attachment) return { text: input.text }
+  if (attachment.kind === "text") return { text: composeChatPrompt(input.text, attachment) }
+  return {
+    text: input.text,
+    attachments: [{ name: attachment.name, mime: attachment.mime, base64: attachment.base64 }],
+  }
 }
 
 /** 渲染不可信模型输出，并限制链接打开行为。 */
@@ -287,7 +292,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [cancelBusy, setCancelBusy] = createSignal(false)
   const [cancelConfirmOpen, setCancelConfirmOpen] = createSignal(false)
   const [notice, setNotice] = createSignal("")
-  const [fileContext, setFileContext] = createSignal<ChatFileContext | undefined>()
+  const [attachment, setAttachment] = createSignal<AttachmentContext | undefined>()
+  const [attachmentFile, setAttachmentFile] = createSignal<File | undefined>()
   const [fileBusy, setFileBusy] = createSignal(false)
   const [fileError, setFileError] = createSignal("")
 
@@ -641,8 +647,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const rawText = prompt()
     const text = rawText.trim()
     const selectedSkills = rebaseSkillReferences(rawText, text, selectedSkillReferences())
-    const file = fileContext()
-    const finalText = file ? composeChatPrompt(text, file) : text
+    const message = buildChatMessageInput({ text, attachment: attachment() })
+    const attachmentName = attachment()?.name
     if (!id || !text || busy() || fileBusy() || historyLoading() || inputLocked() || props.composerDisabledHint) return
     setBusy(true)
     setFollowTail(true)
@@ -650,7 +656,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const sentAt = Date.now()
     setChatItems((current) => [
       ...current,
-      { ...userChatItem(finalText, `user:${Date.now()}:${promptSequence++}`, formatLocalTime(), selectedSkills), at: sentAt },
+      { ...userChatItem(message.text, `user:${Date.now()}:${promptSequence++}`, formatLocalTime(), selectedSkills, attachmentName), at: sentAt },
       { ...thinkingChatItem(thinkingID), at: sentAt },
     ])
     setActiveSkillIDs(selectedSkills.map((skill) => skill.id))
@@ -658,7 +664,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setContinueAvailable(false)
     setCanCancel(true)
     try {
-      await adapter.sendMessage({ sessionID: id, text: finalText, skills: selectedSkills })
+      await adapter.sendMessage({ sessionID: id, skills: selectedSkills, ...message })
       setPrompt("")
       setSelectedSkillReferences([])
       setActiveSkillIDs([])
@@ -691,36 +697,29 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const input = event.currentTarget as HTMLInputElement
     const file = input.files?.[0]
     if (!file) return
-    const validationError = validateChatFile(file)
-    if (validationError) {
-      setFileError(validationError)
-      resetFileInput(input)
-      return
-    }
+    resetFileInput(input)
+    await parseSelectedFile(file)
+  }
+
+  async function parseSelectedFile(file: File) {
+    setAttachmentFile(file)
     setFileError("")
     setFileBusy(true)
     try {
-      setFileContext({ name: file.name, text: await file.text() })
-      setNotice(`已读取文件：${file.name}`)
-    } catch {
-      handleFileReadFailure(input)
+      setAttachment(await parseAttachmentFile(file))
+      setNotice(`已读取附件：${file.name}`)
+    } catch (error) {
+      setAttachment(undefined)
+      setFileError(messageFrom(error, "附件读取失败，请重试"))
+      setNotice("附件读取失败，请重试")
     } finally {
       setFileBusy(false)
     }
   }
 
-  /**
-   * 清理读取失败的原生文件选择值并提示用户重新选择。
-   *
-   * @param input - 原生文件选择器
-   * @author lvdaxianer@yeah.net
-   * @date 2026-11-26
-   */
-  function handleFileReadFailure(input: HTMLInputElement) {
-    setFileContext(undefined)
-    setFileError("文件读取失败，请重新选择文件")
-    resetFileInput(input)
-    setNotice("文件读取失败，请重试")
+  function retryAttachment() {
+    const file = attachmentFile()
+    if (file) void parseSelectedFile(file)
   }
 
   /**
@@ -741,7 +740,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
    * @date 2026-11-26
    */
   function clearFileContext() {
-    setFileContext(undefined)
+    setAttachment(undefined)
+    setAttachmentFile(undefined)
     setFileError("")
     if (fileInput) fileInput.value = ""
   }
@@ -955,22 +955,23 @@ export function ChatSurface(props: ChatSurfaceProps) {
         <div class="nexum-chat-composer-inner">
           <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label="Skill 建议"><For each={skillSuggestions()}>{(skill, index) => <button type="button" role="option" classList={{ "is-active": index() === activeSuggestion() % skillSuggestions().length }} aria-selected={index() === activeSuggestion() % skillSuggestions().length} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span class="nexum-chat-suggestion-name">@{skill.id}</span><small class="nexum-chat-suggestion-desc">{skill.description}</small></button>}</For></div></Show>
           <div class="nexum-chat-composer-card">
-            <Show when={fileContext() || fileBusy() || fileError()}>
+            <Show when={attachment() || fileBusy() || fileError()}>
               <div class="nexum-chat-file-status" aria-live="polite">
                 <Show when={fileBusy()}>
-                  <span class="nexum-chat-file-chip is-busy"><span class="nexum-chat-file-icon" aria-hidden="true">📄</span>正在读取文件…</span>
+                  <span class="nexum-chat-file-chip is-busy"><span class="nexum-chat-file-icon" aria-hidden="true">📎</span>正在解析附件…</span>
                 </Show>
-                <Show when={!fileBusy() && fileContext()}>
+                <Show when={!fileBusy() && attachment()}>
                   {(file) => (
                     <span class="nexum-chat-file-chip">
-                      <span class="nexum-chat-file-icon" aria-hidden="true">📄</span>
+                      <span class="nexum-chat-file-icon" aria-hidden="true">{file().kind === "image" ? "🖼️" : "📄"}</span>
                       <span class="nexum-chat-file-name" title={file().name}>{file().name}</span>
-                      <button type="button" class="nexum-chat-file-remove" aria-label="移除文件" title="移除文件" onClick={clearFileContext} disabled={busy() || inputLocked()}>✕</button>
+                      <button type="button" class="nexum-chat-file-remove" aria-label="移除附件" title="移除附件" onClick={clearFileContext} disabled={busy() || inputLocked()}>✕</button>
                     </span>
                   )}
                 </Show>
                 <Show when={!fileBusy() && fileError()}>
                   <span class="nexum-chat-file-error" role="alert">{fileError()}</span>
+                  <button type="button" class="nexum-chat-file-retry" onClick={retryAttachment} disabled={busy() || inputLocked() || !attachmentFile()}>重试</button>
                 </Show>
               </div>
             </Show>
@@ -1075,9 +1076,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
               if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() }
             }} placeholder={props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复，本轮完成后可继续输入…" : "描述下一步 Coding 任务…")} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
             <div class="nexum-chat-composer-bar prompt-bar">
-              <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={CHAT_FILE_ACCEPT} aria-label="选择 Markdown 或纯文本文件" tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
-              <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label="上传 Markdown 或纯文本文件">
-                <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? "读取中…" : "上传文件"}
+              <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={ATTACHMENT_ACCEPT} aria-label="选择文档或图片附件" tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+              <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label="上传文档或图片附件">
+                <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? "解析中…" : "上传附件"}
               </button>
               <span class="nexum-chat-hint" classList={{ "is-blocked": Boolean(props.composerDisabledHint) }}>
                 {props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复" : (<><span class="hint-enter">Enter 发送<span class="hint-sep"> · </span></span><span class="hint-shift">Shift+Enter 换行 · </span>@ 引用 Skill</>))}
@@ -1222,7 +1223,7 @@ export function historyItemsFromMessages(messages: NexumSessionMessages["message
   // 历史项统一 at=0：稳定排序时全部位于任何实时项之前，页间相对顺序由数组合并保持。
   return messages.reduce<ChatItem[]>((items, entry) => {
     const message = entry.message
-    if (message.role === "user") return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, "历史", message.skills ?? []), at: 0 }]
+    if (message.role === "user") return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, "历史", message.skills ?? [], message.attachments?.[0]?.name), at: 0 }]
     if (message.role === "assistant") {
       const next = [...items]
       if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: "模型思考", content: message.reasoningContent, status: "completed", localTime: "历史", at: 0 })
@@ -1244,7 +1245,7 @@ export function orderChatItems(items: readonly ChatItem[]): ChatItem[] {
   return [...items].sort((a, b) => (a.at ?? Number.MAX_SAFE_INTEGER) - (b.at ?? Number.MAX_SAFE_INTEGER))
 }
 
-function userChatItem(content: string, id: string, localTime: string, skills: readonly NexumSkillReference[] = []): ChatItem {
+function userChatItem(content: string, id: string, localTime: string, skills: readonly NexumSkillReference[] = [], attachmentName?: string): ChatItem {
   const display = parseChatPrompt(content)
   return {
     id,
@@ -1252,7 +1253,7 @@ function userChatItem(content: string, id: string, localTime: string, skills: re
     title: "你",
     content: display.text,
     sourceContent: content,
-    ...(display.fileName ? { attachmentName: display.fileName } : {}),
+    ...((display.fileName ?? attachmentName) ? { attachmentName: display.fileName ?? attachmentName } : {}),
     skillIDs: skills.map((skill) => skill.id),
     status: "completed",
     localTime,

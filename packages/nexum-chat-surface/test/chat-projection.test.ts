@@ -53,6 +53,15 @@ test("ChatSurface keeps the question visible and summarizes the uploaded file in
   expect(items[0]).toMatchObject({ kind: "user", content: "请总结重点", attachmentName: "README.md" })
 })
 
+test("ChatSurface summarizes image attachments from canonical history without rendering Base64", () => {
+  const items = historyItemsFromMessages([
+    { index: 1, message: { role: "user", content: "请描述图片", attachments: [{ name: "diagram.png", mime: "image/png", base64: "c2Vuc2l0aXZl" }] } },
+  ])
+
+  expect(items[0]).toMatchObject({ kind: "user", content: "请描述图片", attachmentName: "diagram.png" })
+  expect(items[0]?.content).not.toContain("c2Vuc2l0aXZl")
+})
+
 test("ChatSurface can replay the previous file-context format", () => {
   const items = historyItemsFromMessages([
     { index: 1, message: { role: "user", content: "请总结重点\n\n【文件：README.md】\n# 标题\n正文\n【文件结束】" } },

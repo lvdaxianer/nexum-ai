@@ -20,6 +20,7 @@ export type {
   ChatSessionID,
   ChatStateSnapshot,
   NexumEvent,
+  NexumImageAttachment,
   NexumPermission,
   NexumQuestion,
   NexumSession,
@@ -31,5 +32,7 @@ export type {
 
 export { ChatSurface } from "./chat-surface"
 export type { ChatItem, ChatSurfaceProps, ChatSurfaceTheme } from "./chat-surface"
+export { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, parseAttachmentFile, validateAttachmentFile } from "./attachment-context"
+export type { AttachmentContext, ImageMime } from "./attachment-context"
 export const CHAT_SURFACE_TAG = "nexum-chat" as const
 export { defineChatSurfaceElement } from "./web-component"
