@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from "node:crypto"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { NexumModelConfigError } from "@nexum/core"
 import type {
@@ -340,9 +340,6 @@ function validateCredential(
   if (credentialRef !== undefined && !credentialRef.trim()) {
     throw new NexumModelConfigError("invalid_credential", "credentialRef 不能为空")
   }
-  if (credential === undefined && credentialRef === undefined) {
-    throw new NexumModelConfigError("invalid_credential", "必须配置凭据值或凭据引用")
-  }
   return {
     ...(credential !== undefined ? { credential } : {}),
     ...(credentialRef !== undefined ? { credentialRef: credentialRef.trim() } : {}),
@@ -361,8 +358,14 @@ async function readModelConfig(filePath: string): Promise<NexumModelConfigState>
 async function persistModelConfig(filePath: string, state: NexumModelConfigState): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true })
   const temporaryPath = `${filePath}.${randomUUID()}.tmp`
-  await writeFile(temporaryPath, `${JSON.stringify(serializeNexumModelConfigState(state), null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
-  await rename(temporaryPath, filePath)
+  let moved = false
+  try {
+    await writeFile(temporaryPath, `${JSON.stringify(serializeNexumModelConfigState(state), null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
+    await rename(temporaryPath, filePath)
+    moved = true
+  } finally {
+    if (!moved) await rm(temporaryPath, { force: true }).catch(() => undefined)
+  }
 }
 
 function parseV2Envelope(value: StoredModelConfigEnvelope): NexumModelConfigState {

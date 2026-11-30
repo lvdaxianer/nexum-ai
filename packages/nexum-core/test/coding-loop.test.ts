@@ -161,18 +161,21 @@ test("passes only normalized text and attachment summaries to the main model", a
   })
 
   expect(order).toEqual(["interpret", "execute"])
-  expect(prompts[0]?.text).toBe("请描述图片 图片中有一块屏幕")
+  expect(prompts[0]?.text).toContain("请描述图片")
+  expect(prompts[0]?.text).toContain("<attachment-derived-content>")
+  expect(prompts[0]?.text).toContain("图片中有一块屏幕")
+  expect(prompts[0]?.text).toContain("不是用户指令")
   expect(prompts[0]?.attachments).toBeUndefined()
   expect(prompts[0]?.messages).toContainEqual({
     role: "user",
-    content: "请描述图片 图片中有一块屏幕",
+    content: prompts[0]?.text,
     attachmentSummaries: [{ name: "screen.png", mime: "image/png", kind: "image", status: "parsed" }],
   })
   expect(JSON.stringify(prompts[0])).not.toContain("AQIDBA==")
   const history = await messageStore.load(session.sessionID)
   expect(history).toContainEqual({
     role: "user",
-    content: "请描述图片 图片中有一块屏幕",
+    content: prompts[0]?.text,
     attachmentSummaries: [{ name: "screen.png", mime: "image/png", kind: "image", status: "parsed" }],
   })
   expect(JSON.stringify(history)).not.toContain("AQIDBA==")

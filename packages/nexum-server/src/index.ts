@@ -1479,9 +1479,14 @@ function publicAttachmentSummaries(
 ): readonly NexumAttachmentSummary[] {
   return attachments.map((attachment) => {
     if ("base64" in attachment) {
-      return { name: attachment.name, mime: attachment.mime, kind: "image", status: "parsed" }
+      return { name: attachment.name, mime: attachment.mime, kind: "image", status: "parsed" as const }
     }
-    return attachment
+    return {
+      name: attachment.name,
+      mime: attachment.mime,
+      kind: attachment.kind,
+      status: attachment.status,
+    }
   })
 }
 

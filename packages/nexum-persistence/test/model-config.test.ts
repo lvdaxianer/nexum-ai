@@ -48,15 +48,17 @@ test("rejects invalid updates and preserves the last valid configuration", async
   expect(await store.get()).toEqual(valid)
 })
 
-test("requires a credential value or credential reference", async () => {
+test("allows an anonymous model endpoint", async () => {
   const store = createNexumModelConfigStore()
 
-  await expect(
-    store.update({
-      baseUrl: "https://model.example.com/v1",
-      model: "coding-model",
-    }),
-  ).rejects.toMatchObject({ code: "invalid_credential" })
+  await expect(store.update({
+    baseUrl: "https://model.example.com/v1",
+    model: "coding-model",
+  })).resolves.toEqual({
+    baseUrl: "https://model.example.com/v1",
+    model: "coding-model",
+    credentialConfigured: false,
+  })
 })
 
 test("restores a file-backed model configuration after the store is recreated", async () => {
