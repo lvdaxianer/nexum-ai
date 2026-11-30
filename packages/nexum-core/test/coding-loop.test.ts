@@ -7,6 +7,7 @@ import {
   type EventSink,
   type ModelToolDefinition,
   type ModelPort,
+  type NexumExecutionStore,
   type PermissionPort,
   type ToolRequest,
   type ToolPort,
@@ -55,14 +56,82 @@ test("publishes run.usage with accumulated tokens and context estimate before se
   expect(usageEvents[0]?.contextTokens).toBeGreaterThan(0)
 })
 
-test("persists image attachments in the canonical user message", async () => {
+test("rejects attachment interpretation during admission before status and claim", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-image-"))
+  temporaryDirectories.push(directory)
+  const baseSessions = createNexumSessionService()
+  const session = await baseSessions.create({ directory })
+  const statusCalls: string[] = []
+  const sessions = {
+    ...baseSessions,
+    async setStatus(sessionID: string, status: Parameters<typeof baseSessions.setStatus>[1]) {
+      statusCalls.push(status)
+      return baseSessions.setStatus(sessionID, status)
+    },
+  }
+  const claimCalls: string[] = []
+  const executionStore: NexumExecutionStore = {
+    async list() { return [] },
+    async get() { return undefined },
+    async claim(input) {
+      claimCalls.push(input.executionID)
+      return {
+        executionID: input.executionID,
+        sessionID: input.sessionID,
+        mode: input.mode,
+        status: "running",
+        attempt: 1,
+        maxAttempts: input.maxAttempts,
+        recoverable: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }
+    },
+    async settle() { throw new Error("not reached") },
+    async deleteSession() {},
+  }
+  const model: ModelPort = {
+    async *prompt() { yield { type: "completed" } },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    executionStore,
+    attachmentInterpreter: {
+      async interpret() {
+        throw new Error("attachment parser failed")
+      },
+    },
+  })
+
+  const started = loop.start!({
+    sessionID: session.sessionID,
+    text: "请描述图片",
+    attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }],
+  })
+  if (!started.accepted) throw new Error("expected admission to be accepted")
+  const admissionError = await started.admission.catch((error) => error)
+  await started.promise.catch(() => undefined)
+
+  expect(admissionError).toMatchObject({ code: "attachment_interpretation_failed" })
+  expect(statusCalls).toEqual([])
+  expect(claimCalls).toEqual([])
+})
+
+test("passes only normalized text and attachment summaries to the main model", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-loop-image-"))
   temporaryDirectories.push(directory)
   const sessions = createNexumSessionService()
   const session = await sessions.create({ directory })
   const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const messageStore = createInMemoryMessageStore()
+  const order: string[] = []
   const model: ModelPort = {
     async *prompt(input) {
+      order.push("execute")
       prompts.push(input)
       yield { type: "completed" }
     },
@@ -73,12 +142,78 @@ test("persists image attachments in the canonical user message", async () => {
     permission: { async evaluate() { return "allow" } },
     sessions,
     events: { async publish() {} },
+    messageStore,
+    attachmentInterpreter: {
+      async interpret() {
+        order.push("interpret")
+        return {
+          text: "图片中有一块屏幕",
+          attachmentSummaries: [{ name: "screen.png", mime: "image/png", kind: "image" as const, status: "parsed" as const }],
+        }
+      },
+    },
   })
-  const image = { name: "screen.png", mime: "image/png" as const, base64: "AQIDBA==" }
 
-  await loop.run({ sessionID: session.sessionID, text: "请描述图片", attachments: [image] })
+  await loop.run({
+    sessionID: session.sessionID,
+    text: "请描述图片",
+    attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }],
+  })
 
-  expect(prompts[0]?.messages).toContainEqual({ role: "user", content: "请描述图片", attachments: [image] })
+  expect(order).toEqual(["interpret", "execute"])
+  expect(prompts[0]?.text).toBe("请描述图片 图片中有一块屏幕")
+  expect(prompts[0]?.attachments).toBeUndefined()
+  expect(prompts[0]?.messages).toContainEqual({
+    role: "user",
+    content: "请描述图片 图片中有一块屏幕",
+    attachmentSummaries: [{ name: "screen.png", mime: "image/png", kind: "image", status: "parsed" }],
+  })
+  expect(JSON.stringify(prompts[0])).not.toContain("AQIDBA==")
+  const history = await messageStore.load(session.sessionID)
+  expect(history).toContainEqual({
+    role: "user",
+    content: "请描述图片 图片中有一块屏幕",
+    attachmentSummaries: [{ name: "screen.png", mime: "image/png", kind: "image", status: "parsed" }],
+  })
+  expect(JSON.stringify(history)).not.toContain("AQIDBA==")
+})
+
+test("sanitizes legacy raw image history before the next model request", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-legacy-image-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory })
+  const messageStore = createInMemoryMessageStore()
+  await messageStore.save(session.sessionID, [
+    {
+      role: "user",
+      content: "旧图片",
+      attachments: [{ name: "legacy.png", mime: "image/png", base64: "AQIDBA==" }],
+    },
+  ])
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const loop = createNexumCodingLoop({
+    model: {
+      async *prompt(input) {
+        prompts.push(input)
+        yield { type: "completed" }
+      },
+    },
+    tool: { async execute() { return { ok: true, output: "" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    messageStore,
+  })
+
+  await loop.run({ sessionID: session.sessionID, text: "继续" })
+
+  expect(JSON.stringify(prompts[0])).not.toContain("AQIDBA==")
+  expect(prompts[0]?.messages).toContainEqual({
+    role: "user",
+    content: "旧图片",
+    attachmentSummaries: [{ name: "legacy.png", mime: "image/png", kind: "image", status: "failed" }],
+  })
 })
 
 test("runs model text, tool request, tool result, continuation, and completion in order", async () => {
