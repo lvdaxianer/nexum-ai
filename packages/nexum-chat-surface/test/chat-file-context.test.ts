@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { CHAT_FILE_MAX_BYTES, buildChatMessageInput, composeChatPrompt, validateChatFile } from "../src/chat-surface.tsx"
+import { CHAT_FILE_MAX_BYTES, CHAT_TABLE_MAX_BYTES, buildChatMessageInput, composeChatPrompt, validateChatFile } from "../src/chat-surface.tsx"
 
 test("接受大小写不敏感的 Markdown 和纯文本文件", () => {
   expect(validateChatFile({ name: "README.MD", size: 120 })).toBeUndefined()
@@ -14,6 +14,12 @@ test("接受 PDF、DOCX 和图片，并拒绝不支持的扩展名和超大文�
   expect(validateChatFile({ name: "notes.txt", size: CHAT_FILE_MAX_BYTES + 1 })).toContain("512 KB")
 })
 
+test("接受 CSV 和 XLSX 表格并使用 10 MB 表格限制", () => {
+  expect(validateChatFile({ name: "sales.csv", size: CHAT_TABLE_MAX_BYTES })).toBeUndefined()
+  expect(validateChatFile({ name: "sales.xlsx", size: CHAT_TABLE_MAX_BYTES })).toBeUndefined()
+  expect(validateChatFile({ name: "large.xlsx", size: CHAT_TABLE_MAX_BYTES + 1 })).toContain("10 MB")
+})
+
 test("用清晰分隔符把文件全文附加到用户问题", () => {
   expect(composeChatPrompt("请总结重点", { name: "README.md", text: "# 标题\n正文" })).toBe(
     "请总结重点\n\n【本地上传文件上下文开始】\n以下正文已经由浏览器读取并随本条消息发送。请直接使用正文回答，不要根据文件名调用 read、ls 或其他工作目录工具查找文件。\n文件名：README.md\n【文件正文开始】\n# 标题\n正文\n【文件正文结束】\n【本地上传文件上下文结束】",
@@ -21,8 +27,8 @@ test("用清晰分隔符把文件全文附加到用户问题", () => {
 })
 
 test("文本附件转为 Prompt 上下文，图片附件保持为独立多模态字段", () => {
-  expect(buildChatMessageInput({ text: "总结", attachment: { kind: "text", name: "report.pdf", mime: "application/pdf", text: "PDF 正文" } })).toEqual({
-    text: composeChatPrompt("总结", { name: "report.pdf", text: "PDF 正文" }),
+  expect(buildChatMessageInput({ text: "总结", attachment: { kind: "text", name: "sales.csv", mime: "text/csv", text: "## 工作表：sales.csv\n商品\t金额" } })).toEqual({
+    text: composeChatPrompt("总结", { name: "sales.csv", text: "## 工作表：sales.csv\n商品\t金额" }),
   })
   expect(buildChatMessageInput({ text: "看图", attachment: { kind: "image", name: "diagram.png", mime: "image/png", base64: "AQID" } })).toEqual({
     text: "看图",

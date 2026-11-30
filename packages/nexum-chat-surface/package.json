@@ -19,7 +19,8 @@
     "mammoth": "1.13.0",
     "marked": "catalog:",
     "pdfjs-dist": "6.5.438",
-    "solid-js": "catalog:"
+    "solid-js": "catalog:",
+    "xlsx": "0.18.5"
   },
   "devDependencies": {
     "@playwright/test": "catalog:",

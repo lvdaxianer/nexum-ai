@@ -105,8 +105,9 @@ bun run dev:server
 服务启动后，也可以通过 `PUT /api/experimental/nexum/models` 新增或更新模型，
 再通过 `PUT /api/experimental/nexum/models/{id}/default` 选择默认任务模型。受信任
 的后端配置可以直接使用 `credential`，但更推荐使用 `credentialRef`；API 不会返回
-凭据原文。DOCX 和 PDF 的文字由 Chat Surface 在发送前提取，PDF 内嵌图片目前暂不
-解析。完整契约见[模型运行时能力](docs/zh-CN/capabilities/model-runtime.md)和
+凭据原文。DOCX 和 PDF 的文字由 Chat Surface 在发送前提取；CSV 和 XLSX 会在浏览器端
+按工作表转换为 TSV 文本后交给普通任务模型，表格内嵌图片和图表目前暂不解析，PDF
+内嵌图片也暂不解析。完整契约见[模型运行时能力](docs/zh-CN/capabilities/model-runtime.md)和
 [Runtime API](apis/zh-CN/nexum.md)。
 
 ## Nexum 解决什么问题
