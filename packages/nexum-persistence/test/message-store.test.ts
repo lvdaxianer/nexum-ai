@@ -33,6 +33,10 @@ const conversation: readonly ModelMessage[] = [
   { role: "assistant", content: "文件内容已读取" },
 ]
 
+const imageConversation: readonly ModelMessage[] = [
+  { role: "user", content: "请描述图片", attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }] },
+]
+
 test("keeps history in memory per session without sharing mutable state", async () => {
   const store = createInMemoryMessageStore()
 
@@ -49,6 +53,15 @@ test("keeps history in memory per session without sharing mutable state", async 
   }
 
   expect(await store.load("session_a")).toEqual(conversation)
+})
+
+test("round-trips image attachments in file history", async () => {
+  const filePath = await temporaryFilePath()
+  const store = createFileMessageStore({ filePath })
+
+  await store.save("session_image", imageConversation)
+
+  expect(await createFileMessageStore({ filePath }).load("session_image")).toEqual(imageConversation)
 })
 
 test("deletes one in-memory history while preserving other sessions", async () => {
@@ -117,6 +130,17 @@ test("rejects history records with an invalid canonical message shape", async ()
   const error = await store.load("session_a").catch((reason: unknown) => reason)
   expect(error).toBeInstanceOf(NexumMessageStoreError)
   expect(error).toMatchObject({ name: "NexumMessageStoreError", code: "corrupt_file" })
+})
+
+test("rejects history records with an invalid image attachment shape", async () => {
+  const filePath = await temporaryFilePath()
+  await writeFile(
+    filePath,
+    JSON.stringify({ version: 1, sessions: { session_a: [{ role: "user", content: "图片", attachments: [{ name: "x.svg", mime: "image/svg+xml", base64: "bad" }] }] } }),
+    "utf8",
+  )
+
+  await expect(createFileMessageStore({ filePath }).load("session_a")).rejects.toMatchObject({ code: "corrupt_file" })
 })
 
 test("deletes one session history while preserving other sessions after restart", async () => {

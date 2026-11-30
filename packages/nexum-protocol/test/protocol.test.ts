@@ -7,6 +7,7 @@ import {
 } from "../src/index.ts"
 import type {
   NexumEvent,
+  NexumImageAttachment,
   NexumMessage,
   NexumModelAttemptEventData,
   NexumModelRetryEventData,
@@ -126,6 +127,14 @@ test("types explicit Skill references without inferring them from user content",
   const message: NexumMessage = { role: "user", content: input.text, skills: input.skills }
 
   expect(message).toEqual({ role: "user", content: input.text, skills: input.skills })
+})
+
+test("types image attachments as first-class prompt and history data", () => {
+  const image: NexumImageAttachment = { name: "screen.png", mime: "image/png", base64: "AQIDBA==" }
+  const input: NexumSessionPromptInput = { text: "请描述图片", attachments: [image] }
+  const message: NexumMessage = { role: "user", content: input.text, attachments: input.attachments }
+
+  expect(message).toEqual({ role: "user", content: "请描述图片", attachments: [image] })
 })
 
 test("types permission policy rules and list payloads", () => {

@@ -219,14 +219,26 @@ export type NexumSkillReference = {
   readonly mention: NexumSkillMention
 }
 
+export type NexumImageAttachment = {
+  readonly name: string
+  readonly mime: "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+  readonly base64: string
+}
+
 export type NexumSessionPromptInput = {
   readonly text: string
   readonly skills?: readonly NexumSkillReference[]
+  readonly attachments?: readonly NexumImageAttachment[]
 }
 
 export type NexumMessage =
   | { readonly role: "system"; readonly content: string; readonly sourceID?: string }
-  | { readonly role: "user"; readonly content: string; readonly skills?: readonly NexumSkillReference[] }
+  | {
+      readonly role: "user"
+      readonly content: string
+      readonly skills?: readonly NexumSkillReference[]
+      readonly attachments?: readonly NexumImageAttachment[]
+    }
   | {
       readonly role: "assistant"
       readonly content?: string

@@ -55,6 +55,32 @@ test("publishes run.usage with accumulated tokens and context estimate before se
   expect(usageEvents[0]?.contextTokens).toBeGreaterThan(0)
 })
 
+test("persists image attachments in the canonical user message", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-image-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory })
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const model: ModelPort = {
+    async *prompt(input) {
+      prompts.push(input)
+      yield { type: "completed" }
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+  })
+  const image = { name: "screen.png", mime: "image/png" as const, base64: "AQIDBA==" }
+
+  await loop.run({ sessionID: session.sessionID, text: "请描述图片", attachments: [image] })
+
+  expect(prompts[0]?.messages).toContainEqual({ role: "user", content: "请描述图片", attachments: [image] })
+})
+
 test("runs model text, tool request, tool result, continuation, and completion in order", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-loop-"))
   temporaryDirectories.push(directory)

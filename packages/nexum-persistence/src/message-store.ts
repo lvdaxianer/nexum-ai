@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
-import type { MessageStore, ModelMessage, ModelToolCall } from "@nexum/core"
+import type { MessageStore, ModelImageAttachment, ModelMessage, ModelToolCall } from "@nexum/core"
 import { NexumMessageStoreError } from "@nexum/core"
 
 /**
@@ -156,6 +156,9 @@ function toStoredSessions(sessions: Map<string, readonly ModelMessage[]>): Recor
 
 function copyMessages(messages: readonly ModelMessage[]): ModelMessage[] {
   return messages.map((message) => {
+    if (message.role === "user" && message.attachments) {
+      return { ...message, attachments: message.attachments.map((attachment) => ({ ...attachment })) }
+    }
     if (message.role !== "assistant" || !message.toolCalls) return { ...message }
     return { ...message, toolCalls: message.toolCalls.map((toolCall) => ({ ...toolCall })) }
   })
@@ -167,13 +170,24 @@ function isStoredMessageFile(value: unknown): value is StoredMessageFile {
 
 function isModelMessage(value: unknown): value is ModelMessage {
   if (!isRecord(value)) return false
-  if (value.role === "system" || value.role === "user") return typeof value.content === "string"
+  if (value.role === "system") return typeof value.content === "string"
+  if (value.role === "user") {
+    return typeof value.content === "string" &&
+      (value.attachments === undefined || (Array.isArray(value.attachments) && value.attachments.every(isModelImageAttachment)))
+  }
   if (value.role === "tool") return typeof value.toolCallID === "string" && typeof value.content === "string"
   if (value.role !== "assistant") return false
   if (value.content !== undefined && typeof value.content !== "string") return false
   if (value.reasoningContent !== undefined && typeof value.reasoningContent !== "string") return false
   if (value.toolCalls === undefined) return true
   return Array.isArray(value.toolCalls) && value.toolCalls.every(isModelToolCall)
+}
+
+function isModelImageAttachment(value: unknown): value is ModelImageAttachment {
+  return isRecord(value) &&
+    typeof value.name === "string" &&
+    (value.mime === "image/png" || value.mime === "image/jpeg" || value.mime === "image/gif" || value.mime === "image/webp") &&
+    typeof value.base64 === "string"
 }
 
 function isModelToolCall(value: unknown): value is ModelToolCall {

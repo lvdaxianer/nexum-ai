@@ -39,6 +39,7 @@ import {
   type NexumSkillRegistry,
   type MessageStore,
   type ModelMessage,
+  type ModelImageAttachment,
   type NexumInteractionStore,
   type McpPort,
   type McpOAuthControlPort,
@@ -51,6 +52,7 @@ import {
   NEXUM_EVENT_TYPES,
   NEXUM_EXPERIMENTAL_API_PREFIX,
   type NexumMessage,
+  type NexumImageAttachment,
   type NexumSkillRegistryUpdateEventData,
   type NexumSkillReference,
   type NexumSessionMessages,
@@ -364,11 +366,14 @@ function isAllowedOrigin(origin: string, origins: readonly string[]): boolean {
 }
 
 const MAX_JSON_BODY_BYTES = 1_048_576
+const MAX_PROMPT_JSON_BODY_BYTES = 32 * 1024 * 1024
+const MAX_PROMPT_ATTACHMENTS = 4
+const MAX_PROMPT_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
 /** 在 JSON 解析前限制请求体大小，避免无界 body 占用服务内存。 */
-async function readJsonRequest(request: Request): Promise<unknown | undefined> {
+async function readJsonRequest(request: Request, maxBytes = MAX_JSON_BODY_BYTES): Promise<unknown | undefined> {
   const contentLength = request.headers.get("content-length")
-  if (contentLength !== null && (!/^\d+$/.test(contentLength.trim()) || Number(contentLength) > MAX_JSON_BODY_BYTES))
+  if (contentLength !== null && (!/^\d+$/.test(contentLength.trim()) || Number(contentLength) > maxBytes))
     return undefined
   if (!request.body) return undefined
 
@@ -379,7 +384,7 @@ async function readJsonRequest(request: Request): Promise<unknown | undefined> {
     const result = await reader.read()
     if (result.done) break
     totalBytes += result.value.byteLength
-    if (totalBytes > MAX_JSON_BODY_BYTES) {
+    if (totalBytes > maxBytes) {
       await reader.cancel().catch(() => undefined)
       return undefined
     }
@@ -1421,6 +1426,7 @@ function publicMessage(message: ModelMessage): NexumMessage {
       role: "user",
       content: redactNexumSensitiveValue(message.content) as string,
       ...(message.skills ? { skills: message.skills } : {}),
+      ...(message.attachments ? { attachments: message.attachments } : {}),
     }
   }
   if (message.role === "tool") {
@@ -1538,15 +1544,17 @@ async function createPrompt(
     return errorResponse(503, "NEXUM_RUNTIME_NOT_CONFIGURED", "Nexum Runtime 尚未配置", traceId)
   }
 
-  const payload = await readJsonRequest(request)
+  const payload = await readJsonRequest(request, MAX_PROMPT_JSON_BODY_BYTES)
   if (!isRecord(payload) || typeof payload.text !== "string" || payload.text.trim() === "") {
     return errorResponse(400, "NEXUM_INVALID_REQUEST", "text 必须是非空字符串", traceId)
   }
 
+  const attachments = parseImageAttachments(payload.attachments, traceId)
+  if (attachments instanceof Response) return attachments
   const skills = parseSkillReferences(payload.text, payload.skills, traceId)
   if (skills instanceof Response) return skills
 
-  const input = { sessionID, text: payload.text, ...(skills ? { skills } : {}) }
+  const input = { sessionID, text: payload.text, ...(skills ? { skills } : {}), ...(attachments ? { attachments } : {}) }
   const started = codingLoop.start?.(input)
   if (started) {
     if (!started.accepted) {
@@ -1576,6 +1584,45 @@ async function createPrompt(
     void sessionService.setStatus(sessionID, "failed").catch(() => undefined)
   })
   return jsonResponse({ data: { status: "accepted" } }, traceId)
+}
+
+function parseImageAttachments(
+  value: unknown,
+  traceId: string,
+): readonly ModelImageAttachment[] | undefined | Response {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > MAX_PROMPT_ATTACHMENTS) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", `attachments 最多支持 ${MAX_PROMPT_ATTACHMENTS} 张图片`, traceId)
+  }
+  const attachments = value as readonly unknown[]
+  if (!attachments.every(isValidImageAttachment)) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "attachments 只能包含合法的图片附件", traceId)
+  }
+  const totalBytes = attachments.reduce((sum, attachment) => sum + decodedBase64Bytes(attachment.base64), 0)
+  if (totalBytes > MAX_PROMPT_ATTACHMENT_BYTES) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "图片附件总大小不能超过 20 MB", traceId)
+  }
+  return attachments as readonly ModelImageAttachment[]
+}
+
+function isValidImageAttachment(value: unknown): value is NexumImageAttachment {
+  if (!isRecord(value)) return false
+  const keys = Object.keys(value).sort()
+  if (keys.join(",") !== "base64,mime,name") return false
+  if (typeof value.name !== "string" || value.name.length === 0 || value.name.length > 255) return false
+  if (value.name.includes("/") || value.name.includes("\\")) return false
+  if (value.mime !== "image/png" && value.mime !== "image/jpeg" && value.mime !== "image/gif" && value.mime !== "image/webp") return false
+  if (typeof value.base64 !== "string" || !isBase64(value.base64)) return false
+  return decodedBase64Bytes(value.base64) <= MAX_PROMPT_ATTACHMENT_BYTES
+}
+
+function isBase64(value: string) {
+  return value.length > 0 && value.length % 4 === 0 && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+}
+
+function decodedBase64Bytes(value: string) {
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0
+  return Math.floor(value.length * 3 / 4) - padding
 }
 
 /**

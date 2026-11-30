@@ -318,7 +318,7 @@ test("pages canonical session messages without exposing credential-shaped values
     },
     { role: "system", sourceID: "context:summary", content: "Context summary:\n已完成目录检查" },
     { role: "system", sourceID: "runtime:default-role", content: "内部角色提示词：必须隐藏" },
-    { role: "user", content: "最新 Prompt" },
+    { role: "user", content: "最新 Prompt", attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }] },
   ])
   const server = await startNexumServer({ port: 0, sessionService, messageStore })
   servers.push(server)
@@ -345,6 +345,10 @@ test("pages canonical session messages without exposing credential-shaped values
     role: "system",
     sourceID: "context:hidden",
     content: "内部系统上下文未在对话历史中展示",
+  })
+  expect(firstBody.data.messages[2]?.message).toMatchObject({
+    role: "user",
+    attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }],
   })
   expect(firstBody.data.hasMore).toBe(true)
   expect(firstBody.data.nextBefore).toBe(4)
@@ -610,6 +614,45 @@ test("accepts a prompt and delegates it to the injected coding loop", async () =
   })
 })
 
+test("validates and forwards bounded image attachments in a prompt", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-image-prompt-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const prompts: NexumCodingLoopInput[] = []
+  const server = await startNexumServer({
+    port: 0,
+    sessionService,
+    codingLoop: {
+      async run(input) {
+        prompts.push(input)
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+  const image = { name: "screen.png", mime: "image/png" as const, base64: "AQIDBA==" }
+  const accepted = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "请描述图片", attachments: [image] }),
+  })
+
+  expect(accepted.status).toBe(200)
+  expect(prompts[0]).toEqual({ sessionID: session.sessionID, text: "请描述图片", attachments: [image] })
+
+  const rejected = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "请描述图片", attachments: [{ ...image, mime: "image/svg+xml" }] }),
+  })
+  expect(rejected.status).toBe(400)
+  expect(await rejected.json()).toMatchObject({ errorCode: "NEXUM_INVALID_REQUEST" })
+})
+
 test("forwards only text-consistent structured Skill references", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-structured-skill-"))
   temporaryDirectories.push(directory)
@@ -680,7 +723,7 @@ test("rejects cancellation after the session reaches a terminal status", async (
   expect(cancelled).toBe(false)
 })
 
-test("rejects an oversized JSON prompt before starting the coding loop", async () => {
+test("rejects a JSON prompt above the multimodal body limit before starting the coding loop", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-body-limit-"))
   temporaryDirectories.push(directory)
   let started = false
@@ -714,7 +757,7 @@ test("rejects an oversized JSON prompt before starting the coding loop", async (
   const response = await fetch(new URL(`/api/nexum/session/${sessionBody.data.id}/prompt`, server.url), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: "x".repeat(1_048_576) }),
+    body: JSON.stringify({ text: "x".repeat(33 * 1024 * 1024) }),
   })
 
   expect(response.status).toBe(400)

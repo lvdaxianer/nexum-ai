@@ -7,6 +7,7 @@
 
 import type {
   ModelChunk,
+  ModelImageAttachment,
   ModelMessage,
   ModelPort,
   ModelPrompt,
@@ -195,7 +196,10 @@ function isContextOverflowResponse(status: number, detail: string): boolean {
 
 function createChatCompletionBody(model: string, input: ModelPrompt): Record<string, unknown> {
   const messages = input.messages?.map(serializeMessage) ?? [
-    { role: "user", content: input.text },
+    {
+      role: "user",
+      content: serializeUserContent(input.text, input.attachments),
+    },
     ...(input.toolResults ?? []).map((result, index) => ({
       role: "tool",
       tool_call_id: result.toolCallID ?? `tool-result-${index + 1}`,
@@ -224,7 +228,7 @@ function createChatCompletionBody(model: string, input: ModelPrompt): Record<str
 
 function serializeMessage(message: ModelMessage): Record<string, unknown> {
   if (message.role === "system") return { role: "system", content: message.content }
-  if (message.role === "user") return { role: "user", content: message.content }
+  if (message.role === "user") return { role: "user", content: serializeUserContent(message.content, message.attachments) }
   if (message.role === "tool") {
     return { role: "tool", tool_call_id: message.toolCallID, content: message.content }
   }
@@ -242,6 +246,17 @@ function serializeMessage(message: ModelMessage): Record<string, unknown> {
         }
       : {}),
   }
+}
+
+function serializeUserContent(text: string, attachments?: readonly ModelImageAttachment[]) {
+  if (!attachments || attachments.length === 0) return text
+  return [
+    { type: "text", text },
+    ...attachments.map((attachment) => ({
+      type: "image_url",
+      image_url: { url: `data:${attachment.mime};base64,${attachment.base64}` },
+    })),
+  ]
 }
 
 function isEventStream(response: Response): boolean {
