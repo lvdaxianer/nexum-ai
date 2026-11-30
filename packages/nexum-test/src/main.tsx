@@ -9,6 +9,7 @@ import { WORKBENCH_THEME } from "./theme"
 import type {
   NexumMcpServer,
   NexumAgentMode,
+  NexumModelDefinition,
   NexumModelProbe,
   NexumRolePrompt,
   NexumSession,
@@ -18,7 +19,14 @@ import type {
 type SessionSummary = NexumSession
 type ModelProbeResult = NexumModelProbe
 type SkillSummary = NexumSkill
-type ModelField = "baseUrl" | "model" | "credential"
+type ModelField =
+  | "baseUrl"
+  | "model"
+  | "credential"
+  | "multimodalID"
+  | "multimodalBaseUrl"
+  | "multimodalModel"
+  | "multimodalCredential"
 type ModelFieldErrors = Partial<Record<ModelField, string>>
 type ActionState = "idle" | "pending" | "success" | "error"
 
@@ -34,6 +42,12 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [model, setModel] = createSignal("")
   const [credentialRef, setCredentialRef] = createSignal("")
   const [credential, setCredential] = createSignal("")
+  const [modelDefinitions, setModelDefinitions] = createSignal<NexumModelDefinition[]>([])
+  const [multimodalID, setMultimodalID] = createSignal("vision-parser")
+  const [multimodalBaseUrl, setMultimodalBaseUrl] = createSignal("")
+  const [multimodalModel, setMultimodalModel] = createSignal("")
+  const [multimodalCredentialRef, setMultimodalCredentialRef] = createSignal("")
+  const [multimodalCredential, setMultimodalCredential] = createSignal("")
   const [sessionCreateName, setSessionCreateName] = createSignal("")
   const [sessionCreateMode, setSessionCreateMode] = createSignal<NexumAgentMode>("build")
   const [directory, setDirectory] = createSignal("")
@@ -47,6 +61,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [modelErrors, setModelErrors] = createSignal<ModelFieldErrors>({})
   const [modelSaveState, setModelSaveState] = createSignal<ActionState>("idle")
   const [modelSaveMessage, setModelSaveMessage] = createSignal("")
+  const [multimodalSaveBusy, setMultimodalSaveBusy] = createSignal(false)
+  const [multimodalSaveState, setMultimodalSaveState] = createSignal<ActionState>("idle")
+  const [multimodalSaveMessage, setMultimodalSaveMessage] = createSignal("")
   const [directoryError, setDirectoryError] = createSignal("")
   const [sessionNameError, setSessionNameError] = createSignal("")
   const [sessionCreateState, setSessionCreateState] = createSignal<ActionState>("idle")
@@ -117,7 +134,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
       setSavedModel(active.data.model)
       setNotice(active.data.credentialConfigured ? "模型配置已加载" : "模型服务地址已加载")
     }
-    await Promise.all([restoreSession().catch(() => undefined), loadSkills(), loadRolePrompt()])
+    await Promise.all([restoreSession().catch(() => undefined), loadSkills(), loadRolePrompt(), loadModelDefinitions()])
     if (!active) setNotice("Nexum API 尚未连接")
   })
 
@@ -141,6 +158,26 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     })
   })
 
+  async function loadModelDefinitions() {
+    try {
+      const result = await client.experimental.nexum.models.list()
+      const definitions = [...result.data.models]
+      setModelDefinitions(definitions)
+      const vision = definitions.find((definition) => definition.kind === "multimodal" && definition.capabilities.includes("vision"))
+      if (!vision) return
+      setMultimodalID(vision.id)
+      setMultimodalBaseUrl(vision.baseUrl)
+      setMultimodalModel(vision.model)
+      setMultimodalCredentialRef(vision.credentialRef ?? "")
+    } catch {
+      setModelDefinitions([])
+    }
+  }
+
+  function visionModelDefinition() {
+    return modelDefinitions().find((definition) => definition.kind === "multimodal" && definition.capabilities.includes("vision"))
+  }
+
 
   /**
    * 校验模型配置表单，并返回字段级错误。
@@ -158,9 +195,25 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
       errors.baseUrl = candidate ? "请输入有效的 HTTP 或 HTTPS 服务地址" : "请输入模型服务地址"
     }
     if (!model().trim()) errors.model = "请输入模型名称"
-    const hasCredential = credential().trim() || credentialRef().trim()
-    if (!hasCredential) errors.credential = "请填写凭据引用或凭据值"
-    else if (credential().trim() && credentialRef().trim()) errors.credential = "凭据引用和凭据值只能填写一个"
+    if (credential().trim() && credentialRef().trim()) errors.credential = "凭据引用和凭据值只能填写一个"
+    return errors
+  }
+
+  function validateMultimodalInputs(): ModelFieldErrors {
+    const errors: ModelFieldErrors = {}
+    if (!multimodalID().trim()) errors.multimodalID = "请输入图片解析模型 ID"
+    const candidate = multimodalBaseUrl().trim()
+    try {
+      const url = new URL(candidate)
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error()
+      if (url.username || url.password || url.search || url.hash) throw new Error()
+    } catch {
+      errors.multimodalBaseUrl = candidate ? "请输入有效的 HTTP 或 HTTPS 图片解析服务地址" : "请输入图片解析服务地址"
+    }
+    if (!multimodalModel().trim()) errors.multimodalModel = "请输入图片解析模型名称"
+    if (multimodalCredential().trim() && multimodalCredentialRef().trim()) {
+      errors.multimodalCredential = "凭据引用和凭据值只能填写一个"
+    }
     return errors
   }
 
@@ -278,6 +331,53 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     setModelSaveState("success")
     setModelSaveMessage("模型配置已保存，可以继续探测能力")
     setNotice(`模型 ${saved.data.model} 已就绪：${saved.data.baseUrl}`)
+  }
+
+  async function saveMultimodalModel() {
+    if (multimodalSaveBusy()) return
+    const errors = validateMultimodalInputs()
+    setModelErrors(errors)
+    if (Object.keys(errors).length > 0) {
+      setMultimodalSaveState("error")
+      setMultimodalSaveMessage("请先修正图片解析模型配置")
+      setNotice("图片解析模型配置未提交，请先修正输入")
+      focusField(
+        errors.multimodalID
+          ? "multimodal-id"
+          : errors.multimodalBaseUrl
+            ? "multimodal-base-url"
+            : errors.multimodalModel
+              ? "multimodal-model-name"
+              : "multimodal-credential",
+      )
+      return
+    }
+    setMultimodalSaveBusy(true)
+    setMultimodalSaveState("pending")
+    setMultimodalSaveMessage("正在保存图片解析模型…")
+    try {
+      const saved = await client.experimental.nexum.models.upsert({
+        id: multimodalID().trim(),
+        kind: "multimodal",
+        capabilities: ["text", "vision", "streaming"],
+        baseUrl: multimodalBaseUrl().trim(),
+        model: multimodalModel().trim(),
+        ...(multimodalCredential().trim() ? { credential: multimodalCredential().trim() } : {}),
+        ...(multimodalCredentialRef().trim() ? { credentialRef: multimodalCredentialRef().trim() } : {}),
+      })
+      setMultimodalCredential("")
+      setMultimodalSaveState("success")
+      setMultimodalSaveMessage("图片解析模型已保存")
+      setNotice(`图片解析模型 ${saved.data.model} 已就绪`)
+      await loadModelDefinitions()
+    } catch (error) {
+      const message = messageFrom(error, "图片解析模型保存失败，请检查配置")
+      setMultimodalSaveState("error")
+      setMultimodalSaveMessage(message)
+      setNotice(message)
+    } finally {
+      setMultimodalSaveBusy(false)
+    }
   }
 
   /**
@@ -947,7 +1047,10 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
         </div>
 
         <div class="sidebar-meta">
-          <span class="model-chip">{model() ? `全局模型 · ${model()}` : "未配置全局模型"}</span>
+          <span class="model-chip">{model() ? `任务模型 · ${model()}` : "未配置任务模型"}</span>
+          <Show when={visionModelDefinition()}>
+            {(definition) => <span class="model-chip model-chip-vision">图片解析 · {definition().model}</span>}
+          </Show>
         </div>
 
         <nav class="side-nav" aria-label="主导航">
@@ -1252,7 +1355,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
             </button>
           <Drawer
             title="模型服务"
-            description="保存模型服务配置后，Core 才能发起模型调用。"
+            description="配置默认任务模型和图片解析模型；图片输入会先经过多模态模型。"
             open={modelDrawerOpen()}
             onOpenChange={setModelDrawerOpen}
             triggerClass="nav-item"
@@ -1310,7 +1413,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
               </Show>
             </label>
             <label class={`form-field ${modelErrors().credential ? "field-invalid" : ""}`}>
-              凭据引用 <span class="required-mark">二选一必填</span>
+              凭据引用 <span class="label-note">可选</span>
               <input
                 aria-label="凭据引用"
                 value={credentialRef()}
@@ -1324,7 +1427,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
               />
             </label>
             <label class={`form-field ${modelErrors().credential ? "field-invalid" : ""}`}>
-              凭据值 <span class="label-note">仅写入运行时</span>
+              凭据值 <span class="label-note">可选，仅写入运行时</span>
               <input
                 id="model-credential"
                 aria-label="凭据值"
@@ -1338,7 +1441,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                 }}
                 placeholder="输入后不会回显"
               />
-              <span class="field-help">凭据引用与凭据值二选一，至少填写一项。</span>
+              <span class="field-help">凭据引用和凭据值最多填写一项；本地匿名模型可以都不填。</span>
               <Show when={modelErrors().credential}>
                 <span id="model-credential-error" class="field-error" role="alert">
                   {modelErrors().credential}
@@ -1366,6 +1469,134 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
               <p class={`form-feedback form-feedback-${modelSaveState()}`} role="status" aria-live="polite">
                 {modelSaveMessage()}
               </p>
+            </Show>
+            <div class="model-section-divider" />
+            <section class="model-config-section" aria-labelledby="multimodal-model-title">
+              <div class="model-section-heading">
+                <div>
+                  <span class="section-kicker">图片输入</span>
+                  <h3 id="multimodal-model-title">多模态解析模型</h3>
+                </div>
+                <span class={`status-badge ${visionModelDefinition() ? "success" : "muted"}`}>
+                  {visionModelDefinition() ? "已配置" : "可选"}
+                </span>
+              </div>
+              <p class="field-help">
+                需要支持视觉输入的模型。图片会先由它解析成文字，再交给上面的任务模型；普通文本不会调用它。
+              </p>
+              <label class={`form-field ${modelErrors().multimodalID ? "field-invalid" : ""}`}>
+                <span>
+                  图片解析模型 ID <span class="required-mark">必填</span>
+                </span>
+                <input
+                  id="multimodal-id"
+                  aria-label="视觉模型 ID"
+                  aria-invalid={Boolean(modelErrors().multimodalID)}
+                  value={multimodalID()}
+                  onInput={(event) => {
+                    setMultimodalID(event.currentTarget.value)
+                    markModelEdited("multimodalID")
+                  }}
+                  placeholder="vision-parser"
+                />
+                <Show when={modelErrors().multimodalID}>
+                  <span class="field-error" role="alert">{modelErrors().multimodalID}</span>
+                </Show>
+              </label>
+              <label class={`form-field ${modelErrors().multimodalBaseUrl ? "field-invalid" : ""}`}>
+                <span>
+                  图片解析服务地址 <span class="required-mark">必填</span>
+                </span>
+                <input
+                  id="multimodal-base-url"
+                  aria-label="视觉 Endpoint"
+                  aria-invalid={Boolean(modelErrors().multimodalBaseUrl)}
+                  value={multimodalBaseUrl()}
+                  onInput={(event) => {
+                    setMultimodalBaseUrl(event.currentTarget.value)
+                    markModelEdited("multimodalBaseUrl")
+                  }}
+                  placeholder="https://vision.example.com/v1"
+                />
+                <Show when={modelErrors().multimodalBaseUrl}>
+                  <span class="field-error" role="alert">{modelErrors().multimodalBaseUrl}</span>
+                </Show>
+              </label>
+              <label class={`form-field ${modelErrors().multimodalModel ? "field-invalid" : ""}`}>
+                <span>
+                  图片解析模型名称 <span class="required-mark">必填</span>
+                </span>
+                <input
+                  id="multimodal-model-name"
+                  aria-label="Vision Model"
+                  aria-invalid={Boolean(modelErrors().multimodalModel)}
+                  value={multimodalModel()}
+                  onInput={(event) => {
+                    setMultimodalModel(event.currentTarget.value)
+                    markModelEdited("multimodalModel")
+                  }}
+                  placeholder="vision-model"
+                />
+                <Show when={modelErrors().multimodalModel}>
+                  <span class="field-error" role="alert">{modelErrors().multimodalModel}</span>
+                </Show>
+              </label>
+              <label class={`form-field ${modelErrors().multimodalCredential ? "field-invalid" : ""}`}>
+                凭据引用 <span class="label-note">可选</span>
+                <input
+                  aria-label="Vision API Key 引用"
+                  value={multimodalCredentialRef()}
+                  aria-invalid={Boolean(modelErrors().multimodalCredential)}
+                  onInput={(event) => {
+                    setMultimodalCredentialRef(event.currentTarget.value)
+                    markModelEdited("multimodalCredential")
+                  }}
+                  placeholder="VISION_MODEL_API_KEY"
+                />
+              </label>
+              <label class={`form-field ${modelErrors().multimodalCredential ? "field-invalid" : ""}`}>
+                凭据值 <span class="label-note">可选，仅写入运行时</span>
+                <input
+                  id="multimodal-credential"
+                  aria-label="Vision API Key 值"
+                  type="password"
+                  value={multimodalCredential()}
+                  aria-invalid={Boolean(modelErrors().multimodalCredential)}
+                  onInput={(event) => {
+                    setMultimodalCredential(event.currentTarget.value)
+                    markModelEdited("multimodalCredential")
+                  }}
+                  placeholder="输入后不会回显"
+                />
+                <span class="field-help">凭据引用和凭据值最多填写一项；本地匿名模型可以都不填。</span>
+                <Show when={modelErrors().multimodalCredential}>
+                  <span class="field-error" role="alert">{modelErrors().multimodalCredential}</span>
+                </Show>
+              </label>
+              <button class="button button-secondary" disabled={multimodalSaveBusy()} onClick={() => void saveMultimodalModel()}>
+                {multimodalSaveBusy() ? "保存中…" : "保存图片解析模型"}
+              </button>
+              <Show when={multimodalSaveMessage()}>
+                <p class={`form-feedback form-feedback-${multimodalSaveState()}`} role="status" aria-live="polite">
+                  {multimodalSaveMessage()}
+                </p>
+              </Show>
+            </section>
+            <Show when={modelDefinitions().length > 0}>
+              <div class="model-registry-list" aria-label="已注册模型">
+                <div class="model-section-heading">
+                  <span class="section-kicker">模型注册表</span>
+                  <span class="label-note">{modelDefinitions().length} 个</span>
+                </div>
+                <For each={modelDefinitions()}>
+                  {(definition) => (
+                    <div class="model-registry-item">
+                      <span>{definition.id}</span>
+                      <span class="label-note">{definition.kind === "multimodal" ? "多模态 / vision" : "普通 LLM"}</span>
+                    </div>
+                  )}
+                </For>
+              </div>
             </Show>
           </Drawer>
         </nav>

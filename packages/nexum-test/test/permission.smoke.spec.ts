@@ -509,7 +509,6 @@ describe.serial("Nexum UI smoke", () => {
 
     await expect(page.getByText("请输入有效的 HTTP 或 HTTPS 服务地址", { exact: true })).toBeVisible()
     await expect(page.getByText("请输入模型名称", { exact: true })).toBeVisible()
-    await expect(page.getByText("请填写凭据引用或凭据值", { exact: true })).toBeVisible()
     expect(modelUpdateCalls).toBe(0)
     await closeDrawer(page)
 
@@ -519,6 +518,33 @@ describe.serial("Nexum UI smoke", () => {
     await expect(page.locator("#session-directory-error")).toHaveText(
       "请输入服务器上的绝对路径，例如 /workspace/project",
     )
+  })
+
+  test.serial("configures the default and multimodal models from the workbench", { timeout: 15_000 }, async () => {
+    browser = await chromium.launch({ nexum: true })
+    const page = await browser.newPage()
+    const dataPath = await mkdtemp(join(tmpdir(), "nexum-ui-model-config-"))
+    extraDirectories.push(dataPath)
+    apiServer = await startNexumServer({
+      port: apiPort,
+      corsOrigins: [uiOrigin],
+      databasePath: join(dataPath, "nexum.db"),
+    })
+    uiServer = Bun.serve({ hostname: "127.0.0.1", port: uiPort, fetch: serveBuiltUi })
+
+    await page.goto(uiOrigin)
+    await openDrawer(page, /模型配置/)
+    await page.getByLabel("服务地址").fill("https://model.example.com/v1")
+    await page.getByLabel("模型名称").fill("fixture-model")
+    await page.getByRole("button", { name: "保存模型配置" }).click()
+    await expect(page.getByText("模型 fixture-model 已就绪")).toBeVisible()
+
+    await page.getByLabel("视觉模型 ID").fill("vision-parser")
+    await page.getByLabel("视觉 Endpoint").fill("https://vision.example.com/v1")
+    await page.getByLabel("Vision Model").fill("vision-model")
+    await page.getByRole("button", { name: "保存图片解析模型" }).click()
+    await expect(page.getByText("图片解析模型 vision-model 已就绪")).toBeVisible()
+    await expect(page.getByText("多模态 / vision")).toBeVisible()
   })
 
   test.serial("keeps an invalid workspace input after server-side validation fails", { timeout: 15_000 }, async () => {

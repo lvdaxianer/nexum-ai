@@ -497,6 +497,52 @@ input[aria-invalid="true"]:focus {
   font-size: 11px;
 }
 
+.model-section-divider {
+  height: 1px;
+  margin: 22px 0 18px;
+  background: #e5eaf0;
+}
+
+.model-config-section {
+  display: grid;
+  gap: 2px;
+}
+
+.model-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.model-section-heading h3 {
+  margin: 4px 0 0;
+  color: #25384d;
+  font-size: 14px;
+}
+
+.model-registry-list {
+  display: grid;
+  gap: 7px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #edf0f4;
+}
+
+.model-registry-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid #e1e7ed;
+  border-radius: 8px;
+  background: #fbfcfd;
+  color: #42566c;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+}
+
 .session-list {
   display: grid;
   gap: 6px;
@@ -1285,6 +1331,12 @@ input[aria-invalid="true"]:focus {
 .model-chip {
   color: #3e556d;
   font-size: 11px;
+}
+
+.model-chip-vision {
+  border-color: #b9d8d4;
+  background: #f1faf8;
+  color: #18756d;
 }
 
 .pill {
