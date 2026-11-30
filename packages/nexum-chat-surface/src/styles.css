@@ -1421,6 +1421,21 @@
   color: var(--nexum-chat-danger);
 }
 
+.nexum-chat-file-retry {
+  min-height: var(--nexum-chat-tap-min);
+  padding: 2px 8px;
+  border: 1px solid var(--nexum-chat-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nexum-chat-text);
+  font-size: var(--nexum-chat-fs-meta);
+}
+
+.nexum-chat-file-retry:hover:not(:disabled) {
+  border-color: var(--nexum-chat-danger);
+  color: var(--nexum-chat-danger);
+}
+
 .nexum-chat-suggestions {
   position: absolute;
   right: 0;

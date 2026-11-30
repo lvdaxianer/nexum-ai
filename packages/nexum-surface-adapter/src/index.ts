@@ -2,6 +2,7 @@ import { Nexum, NexumClientError, type NexumClientOptions, type NexumResponse } 
 import type {
   NexumEvent,
   NexumEventOptions,
+  NexumImageAttachment,
   NexumPermission,
   NexumQuestion,
   NexumSession,
@@ -11,6 +12,8 @@ import type {
   NexumSessionState,
   NexumSkill,
 } from "@nexum/client"
+
+export type { NexumImageAttachment } from "@nexum/client"
 
 /** ChatSurface 支持的协议操作集合。 */
 export const CHAT_PROTOCOL_METHODS = [
@@ -71,6 +74,7 @@ export type ChatMessageInput = {
   readonly sessionID: ChatSessionID
   readonly text: string
   readonly skills?: readonly NexumSkillReference[]
+  readonly attachments?: readonly NexumImageAttachment[]
 }
 
 /** 回复权限请求的参数。 */

@@ -33,7 +33,7 @@ test("default adapter maps Nexum HTTP and SSE operations to the ChatSurface cont
   const events = []
   for await (const nextEvent of adapter.subscribeEvents({ sessionID: "session_001", afterSequence: 7 })) events.push(nextEvent)
   await adapter.listSkills()
-  await adapter.sendMessage({ sessionID: "session_001", text: "继续处理", skills: [] })
+  await adapter.sendMessage({ sessionID: "session_001", text: "看图", skills: [], attachments: [{ name: "diagram.png", mime: "image/png", base64: "AQID" }] })
   await adapter.replyPermission({ sessionID: "session_001", requestID: "permission_001", decision: "allow_once" })
   await adapter.replyQuestion({ sessionID: "session_001", requestID: "question_001", answers: [["是"]] })
   await adapter.cancelQuestion({ sessionID: "session_001", requestID: "question_001" })
@@ -57,7 +57,7 @@ test("default adapter maps Nexum HTTP and SSE operations to the ChatSurface cont
   ])
   expect(new URL(requests[0]!.url).search).toBe("?before=10&limit=20&snapshot=snapshot_001")
   expect(new URL(requests[2]!.url).search).toBe("?afterSequence=7")
-  expect(await requests[4]?.json()).toEqual({ text: "继续处理", skills: [] })
+  expect(await requests[4]?.json()).toEqual({ text: "看图", skills: [], attachments: [{ name: "diagram.png", mime: "image/png", base64: "AQID" }] })
 })
 
 test("default adapter keeps stable Nexum error details", async () => {

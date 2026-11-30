@@ -1,7 +1,7 @@
 const TEXT_EXTENSIONS = new Set([".md", ".txt"])
 const DOCUMENT_EXTENSIONS = new Set([".pdf", ".docx"])
 const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"])
-type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp"
 
 export const ATTACHMENT_ACCEPT = ".md,.txt,.pdf,.docx,image/png,image/jpeg,image/gif,image/webp"
 
