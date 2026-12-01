@@ -67,7 +67,8 @@ test("reads and updates global locale while preserving Session prompt snapshots"
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ directory: firstDirectory }),
   })
-  expect((await first.json()).data.promptProfile.locale).toBe("zh-CN")
+  const firstBody = (await first.json()) as { data: { promptProfile: { locale: string } } }
+  expect(firstBody.data.promptProfile.locale).toBe("zh-CN")
 
   const updated = await fetch(new URL("/api/experimental/nexum/locale", server.url), {
     method: "PUT",
@@ -90,10 +91,11 @@ test("reads and updates global locale while preserving Session prompt snapshots"
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ directory: secondDirectory }),
   })
-  expect((await second.json()).data.promptProfile.locale).toBe("ja-JP")
+  const secondBody = (await second.json()) as { data: { promptProfile: { locale: string } } }
+  expect(secondBody.data.promptProfile.locale).toBe("ja-JP")
 
   const listed = await fetch(new URL("/api/nexum/session", server.url))
-  const sessions = (await listed.json()).data as readonly { promptProfile: { locale: string } }[]
+  const sessions = (await listed.json() as { data: readonly { promptProfile: { locale: string } }[] }).data
   expect(new Set(sessions.map((session) => session.promptProfile.locale))).toEqual(new Set(["zh-CN", "ja-JP"]))
 
   const invalid = await fetch(new URL("/api/experimental/nexum/locale", server.url), {
