@@ -5,6 +5,7 @@ import { basename, join } from "node:path"
 import { createNexumSessionService } from "./test-ports.ts"
 import { createLocalDirectoryValidator } from "../../nexum-integrations/src/index.ts"
 import { createInMemorySessionStore } from "../../nexum-persistence/src/session-store.ts"
+import { createNexumPromptProfile } from "../src/language.ts"
 
 const temporaryDirectories: string[] = []
 
@@ -45,6 +46,32 @@ test("lets an explicit Session mode override the Core default", async () => {
   const session = await service.create({ directory, mode: "build" })
 
   expect(session.mode).toBe("build")
+})
+
+test("captures the configured language Prompt Profile when a Session is created", async () => {
+  const directory = await makeDirectory()
+  const promptProfile = createNexumPromptProfile("en-US")
+  const service = createNexumSessionService({ defaultPromptProfile: promptProfile })
+
+  const session = await service.create({ directory })
+
+  expect(session.promptProfile).toEqual(promptProfile)
+  expect(await service.get(session.sessionID)).toMatchObject({ promptProfile })
+  expect(await service.setMode(session.sessionID, "plan")).toMatchObject({ promptProfile })
+})
+
+test("normalizes legacy Sessions without a language Profile to Chinese", async () => {
+  const directory = await makeDirectory()
+  const store = createInMemorySessionStore()
+  const createdAt = new Date().toISOString()
+  const sessionID = crypto.randomUUID()
+  await store.save({ sessionID, name: "legacy", directory, status: "idle", createdAt, updatedAt: createdAt })
+  const service = createNexumSessionService({ store })
+
+  await expect(service.get(sessionID)).resolves.toMatchObject({
+    sessionID,
+    promptProfile: createNexumPromptProfile("zh-CN"),
+  })
 })
 
 test("switches an idle session between build and plan modes", async () => {

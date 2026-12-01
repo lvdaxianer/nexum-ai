@@ -12,7 +12,7 @@ import {
   type ToolPort,
   type RuntimeEvent,
 } from "../src/index.ts"
-import { createNexumCodingLoop, createNexumSessionService } from "./test-ports.ts"
+import { createNexumCodingLoop, createNexumSessionService, withoutLanguageProfile } from "./test-ports.ts"
 
 function dependencies(events: EventSink, model: ModelPort, options: Record<string, unknown> = {}) {
   return createNexumCodingLoop({
@@ -333,7 +333,7 @@ test("continues a failed run from the existing user context without duplicating 
   await expect(loop.canContinue!(session.sessionID)).resolves.toBe(true)
   await expect(loop.continue!(session.sessionID)).resolves.toMatchObject({ status: "completed" })
 
-  expect(prompts[1]).toEqual([{ role: "user", content: "原始任务" }])
+  expect(withoutLanguageProfile(prompts[1] ?? [])).toEqual([{ role: "user", content: "原始任务" }])
   expect(calls).toBe(2)
   await rm(directory, { recursive: true, force: true })
 })
@@ -366,7 +366,7 @@ test("continues a failed run from the last tool result", async () => {
   await expect(loop.run({ sessionID: session.sessionID, text: "读取 README" })).rejects.toThrow("工具结果后的模型失败")
   await expect(loop.continue!(session.sessionID)).resolves.toMatchObject({ status: "completed" })
 
-  expect(prompts[2]).toEqual([
+  expect(withoutLanguageProfile(prompts[2] ?? [])).toEqual([
     { role: "user", content: "读取 README" },
     { role: "assistant", toolCalls: [{ id: "call_continue", name: "read", input: { path: "README.md" } }] },
     { role: "tool", toolCallID: "call_continue", content: "README 内容" },

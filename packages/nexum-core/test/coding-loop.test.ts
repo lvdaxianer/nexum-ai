@@ -12,7 +12,8 @@ import {
   type ToolRequest,
   type ToolPort,
 } from "../src/index.ts"
-import { createNexumCodingLoop, createNexumSessionService } from "./test-ports.ts"
+import { createNexumPromptProfile } from "../src/language.ts"
+import { createNexumCodingLoop, createNexumSessionService, withoutLanguageProfile } from "./test-ports.ts"
 import { createNexumProjectContextPort } from "../../nexum-integrations/src/index.ts"
 import { createFileMessageStore, createInMemoryMessageStore } from "../../nexum-persistence/src/message-store.ts"
 import type { ContextCompactionPort } from "../src/context.ts"
@@ -21,6 +22,40 @@ const temporaryDirectories: string[] = []
 
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
+})
+
+test("injects the Session language Prompt without persisting a duplicate history message", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-language-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory, promptProfile: createNexumPromptProfile("en-US") })
+  const messageStore = createInMemoryMessageStore()
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const model: ModelPort = {
+    async *prompt(input) {
+      prompts.push(input)
+      yield { type: "completed" }
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    messageStore,
+  })
+
+  await loop.run({ sessionID: session.sessionID, text: "Explain the next step" })
+
+  const languageMessage = prompts[0]?.messages?.find((message) => message.role === "system" && message.sourceID === "runtime:language-profile")
+  expect(languageMessage).toEqual({
+    role: "system",
+    content: createNexumPromptProfile("en-US").systemPrompt,
+    sourceID: "runtime:language-profile",
+  })
+  expect(prompts[0]?.messages?.findIndex((message) => message.role === "system" && message.sourceID === "runtime:language-profile")).toBe(0)
+  expect(await messageStore.load(session.sessionID)).not.toContainEqual(languageMessage)
 })
 
 test("publishes run.usage with accumulated tokens and context estimate before settlement", async () => {
@@ -630,7 +665,7 @@ test("keeps reasoning ordered across a tool boundary without mixing it into text
   }).run({ sessionID: session.sessionID, text: "检查 README" })
 
   expect(modelCalls).toBe(2)
-  expect(prompts[1]?.messages).toEqual([
+  expect(withoutLanguageProfile(prompts[1]?.messages ?? [])).toEqual([
     { role: "user", content: "检查 README" },
     {
       role: "assistant",
@@ -713,7 +748,7 @@ test("continues the model conversation with the assistant tool call and tool res
     text: "请读取 README.md",
   })
 
-  expect(prompts[1]?.messages).toEqual([
+  expect(withoutLanguageProfile(prompts[1]?.messages ?? [])).toEqual([
     { role: "user", content: "请读取 README.md" },
     {
       role: "assistant",
@@ -881,7 +916,7 @@ test("includes the previous user and assistant turns in the next run of the same
   await loop.run({ sessionID: session.sessionID, text: "第二轮任务" })
 
   expect(prompts).toHaveLength(2)
-  expect(prompts[1]?.messages).toEqual([
+  expect(withoutLanguageProfile(prompts[1]?.messages ?? [])).toEqual([
     { role: "user", content: "第一轮任务" },
     { role: "assistant", content: "回复:第一轮任务" },
     { role: "user", content: "第二轮任务" },
@@ -949,7 +984,7 @@ test("deduplicates skill and project context system messages across runs and per
     prompts[1]?.messages?.flatMap((message) =>
       message.role === "system" && message.sourceID ? [message.sourceID] : [],
     ) ?? []
-  expect(systemSourceIDs).toEqual(["skill:known-skill", "instruction:project"])
+  expect(systemSourceIDs.filter((sourceID) => sourceID !== "runtime:language-profile")).toEqual(["skill:known-skill", "instruction:project"])
   expect(new Set(systemSourceIDs).size).toBe(systemSourceIDs.length)
   expect(await messageStore.load(session.sessionID)).toEqual([
     { role: "user", content: "执行 @known-skill 第一轮" },
@@ -1000,7 +1035,7 @@ test("loads history written by an earlier loop from the same file message store"
     text: "第二轮任务",
   })
 
-  expect(secondPrompts[0]?.messages).toEqual([
+  expect(withoutLanguageProfile(secondPrompts[0]?.messages ?? [])).toEqual([
     { role: "user", content: "第一轮任务" },
     { role: "assistant", content: "第一轮回复" },
     { role: "user", content: "第二轮任务" },
@@ -1056,7 +1091,7 @@ test("persists reasoning content together with assistant tool calls", async () =
     messageStore: createFileMessageStore({ filePath }),
   }).run({ sessionID: session.sessionID, text: "继续回答" })
 
-  expect(secondPrompts[0]?.messages).toEqual([
+  expect(withoutLanguageProfile(secondPrompts[0]?.messages ?? [])).toEqual([
     { role: "user", content: "请读取 README.md" },
     {
       role: "assistant",

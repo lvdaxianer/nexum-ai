@@ -8,7 +8,7 @@ import {
   type PermissionPort,
   type ToolPort,
 } from "../src/index.ts"
-import { createNexumCodingLoop, createNexumSessionService } from "./test-ports.ts"
+import { createNexumCodingLoop, createNexumSessionService, withoutLanguageProfile } from "./test-ports.ts"
 import { createNexumQuestionPort } from "../../nexum-application/src/index.ts"
 import { createFileInteractionStore } from "../../nexum-persistence/src/interaction-store.ts"
 
@@ -128,7 +128,7 @@ test("resumes the model with question answers and never executes a tool before a
   await expect(run).resolves.toMatchObject({ status: "completed" })
   expect(toolCalls).toEqual([])
   expect(events).toEqual(["model.attempt", "question.request", "question.result", "model.attempt", "session.completed", "run.usage", "run.settled"])
-  expect(prompts[1]?.messages).toEqual([
+  expect(withoutLanguageProfile(prompts[1]?.messages ?? [])).toEqual([
     { role: "user", content: "开始任务" },
     {
       role: "assistant",
