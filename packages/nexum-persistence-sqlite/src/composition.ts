@@ -1,4 +1,5 @@
 import type { NexumPersistence } from "@nexum/persistence"
+import type { NexumLocale } from "@nexum/core"
 import { openNexumSqliteDatabase, type NexumSqliteDatabase } from "./database.ts"
 import { createSqliteEventHub } from "./events.ts"
 import {
@@ -15,9 +16,11 @@ import {
   createSqliteSkillRegistrationStore,
   createSqliteSessionToolBindingStore,
 } from "./store.ts"
+import { createSqliteLocaleStore } from "./locale-store.ts"
 
 export interface SqlitePersistenceOptions {
   readonly databasePath?: string
+  readonly locale?: NexumLocale
 }
 
 export interface SqlitePersistence extends NexumPersistence {
@@ -27,16 +30,17 @@ export interface SqlitePersistence extends NexumPersistence {
 
 export async function createSqlitePersistence(options: SqlitePersistenceOptions = {}): Promise<SqlitePersistence> {
   const database = await openNexumSqliteDatabase(options.databasePath ?? ".nexum/nexum.db")
-  return composeSqlitePersistence(database)
+  return composeSqlitePersistence(database, options.locale)
 }
 
-function composeSqlitePersistence(database: NexumSqliteDatabase): SqlitePersistence {
+function composeSqlitePersistence(database: NexumSqliteDatabase, initialLocale: SqlitePersistenceOptions["locale"]): SqlitePersistence {
   const eventHub = createSqliteEventHub(database.database)
   return {
     databasePath: database.databasePath,
     close: database.close,
     executionStore: createSqliteExecutionStore(database.database),
     sessionStore: createSqliteSessionStore(database.database),
+    localeStore: createSqliteLocaleStore(database.database, initialLocale),
     messageStore: createSqliteMessageStore(database.database),
     interactionStore: createSqliteInteractionStore(database.database),
     modelConfig: createSqliteModelConfigStore(database.database),

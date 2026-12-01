@@ -8,6 +8,8 @@ import type {
   MessageStore,
   NexumInteractionStore,
   NexumExecutionStore,
+  NexumLocale,
+  NexumLocaleStore,
   NexumModelConfigStore,
   NexumPermissionPolicyStore,
   NexumRolePromptStore,
@@ -33,6 +35,7 @@ import { createFileSkillRegistrationStore, createInMemorySkillRegistrationStore 
 import { createNexumEventHub, type NexumEventHub } from "./events.ts"
 import { createFileExecutionStore, createInMemoryExecutionStore } from "./execution-store.ts"
 import { createFileSessionToolBindingStore, createInMemorySessionToolBindingStore } from "./session-tool-binding-store.ts"
+import { createFileLocaleStore, createInMemoryLocaleStore } from "./locale-store.ts"
 
 /** Runtime 需要的完整持久化能力组合。 */
 export interface NexumPersistence {
@@ -47,6 +50,7 @@ export interface NexumPersistence {
   readonly memory: MemoryPort
   readonly skillRegistrationStore: NexumSkillRegistrationStore
   readonly sessionToolBindingStore: NexumSessionToolBindingStore
+  readonly localeStore: NexumLocaleStore
   readonly mcpConfigStore: McpServerConfigStore
   readonly mcpCredentialStore: McpCredentialStore
   readonly atomicDelete?: (sessionID: string) => Promise<void>
@@ -68,6 +72,8 @@ export interface FilePersistenceOptions {
   readonly mcpCredentialFile?: string
   readonly executionFile?: string
   readonly sessionToolBindingFile?: string
+  readonly localeFile?: string
+  readonly locale?: NexumLocale
 }
 
 /**
@@ -98,6 +104,10 @@ export function createFilePersistence(options: FilePersistenceOptions = {}): Nex
     sessionToolBindingStore: createFileSessionToolBindingStore({
       filePath: options.sessionToolBindingFile ?? join(directory, "session-tool-bindings.json"),
     }),
+    localeStore: createFileLocaleStore({
+      filePath: options.localeFile ?? join(directory, "locale.json"),
+      ...(options.locale ? { initialLocale: options.locale } : {}),
+    }),
     mcpConfigStore: createFileMcpServerConfigStore({ filePath: options.mcpConfigFile ?? join(directory, "mcp-config.json") }),
     mcpCredentialStore: createFileMcpCredentialStore({
       filePath: options.mcpCredentialFile ?? join(directory, "mcp-credentials.json"),
@@ -108,11 +118,12 @@ export function createFilePersistence(options: FilePersistenceOptions = {}): Nex
 /**
  * 创建不落盘的进程内存储组合。
  *
+ * @param options - 内存 Runtime 的初始 locale
  * @returns 每次创建都彼此隔离的内存 Store 组合
  * @author lvdaxianer@yeah.net
  * @date 2026-11-25
  */
-export function createMemoryPersistence(): NexumPersistence {
+export function createMemoryPersistence(options: { readonly locale?: NexumLocale } = {}): NexumPersistence {
   return {
     executionStore: createInMemoryExecutionStore(),
     sessionStore: createInMemorySessionStore(),
@@ -125,6 +136,7 @@ export function createMemoryPersistence(): NexumPersistence {
     memory: createInMemoryMemory(),
     skillRegistrationStore: createInMemorySkillRegistrationStore(),
     sessionToolBindingStore: createInMemorySessionToolBindingStore(),
+    localeStore: createInMemoryLocaleStore(options.locale),
     mcpConfigStore: createInMemoryMcpServerConfigStore(),
     mcpCredentialStore: createInMemoryMcpCredentialStore(),
   }

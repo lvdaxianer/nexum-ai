@@ -19,6 +19,14 @@ test("文件组合在重启后恢复 Session", async () => {
     directory: dataDirectory,
     status: "idle" as const,
     mode: "plan" as const,
+    promptProfile: {
+      version: "1" as const,
+      locale: "en-US" as const,
+      displayName: "English",
+      outputLanguage: "English",
+      reasoningLanguage: "English",
+      systemPrompt: "[Language Policy]",
+    },
     createdAt: "2026-11-25T00:00:00.000Z",
     updatedAt: "2026-11-25T00:00:00.000Z",
   }
@@ -28,4 +36,8 @@ test("文件组合在重启后恢复 Session", async () => {
   const second = createFilePersistence({ dataDirectory })
 
   expect(await second.sessionStore.get(session.sessionID)).toEqual(session)
+
+  await first.localeStore.set("ja-JP")
+  const restarted = createFilePersistence({ dataDirectory })
+  expect(await restarted.localeStore.get()).toBe("ja-JP")
 })

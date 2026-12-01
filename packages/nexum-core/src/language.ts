@@ -19,6 +19,12 @@ export type NexumPromptProfile = {
 
 export type NexumLocaleErrorCode = "invalid_locale"
 
+/** 全局当前 locale 的最小持久化端口。 */
+export interface NexumLocaleStore {
+  readonly get: () => Promise<NexumLocale>
+  readonly set: (locale: NexumLocale) => Promise<NexumLocale>
+}
+
 /**
  * 表示请求了 Nexum 未支持的 locale。
  *
@@ -71,6 +77,27 @@ export function createNexumPromptProfile(locale: NexumLocale = NEXUM_DEFAULT_LOC
     outputLanguage: languageName(normalized),
     reasoningLanguage: languageName(normalized),
     systemPrompt: languageSystemPrompt(normalized),
+  }
+}
+
+/**
+ * 创建进程内 locale Store，供 Core 默认 Runtime 和内存 Runtime 使用。
+ *
+ * @param initialLocale - Store 的初始 locale
+ * @returns 可读取和更新当前 locale 的 Store
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-01
+ */
+export function createNexumLocaleStore(initialLocale: NexumLocale = NEXUM_DEFAULT_LOCALE): NexumLocaleStore {
+  let currentLocale = requireNexumLocale(initialLocale)
+  return {
+    async get() {
+      return currentLocale
+    },
+    async set(locale) {
+      currentLocale = requireNexumLocale(locale)
+      return currentLocale
+    },
   }
 }
 

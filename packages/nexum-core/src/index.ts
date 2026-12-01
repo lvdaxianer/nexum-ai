@@ -55,7 +55,7 @@ export type {
 } from "./local-function.js"
 import type { NexumRolePromptStore } from "./role-prompt.js"
 import { createNexumPromptProfile } from "./language.js"
-import type { NexumPromptProfile } from "./language.js"
+import type { NexumLocaleStore, NexumPromptProfile } from "./language.js"
 import type { NexumHostRisk } from "./host.js"
 import type {
   NexumAttachmentInterpreter,
@@ -70,9 +70,11 @@ export {
   NEXUM_SUPPORTED_LOCALES,
   NexumLocaleError,
   createNexumPromptProfile,
+  createNexumLocaleStore,
   requireNexumLocale,
   type NexumLocale,
   type NexumLocaleErrorCode,
+  type NexumLocaleStore,
   type NexumPromptProfile,
 } from "./language.js"
 
@@ -365,6 +367,7 @@ export interface NexumSessionServiceOptions {
   readonly atomicDelete?: (sessionID: string) => Promise<void>
   readonly defaultAgentMode?: NexumAgentMode
   readonly defaultPromptProfile?: NexumPromptProfile
+  readonly localeStore?: NexumLocaleStore
 }
 
 /** Session 领域错误，包含稳定的机器可读错误码。 */
@@ -451,7 +454,9 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       await directoryValidator.validate(directory)
       const name = normalizeSessionName(input.name, directory)
       const mode = requireAgentMode(input.mode ?? defaultAgentMode)
-      const promptProfile: NexumPromptProfile = { ...(input.promptProfile ?? defaultPromptProfile) }
+      const profile = input.promptProfile
+        ?? (options.localeStore ? createNexumPromptProfile(await options.localeStore.get()) : defaultPromptProfile)
+      const promptProfile: NexumPromptProfile = { ...profile }
       const timestamp = new Date().toISOString()
       const session: SessionRecord = {
         sessionID: crypto.randomUUID(),
