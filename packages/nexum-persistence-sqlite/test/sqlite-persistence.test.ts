@@ -22,6 +22,14 @@ test("persists runtime records across database reopen", async () => {
     directory,
     status: "idle" as const,
     mode: "plan" as const,
+    promptProfile: {
+      version: "1" as const,
+      locale: "en-US" as const,
+      displayName: "English",
+      outputLanguage: "English",
+      reasoningLanguage: "English",
+      systemPrompt: "[Language Policy]",
+    },
     createdAt: "2026-11-25T00:00:00.000Z",
     updatedAt: "2026-11-25T00:00:00.000Z",
   }
@@ -48,6 +56,8 @@ test("persists runtime records across database reopen", async () => {
 
   const second = await createSqlitePersistence({ databasePath })
   expect(await second.sessionStore.get(session.sessionID)).toEqual(session)
+  expect(await second.localeStore.get()).toBe("zh-CN")
+  await second.localeStore.set("ja-JP")
   expect(await second.messageStore.load(session.sessionID)).toEqual([{ role: "user", content: "hello" }])
   expect(await second.sessionToolBindingStore.list(session.sessionID)).toMatchObject([{ skillID: "skill", names: ["tool"] }])
   expect(await second.executionStore.get("exec_sqlite")).toMatchObject({ status: "running", attempt: 1, recoverable: true })

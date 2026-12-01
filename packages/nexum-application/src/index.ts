@@ -33,6 +33,8 @@ import {
   type MessageStore,
   type NexumCapability,
   type NexumAgentMode,
+  type NexumLocale,
+  type NexumLocaleStore,
   type NexumModelProbePort,
   type NexumProviderCatalogPort,
   type NexumPermissionBroker,
@@ -98,6 +100,9 @@ export type NexumRuntimeStorageOptions = FilePersistenceOptions & SqlitePersiste
 
 export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly defaultAgentMode?: NexumAgentMode
+  /** 新建 Runtime 且没有已保存 locale 时使用的初始语言。 */
+  readonly locale?: NexumLocale
+  readonly localeStore?: NexumLocaleStore
   readonly modelTimeoutMs?: number
   readonly runTimeoutMs?: number
   readonly toolTimeoutMs?: number
@@ -167,12 +172,14 @@ export interface NexumDefaultRuntime extends NexumRuntime {
 const MCP_OAUTH_REDIRECT_URL = "http://127.0.0.1/oauth/callback"
 
 export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumDefaultRuntime {
-  const persistence = options.persistence ?? createMemoryPersistence()
+  const persistence = options.persistence ?? createMemoryPersistence({ locale: options.locale })
+  const localeStore: NexumLocaleStore = options.localeStore ?? persistence.localeStore
   const executionStore = options.executionStore ?? persistence.executionStore
   const sessions = options.sessions ?? createNexumSessionService({
     store: options.sessionStore ?? persistence.sessionStore,
     executionStore,
     ...(options.defaultAgentMode ? { defaultAgentMode: options.defaultAgentMode } : {}),
+    localeStore,
     directoryValidator: createLocalDirectoryValidator(),
     ...(persistence.atomicDelete ? { atomicDelete: persistence.atomicDelete } : {}),
   })
@@ -261,6 +268,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     events: eventHub,
     host,
     memory,
+    localeStore,
     ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.mcpOAuth ? { mcpOAuth: options.mcpOAuth } : {}),
     ...(options.capabilities ? { capabilities: options.capabilities } : {}),
@@ -302,6 +310,7 @@ export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefa
   const dataDirectory = options.dataDirectory ?? join(process.cwd(), ".nexum")
   const persistence = options.persistence ?? createFilePersistence({
     dataDirectory,
+    locale: options.locale,
     sessionFile: options.sessionFile,
     messageFile: options.messageFile,
     interactionFile: options.interactionFile,
@@ -315,6 +324,7 @@ export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefa
     mcpCredentialFile: options.mcpCredentialFile,
     executionFile: options.executionFile,
     sessionToolBindingFile: options.sessionToolBindingFile,
+    localeFile: options.localeFile,
   })
   const localMcp = options.mcp ? undefined : createLocalMcpRuntime({
     ...options,
@@ -340,6 +350,7 @@ export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Pr
   if (options.persistence) return createEmbeddedRuntime(options)
   const persistence = await createSqlitePersistence({
     databasePath: options.databasePath ?? join(options.dataDirectory ?? join(process.cwd(), ".nexum"), "nexum.db"),
+    locale: options.locale,
   })
   const runtime = createEmbeddedRuntime({ ...options, persistence })
   const closeRuntime = runtime.close

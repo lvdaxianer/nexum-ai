@@ -3,6 +3,7 @@
  */
 
 import type { EventSink, NexumCodingLoop, NexumSessionService, NexumCodingLoopInput, SessionRecord } from "./index.js"
+import { createNexumLocaleStore, type NexumLocaleStore } from "./language.js"
 import type { HostPort } from "./host.js"
 import type { McpOAuthControlPort, McpPort } from "./mcp.js"
 import type { MemoryPort } from "./memory.js"
@@ -26,6 +27,7 @@ export interface NexumRuntimeOptions {
   readonly mcp?: McpPort
   readonly mcpOAuth?: McpOAuthControlPort
   readonly host?: HostPort
+  readonly localeStore?: NexumLocaleStore
 }
 
 export class NexumRuntimeError extends Error {
@@ -44,6 +46,7 @@ export interface NexumRuntime {
   readonly mcp?: McpPort
   readonly mcpOAuth?: McpOAuthControlPort
   readonly host?: HostPort
+  readonly localeStore: NexumLocaleStore
   codingLoop: NexumCodingLoop
   readonly prompt: (input: NexumCodingLoopInput) => Promise<SessionRecord>
   readonly cancel: (sessionID: string) => Promise<SessionRecord>
@@ -53,6 +56,7 @@ export interface NexumRuntime {
 export function createNexumRuntime(options: NexumRuntimeOptions): NexumRuntime {
   let status: NexumRuntimeStatus = "ready"
   let codingLoop = options.loop
+  const localeStore = options.localeStore ?? createNexumLocaleStore()
   const capabilities = options.capabilities ?? defaultCapabilities(options)
   const ensureReady = (): void => {
     if (status === "closed") throw new NexumRuntimeError("runtime_closed")
@@ -67,6 +71,7 @@ export function createNexumRuntime(options: NexumRuntimeOptions): NexumRuntime {
     ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.mcpOAuth ? { mcpOAuth: options.mcpOAuth } : {}),
     ...(options.host ? { host: options.host } : {}),
+    localeStore,
     get codingLoop() {
       return codingLoop
     },

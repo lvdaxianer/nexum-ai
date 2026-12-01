@@ -9,6 +9,7 @@ test("内存组合在实例之间保持隔离", async () => {
     name: "memory",
     directory: "/tmp/memory",
     status: "idle" as const,
+    mode: "build" as const,
     createdAt: "2026-11-25T00:00:00.000Z",
     updatedAt: "2026-11-25T00:00:00.000Z",
   }
@@ -17,4 +18,8 @@ test("内存组合在实例之间保持隔离", async () => {
 
   expect(await second.sessionStore.get(session.sessionID)).toBeUndefined()
   expect(await first.sessionStore.get(session.sessionID)).toEqual(session)
+
+  await first.localeStore.set("en-US")
+  expect(await first.localeStore.get()).toBe("en-US")
+  expect(await second.localeStore.get()).toBe("zh-CN")
 })

@@ -1,6 +1,8 @@
 /** Nexum 持久化适配器的公共组合契约。 */
 
 export type { NexumPersistence } from "./composition.ts"
+export { createFileLocaleStore, createInMemoryLocaleStore } from "./locale-store.ts"
+export type { FileLocaleStoreOptions } from "./locale-store.ts"
 export { createNexumEventHub, NexumEventStoreError } from "./events.ts"
 export type { NexumEventHub, NexumEventHubOptions, NexumEventSubscriptionOptions } from "./events.ts"
 export { createFileExecutionStore, createInMemoryExecutionStore, NexumExecutionStoreError } from "./execution-store.ts"

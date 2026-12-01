@@ -58,6 +58,21 @@ test("passes the Runtime default Agent mode to new Sessions", async () => {
   await runtime.close()
 })
 
+test("captures Runtime locale changes only in new Sessions", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-runtime-locale-"))
+  directories.push(directory)
+  const runtime = createEmbeddedRuntime({ locale: "en-US" })
+
+  const english = await runtime.sessions.create({ directory })
+  await runtime.localeStore.set("ja-JP")
+  const japanese = await runtime.sessions.create({ directory })
+
+  expect(english.promptProfile?.locale).toBe("en-US")
+  expect(japanese.promptProfile?.locale).toBe("ja-JP")
+  expect((await runtime.sessions.get(english.sessionID))?.promptProfile?.locale).toBe("en-US")
+  await runtime.close()
+})
+
 test("uses an injected persistence composition for embedded runtime stores", async () => {
   const persistence = createMemoryPersistence()
   const runtime = createEmbeddedRuntime({ persistence })
@@ -159,6 +174,24 @@ test("creates a file-backed local runtime", async () => {
   expect(runtime.eventHub).toBeDefined()
   expect(runtime.sessionService).toBeDefined()
   await runtime.close()
+})
+
+test("restores the global locale across local Runtime restarts", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-local-locale-"))
+  directories.push(directory)
+  const dataDirectory = join(directory, ".nexum")
+  const first = createLocalRuntime({ dataDirectory, locale: "en-US" })
+  const original = await first.sessions.create({ directory })
+  await first.localeStore.set("en-US")
+  await first.close()
+
+  const second = createLocalRuntime({ dataDirectory, locale: "ja-JP" })
+  const restored = await second.sessions.create({ directory })
+
+  expect((await second.localeStore.get())).toBe("en-US")
+  expect(original.promptProfile?.locale).toBe("en-US")
+  expect(restored.promptProfile?.locale).toBe("en-US")
+  await second.close()
 })
 
 test("creates a SQLite-backed runtime that closes its database", async () => {

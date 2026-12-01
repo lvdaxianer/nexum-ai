@@ -9,10 +9,10 @@
 
 ## 2. Application 与 Persistence
 
-- [ ] 2.1 定义全局 Locale Store 端口及 Application Runtime 的默认/动态更新组合，验证内存 Runtime 的隔离、重复更新幂等和失败保持旧值。
-- [ ] 2.2 为 Memory、File、SQLite Persistence 保存和恢复全局 locale 与 Session Prompt Profile，兼容历史 JSON/SQLite 记录；为每种组合补充恢复测试。
-- [ ] 2.3 接通 `createEmbeddedRuntime` 与 `createLocalRuntime` 的 locale 选项和新建 Session 快照边界，验证切换只影响新 Session、重启后状态保持。
-- [ ] 2.4 更新 Application、Persistence 和 Runtime 示例文档，并运行受影响包的 focused test、typecheck 和序列化兼容检查。
+- [x] 2.1 定义全局 Locale Store 端口及 Application Runtime 的默认/动态更新组合，验证内存 Runtime 的隔离、重复更新幂等和失败保持旧值。
+- [x] 2.2 为 Memory、File、SQLite Persistence 保存和恢复全局 locale 与 Session Prompt Profile，兼容历史 JSON/SQLite 记录；为每种组合补充恢复测试。
+- [x] 2.3 接通 `createEmbeddedRuntime` 与 `createLocalRuntime` 的 locale 选项和新建 Session 快照边界，验证切换只影响新 Session、重启后状态保持。
+- [x] 2.4 更新 Application、Persistence 和 Runtime 示例文档，并运行受影响包的 focused test、typecheck 和序列化兼容检查。
 
 ## 3. Protocol、Server 与 Client
 

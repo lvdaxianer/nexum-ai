@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { basename, dirname } from "node:path"
-import type { NexumAgentMode, SessionRecord, SessionStore } from "@nexum/core"
+import { requireNexumLocale, type NexumAgentMode, type NexumPromptProfile, type SessionRecord, type SessionStore } from "@nexum/core"
 
 const sessionStatuses = new Set<SessionRecord["status"]>(["idle", "running", "completed", "failed", "cancelled"])
 
@@ -124,14 +124,31 @@ function migrateSession(value: unknown, fallbackTime: string): SessionRecord {
   const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : createdAt
   const status = value.status as SessionRecord["status"]
   const mode = value.mode === "plan" || value.mode === "build" ? value.mode : ("build" satisfies NexumAgentMode)
+  const promptProfile = migratePromptProfile(value.promptProfile)
   return {
     sessionID: value.sessionID,
     name,
     directory,
     status: status === "running" ? "idle" : status,
     mode,
+    ...(promptProfile ? { promptProfile } : {}),
     createdAt,
     updatedAt,
+  }
+}
+
+function migratePromptProfile(value: unknown): NexumPromptProfile | undefined {
+  if (!isRecord(value)) return undefined
+  if (value.version !== "1" || typeof value.locale !== "string") return undefined
+  if (typeof value.displayName !== "string" || typeof value.outputLanguage !== "string") return undefined
+  if (typeof value.reasoningLanguage !== "string" || typeof value.systemPrompt !== "string") return undefined
+  return {
+    version: "1",
+    locale: requireNexumLocale(value.locale),
+    displayName: value.displayName,
+    outputLanguage: value.outputLanguage,
+    reasoningLanguage: value.reasoningLanguage,
+    systemPrompt: value.systemPrompt,
   }
 }
 
