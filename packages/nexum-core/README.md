@@ -18,6 +18,17 @@ const sessions = createNexumSessionService({
 const loop = createNexumCodingLoop({ model, sessions, tools, permission, context })
 ```
 
+### Session language profiles
+
+Core 支持 `zh-CN`、`en-US` 和 `ja-JP`，默认 locale 为 `zh-CN`。Application
+在创建 Session 时解析并保存一个语言 Prompt Profile；Coding Loop 会在每次
+模型调用、继续和恢复前临时注入该 Profile，包含最终回答和用户可见
+reasoning 摘要的语言约束。Profile 不会写入消息历史，因此不会产生重复的
+可见 system message；语言切换也不会改写已经存在的 Session。
+
+语言 Profile 只能约束模型返回给用户的 reasoning 摘要、进度和工具说明，不能
+控制供应商不返回的隐藏思维链。代码、命令、路径、API 名称和工具名保持原样。
+
 Core 只定义运行规则和端口，不直接选择数据库、HTTP 框架或 UI。通常由 `nexum-ai/application` 负责组装；需要完全自定义运行时，也可以自行实现 Port 后调用 Core 工厂。`defaultAgentMode` 只为未指定模式的新 Session 提供默认值，`create({ mode })` 可以逐个 Session 覆盖。
 
 主要边界包括模型流式输出、工具与 Host、Session 生命周期、权限决策、反问、上下文压缩、Skill 注册/调用和运行事件。Session 持久化 `plan | build` Agent 模式；Plan 模式只允许读取项目或写入相对路径 `.nexum/plans/`，Core 会在 PermissionPort 之前拒绝其他工具调用。所有工具执行都应经过宿主边界和 Permission；不要在 Surface 中复制 Coding Loop。

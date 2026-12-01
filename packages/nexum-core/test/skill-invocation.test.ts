@@ -8,7 +8,7 @@ import {
   type PermissionPort,
   type ToolPort,
 } from "../src/index.ts"
-import { createNexumCodingLoop, createNexumPermissionBroker, createNexumSessionService } from "./test-ports.ts"
+import { createNexumCodingLoop, createNexumPermissionBroker, createNexumSessionService, withoutLanguageProfile } from "./test-ports.ts"
 
 function registryFor(ids: readonly string[], toolDeclarations: readonly NexumSkillToolDeclaration[] = []): NexumSkillRegistry {
   const packages = new Map(
@@ -155,7 +155,7 @@ test("attaches Skill system message before the user message and publishes activa
     skills: [{ id: "known-skill", name: "known-skill", mention: { start: 3, end: 14, text: "@known-skill" } }],
   })
 
-  expect(prompts[0]?.messages?.slice(0, 2)).toEqual([
+  expect(withoutLanguageProfile(prompts[0]?.messages ?? []).slice(0, 2)).toEqual([
     expect.objectContaining({ role: "system", sourceID: "skill:known-skill" }),
     {
       role: "user",

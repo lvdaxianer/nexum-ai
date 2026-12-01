@@ -54,12 +54,27 @@ export type {
   NexumLocalFunctionProvider,
 } from "./local-function.js"
 import type { NexumRolePromptStore } from "./role-prompt.js"
+import { createNexumPromptProfile } from "./language.js"
+import type { NexumPromptProfile } from "./language.js"
 import type { NexumHostRisk } from "./host.js"
 import type {
   NexumAttachmentInterpreter,
 } from "./attachment-interpreter.js"
 import { NexumAttachmentInterpretationError } from "./attachment-interpreter.js"
 import { NexumModelResolutionError } from "./model-resolver.js"
+
+const NEXUM_LANGUAGE_PROFILE_SOURCE_ID = "runtime:language-profile"
+
+export {
+  NEXUM_DEFAULT_LOCALE,
+  NEXUM_SUPPORTED_LOCALES,
+  NexumLocaleError,
+  createNexumPromptProfile,
+  requireNexumLocale,
+  type NexumLocale,
+  type NexumLocaleErrorCode,
+  type NexumPromptProfile,
+} from "./language.js"
 
 /** Agent 请求模型生成时携带的最小输入。 */
 export interface ModelToolDefinition {
@@ -236,6 +251,8 @@ export interface SessionRecord {
    * 旧 Store 记录可能缺失该字段，Session Service 返回的新记录始终补齐。
    */
   readonly mode?: NexumAgentMode
+  /** 旧 Store 记录可能缺失该字段，Session Service 返回的新记录始终补齐。 */
+  readonly promptProfile?: NexumPromptProfile
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -316,6 +333,7 @@ export interface NexumSessionCreateInput {
   readonly directory: string
   readonly name?: string
   readonly mode?: NexumAgentMode
+  readonly promptProfile?: NexumPromptProfile
 }
 
 /** Nexum Session 的可变展示元数据。 */
@@ -346,6 +364,7 @@ export interface NexumSessionServiceOptions {
   readonly directoryValidator?: NexumDirectoryValidator
   readonly atomicDelete?: (sessionID: string) => Promise<void>
   readonly defaultAgentMode?: NexumAgentMode
+  readonly defaultPromptProfile?: NexumPromptProfile
 }
 
 /** Session 领域错误，包含稳定的机器可读错误码。 */
@@ -406,6 +425,8 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
   const store = options.store
   const directoryValidator = options.directoryValidator ?? { validate: validateNexumDirectory }
   const defaultAgentMode = requireAgentMode(options.defaultAgentMode ?? "build")
+  const defaultPromptProfile = options.defaultPromptProfile ?? createNexumPromptProfile()
+  const legacyPromptProfile = createNexumPromptProfile()
   const sessionQueues = new Map<string, Promise<void>>()
 
   const enqueueSessionOperation = <T>(sessionID: string, operation: () => Promise<T>): Promise<T> => {
@@ -430,6 +451,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       await directoryValidator.validate(directory)
       const name = normalizeSessionName(input.name, directory)
       const mode = requireAgentMode(input.mode ?? defaultAgentMode)
+      const promptProfile: NexumPromptProfile = { ...(input.promptProfile ?? defaultPromptProfile) }
       const timestamp = new Date().toISOString()
       const session: SessionRecord = {
         sessionID: crypto.randomUUID(),
@@ -437,6 +459,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         directory,
         status: "idle",
         mode,
+        promptProfile,
         createdAt: timestamp,
         updatedAt: timestamp,
       }
@@ -444,10 +467,10 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       return session
     },
     list() {
-      return store.list().then((sessions) => sessions.map(withDefaultAgentMode))
+      return store.list().then((sessions) => sessions.map((session) => withDefaultSessionFields(session, legacyPromptProfile)))
     },
     get(sessionID) {
-      return store.get(sessionID).then((session) => session ? withDefaultAgentMode(session) : undefined)
+      return store.get(sessionID).then((session) => session ? withDefaultSessionFields(session, legacyPromptProfile) : undefined)
     },
     update(sessionID, input) {
       return enqueueSessionOperation(sessionID, async () => {
@@ -542,9 +565,11 @@ function requireAgentMode(mode: string): NexumAgentMode {
   return mode
 }
 
-function withDefaultAgentMode(session: SessionRecord): SessionRecord {
+function withDefaultSessionFields(session: SessionRecord, legacyPromptProfile: NexumPromptProfile): SessionRecord {
   const mode = session.mode === "plan" ? "plan" : "build"
-  return session.mode === mode ? session : { ...session, mode }
+  const promptProfile = session.promptProfile ?? { ...legacyPromptProfile }
+  if (session.mode === mode && session.promptProfile === promptProfile) return session
+  return { ...session, mode, promptProfile }
 }
 
 function nextSessionTimestamp(previous: string): string {
@@ -856,6 +881,12 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       const roleSystemMessages = rolePrompt
         ? [{ role: "system" as const, content: rolePrompt.prompt, sourceID: "runtime:default-role" }]
         : []
+      const languageProfile = session.promptProfile ?? createNexumPromptProfile()
+      const languageSystemMessages = [{
+        role: "system" as const,
+        content: languageProfile.systemPrompt,
+        sourceID: NEXUM_LANGUAGE_PROFILE_SOURCE_ID,
+      }]
       const agentModeMessages = agentMode === "plan"
         ? [{
             role: "system" as const,
@@ -866,6 +897,9 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       for (const message of roleSystemMessages) {
         if (message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
+      for (const message of languageSystemMessages) {
+        if (message.sourceID) temporarySourceIDs.add(message.sourceID)
+      }
       for (const message of agentModeMessages) {
         if (message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
@@ -873,7 +907,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         if (message.role === "system" && message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
       const withTemporarySystemMessages = insertSystemMessages(
-        [...roleSystemMessages, ...agentModeMessages, ...skillSystemMessages],
+        [...roleSystemMessages, ...languageSystemMessages, ...agentModeMessages, ...skillSystemMessages],
         history,
       )
       return restoreProjectContext(

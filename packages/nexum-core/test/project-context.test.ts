@@ -8,7 +8,7 @@ import {
   type PermissionPort,
   type ToolPort,
 } from "../src/index.ts"
-import { createNexumCodingLoop, createNexumSessionService } from "./test-ports.ts"
+import { createNexumCodingLoop, createNexumSessionService, withoutLanguageProfile } from "./test-ports.ts"
 import { createNexumProjectContextPort } from "../../nexum-integrations/src/index.ts"
 import type { ContextCompactionPort } from "../src/context.ts"
 
@@ -99,15 +99,15 @@ test("restores project context after compaction before the next model step", asy
     compactionThreshold: 10,
   }).run({ sessionID: session.sessionID, text: "请读取 README.md" })
 
-  expect(prompts[0]?.messages?.filter((message) => message.role === "system")).toEqual([
+  expect(withoutLanguageProfile(prompts[0]?.messages ?? []).filter((message) => message.role === "system")).toEqual([
     { role: "system", content: "Project context from AGENTS.md\n必须先读取项目规范", sourceID: "instruction:project" },
   ])
-  expect(prompts[0]?.messages?.[0]).toEqual({
+  expect(withoutLanguageProfile(prompts[0]?.messages ?? [])[0]).toEqual({
     role: "system",
     content: "Project context from AGENTS.md\n必须先读取项目规范",
     sourceID: "instruction:project",
   })
-  expect(prompts[1]?.messages?.filter((message) => message.role === "system")).toEqual([
+  expect(withoutLanguageProfile(prompts[1]?.messages ?? []).filter((message) => message.role === "system")).toEqual([
     { role: "system", content: "Context summary:\n任务摘要", sourceID: "context:summary" },
     { role: "system", content: "Project context from AGENTS.md\n必须先读取项目规范", sourceID: "instruction:project" },
   ])

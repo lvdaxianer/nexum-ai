@@ -42,7 +42,7 @@ test("compacts accumulated tool history before the next model step", async () =>
     },
     async compact(input) {
       compactCalls += 1
-      expect(input.messages).toHaveLength(3)
+      expect(input.messages).toHaveLength(4)
       return {
         summary: "用户要求读取 README，工具已经返回内容。",
         recentMessages: input.messages.slice(-1),
@@ -79,7 +79,7 @@ test("compacts accumulated tool history before the next model step", async () =>
 
   expect(result.status).toBe("completed")
   expect(compactCalls).toBe(1)
-  expect(prompts[1]?.messages).toEqual([
+  expect(prompts[1]?.messages?.filter((message) => message.role !== "system" || message.sourceID !== "runtime:language-profile")).toEqual([
     {
       role: "system",
       content: "Context summary:\n用户要求读取 README，工具已经返回内容。",

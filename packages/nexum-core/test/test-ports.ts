@@ -1,5 +1,6 @@
 import type {
   MessageStore,
+  ModelMessage,
   NexumCodingLoopOptions,
   NexumPermissionBrokerOptions,
   NexumSessionServiceOptions,
@@ -30,4 +31,16 @@ export function createNexumPermissionBroker(
 
 export function createNexumCodingLoop(options: Omit<NexumCodingLoopOptions, "messageStore"> & { readonly messageStore?: MessageStore }) {
   return core.createNexumCodingLoop({ messageStore: options.messageStore ?? createInMemoryMessageStore(), ...options })
+}
+
+/**
+ * 移除仅供模型上下文使用的语言策略消息，便于断言业务历史。
+ *
+ * @param messages - 模型请求中的消息列表
+ * @returns 不含语言策略消息的消息列表
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-01
+ */
+export function withoutLanguageProfile(messages: readonly ModelMessage[]): ModelMessage[] {
+  return messages.filter((message) => message.role !== "system" || message.sourceID !== "runtime:language-profile")
 }
