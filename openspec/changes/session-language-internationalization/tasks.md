@@ -16,9 +16,9 @@
 
 ## 3. Protocol、Server 与 Client
 
-- [ ] 3.1 扩展 Protocol 的 locale、Prompt Profile 元数据和 Session 公共类型，定义实验性全局 locale GET/PUT 契约及稳定错误；用 Protocol 契约测试覆盖合法/非法输入。
-- [ ] 3.2 实现 Server 的 locale 读写路由、Session 字段映射和请求边界校验，并实现 Client/Surface Adapter 的读取、更新方法；用 Server/Client 集成测试验证重复请求和旧 Session 行为。
-- [ ] 3.3 更新 API 文档、模块文档和协议能力说明；如公共 HTTP/Protocol 生成物存在，运行项目规定的生成命令并验证生成结果未被手工修改。
+- [x] 3.1 扩展 Protocol 的 locale、Prompt Profile 元数据和 Session 公共类型，定义实验性全局 locale GET/PUT 契约及稳定错误；用 Protocol 契约测试覆盖合法/非法输入。
+- [x] 3.2 实现 Server 的 locale 读写路由、Session 字段映射和请求边界校验，并实现 Client/Surface Adapter 的读取、更新方法；用 Server/Client 集成测试验证重复请求和旧 Session 行为。
+- [x] 3.3 更新 API 文档、模块文档和协议能力说明；如公共 HTTP/Protocol 生成物存在，运行项目规定的生成命令并验证生成结果未被手工修改。
 
 ## 4. Chat Surface、Web Component 与 Test Workbench
 

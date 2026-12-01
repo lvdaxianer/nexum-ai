@@ -74,6 +74,7 @@ test("publishes stable multimodal protocol error codes", () => {
     "NEXUM_RUN_CANCELLED",
     "NEXUM_SESSION_DISCONNECTED",
     "NEXUM_TRANSPORT_ERROR",
+    "NEXUM_INVALID_LOCALE",
   ])
   expect(unsupported).toBe("NEXUM_MULTIMODAL_UNSUPPORTED")
   expect(interpretationFailed).toBe("NEXUM_ATTACHMENT_INTERPRETATION_FAILED")

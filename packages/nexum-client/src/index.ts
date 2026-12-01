@@ -14,6 +14,8 @@ import {
   type NexumModelRegistry,
   type NexumModelProbe,
   type NexumProviderCatalog,
+  type NexumLocaleInput,
+  type NexumLocaleResponse,
   type NexumPermission,
   type NexumPermissionPolicyDeleteResult,
   type NexumPermissionPolicyList,
@@ -46,6 +48,8 @@ import {
   type NexumMcpOAuthCompleteInput,
 } from "@nexum/protocol"
 
+export type { NexumLocale, NexumPromptProfile } from "@nexum/protocol"
+
 export type {
   JsonObject,
   NexumCapabilities,
@@ -59,6 +63,8 @@ export type {
   NexumModelRegistry,
   NexumModelProbe,
   NexumProviderCatalog,
+  NexumLocaleInput,
+  NexumLocaleResponse,
   NexumMessage,
   NexumMessageToolCall,
   NexumImageAttachment,
@@ -140,6 +146,11 @@ export const Nexum = {
       capabilities: () => request<NexumCapabilities>("/capabilities"),
       experimental: {
         nexum: {
+          locale: {
+            get: () => experimentalRequest<NexumLocaleResponse>("/locale"),
+            update: (input: NexumLocaleInput) =>
+              experimentalRequest<NexumLocaleResponse>("/locale", { method: "PUT", body: JSON.stringify(input) }),
+          },
           model: {
             get: () => request<NexumModelConfig | null>("/model"),
             update: (input: { readonly baseUrl: string; readonly model: string; readonly credential?: string; readonly credentialRef?: string }) =>

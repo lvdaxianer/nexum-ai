@@ -18,6 +18,9 @@ import {
   NexumModelResolutionError,
   NexumAttachmentInterpretationError,
   NexumRolePromptError,
+  NexumLocaleError,
+  createNexumPromptProfile,
+  requireNexumLocale,
   NexumSkillInvocationError,
   NexumSkillRegistryError,
   McpError,
@@ -32,6 +35,8 @@ import {
   type NexumPermissionPolicyStore,
   type NexumQuestionPort,
   type NexumRolePromptStore,
+  type NexumLocaleStore,
+  type NexumLocale,
   type NexumModelProbeMode,
   type NexumModelProbePort,
   type NexumProviderCatalogPort,
@@ -56,6 +61,9 @@ import {
   NEXUM_EXPERIMENTAL_API_PREFIX,
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
   NEXUM_MULTIMODAL_UNSUPPORTED,
+  NEXUM_INVALID_LOCALE,
+  type NexumLocaleResponse,
+  type NexumPromptProfile,
   type NexumAttachmentSummary,
   type NexumMessage,
   type NexumImageAttachment,
@@ -89,6 +97,7 @@ const NEXUM_FEATURES = [
   "project_context",
   "skill",
   "role_prompt",
+  "locale",
   "mcp",
 ] as const
 const NEXUM_CAPABILITIES = [
@@ -110,6 +119,7 @@ const NEXUM_CAPABILITIES = [
     operations: ["list", "detail", "register", "refresh", "validate", "unregister", "remove", "activate"],
   },
   { id: "role_prompt", version: "1", status: "enabled", operations: ["get", "update", "reset"] },
+  { id: "locale", version: "1", status: "enabled", operations: ["get", "update"] },
   { id: "memory", version: "1", status: "disabled", operations: ["search", "upsert", "remove"] },
   {
     id: "mcp",
@@ -274,6 +284,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   const runtimeInteractionStore = runtime.interactionStore
   const modelConfigStore = runtime.modelConfig
   const rolePromptStore = runtime.rolePrompt
+  const localeStore = runtime.localeStore
   const modelProbe = runtime.modelProbe
   const providerCatalog = runtime.providerCatalog
   const eventHub = runtime.eventHub
@@ -314,6 +325,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   messageStore,
                   publishSkillUpdate,
                   runtimeInteractionStore,
+                  localeStore,
                   codingLoop,
                   runtime.executionStore,
                   permissionBroker,
@@ -444,6 +456,7 @@ async function handleRequest(
   messageStore: MessageStore,
   publishSkillUpdate: PublishSkillUpdate,
   interactionStore: NexumInteractionStore | undefined,
+  localeStore: NexumLocaleStore,
   codingLoop?: NexumCodingLoop,
   executionStore?: NexumExecutionStore,
   permissionBroker?: NexumPermissionBroker,
@@ -496,6 +509,12 @@ async function handleRequest(
     if (request.method === "GET") return listMcpServers(mcp, traceId)
     if (request.method === "POST") return registerMcpServer(request, mcp, mcpConfigStore, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 或 POST 请求", traceId)
+  }
+
+  if (url.pathname === `${NEXUM_EXPERIMENTAL_API_PREFIX}/locale`) {
+    if (request.method === "GET") return getLocale(localeStore, traceId)
+    if (request.method === "PUT") return updateLocale(request, localeStore, traceId)
+    return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 或 PUT 请求", traceId)
   }
 
   const mcpOAuthAuthorizeMatch = url.pathname.match(
@@ -1077,6 +1096,76 @@ function capabilitiesFor(mcp: McpPort | undefined) {
   )
 }
 
+/**
+ * 返回当前全局语言及其安全的公开 Prompt 元数据。
+ *
+ * @param localeStore - 全局语言持久化端口
+ * @param traceId - 当前请求链路标识
+ * @returns 当前语言的版本化 JSON 响应
+ */
+async function getLocale(localeStore: NexumLocaleStore, traceId: string): Promise<Response> {
+  try {
+    return jsonResponse({ data: toLocaleResponse(await localeStore.get()) }, traceId)
+  } catch {
+    return errorResponse(500, "NEXUM_LOCALE_STORAGE_FAILED", "语言设置读取失败", traceId)
+  }
+}
+
+/**
+ * 校验并更新全局语言；已创建 Session 的 Prompt 快照不会被修改。
+ *
+ * @param request - 包含 locale 的 JSON 请求
+ * @param localeStore - 全局语言持久化端口
+ * @param traceId - 当前请求链路标识
+ * @returns 更新后的语言响应或 caller-safe 错误
+ */
+async function updateLocale(request: Request, localeStore: NexumLocaleStore, traceId: string): Promise<Response> {
+  const payload = await readJsonRequest(request)
+  if (!isRecord(payload) || typeof payload.locale !== "string") {
+    return errorResponse(400, NEXUM_INVALID_LOCALE, "locale 必须是 zh-CN、en-US 或 ja-JP", traceId)
+  }
+
+  try {
+    await localeStore.set(requireNexumLocale(payload.locale))
+    return jsonResponse({ data: toLocaleResponse(await localeStore.get()) }, traceId)
+  } catch (error) {
+    if (error instanceof NexumLocaleError) {
+      return errorResponse(400, NEXUM_INVALID_LOCALE, "locale 必须是 zh-CN、en-US 或 ja-JP", traceId)
+    }
+    return errorResponse(500, "NEXUM_LOCALE_STORAGE_FAILED", "语言设置保存失败", traceId)
+  }
+}
+
+/**
+ * 把 Core Prompt Profile 限制为可对外发布的语言元数据。
+ *
+ * @param locale - 已在边界处校验过的语言
+ * @returns 不含内部 systemPrompt 的协议响应
+ */
+function toLocaleResponse(locale: NexumLocale): NexumLocaleResponse {
+  const profile = createNexumPromptProfile(locale)
+  return {
+    locale,
+    promptProfile: toPublicPromptProfile(profile),
+  }
+}
+
+/**
+ * 删除内部 systemPrompt，避免把运行时注入模板暴露给 HTTP 客户端。
+ *
+ * @param profile - Core 生成的完整 Prompt Profile
+ * @returns 可安全序列化的公开 Profile
+ */
+function toPublicPromptProfile(profile: ReturnType<typeof createNexumPromptProfile>): NexumPromptProfile {
+  return {
+    version: profile.version,
+    locale: profile.locale,
+    displayName: profile.displayName,
+    outputLanguage: profile.outputLanguage,
+    reasoningLanguage: profile.reasoningLanguage,
+  }
+}
+
 async function listMcpServers(mcp: McpPort | undefined, traceId: string): Promise<Response> {
   if (!mcp) return mcpUnavailable(traceId)
   return jsonResponse({ data: await mcp.listServers() }, traceId)
@@ -1386,6 +1475,7 @@ function toPublicSession(session: SessionRecord) {
     mode: session.mode ?? "build",
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
+    ...(session.promptProfile ? { promptProfile: toPublicPromptProfile(session.promptProfile) } : {}),
   } as const
 }
 

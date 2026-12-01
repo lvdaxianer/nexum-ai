@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   NEXUM_DEFAULT_ROLE_PROMPT,
+  createNexumPromptProfile,
   NexumSessionError,
   type NexumCodingLoopInput,
   type MessageStore,
@@ -1347,6 +1348,7 @@ test("completes a function-calling task after an allow-once permission reply", a
   expect(modelRequests).toHaveLength(2)
   expect(modelRequests[1]?.messages).toEqual([
     { role: "system", content: NEXUM_DEFAULT_ROLE_PROMPT },
+    { role: "system", content: createNexumPromptProfile("zh-CN").systemPrompt },
     { role: "user", content: "请写入 notes.txt" },
     {
       role: "assistant",
@@ -1694,6 +1696,7 @@ test("serves Question replies and streams tool plus context compaction completio
   expect(completionText).toContain('"type":"context.compaction.started"')
   expect(completionText).toContain('"type":"context.compaction.completed"')
   expect(prompts[2]?.messages).toEqual([
+    { role: "system", content: createNexumPromptProfile("zh-CN").systemPrompt, sourceID: "runtime:language-profile" },
     { role: "system", content: "Context summary:\nQuestion 与工具链已完成", sourceID: "context:summary" },
   ])
   await reader.cancel()

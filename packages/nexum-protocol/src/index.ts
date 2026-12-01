@@ -1,12 +1,15 @@
 export const NEXUM_PROTOCOL_VERSION = "nexum.runtime.v1" as const
 export const NEXUM_API_PREFIX = "/api/nexum" as const
 export const NEXUM_EXPERIMENTAL_API_PREFIX = "/api/experimental/nexum" as const
+export const NEXUM_DEFAULT_LOCALE = "zh-CN" as const
+export const NEXUM_SUPPORTED_LOCALES = ["zh-CN", "en-US", "ja-JP"] as const
 export const NEXUM_MULTIMODAL_UNSUPPORTED = "NEXUM_MULTIMODAL_UNSUPPORTED" as const
 export const NEXUM_ATTACHMENT_INTERPRETATION_FAILED = "NEXUM_ATTACHMENT_INTERPRETATION_FAILED" as const
 export const NEXUM_RUN_TIMEOUT = "NEXUM_RUN_TIMEOUT" as const
 export const NEXUM_RUN_CANCELLED = "NEXUM_RUN_CANCELLED" as const
 export const NEXUM_SESSION_DISCONNECTED = "NEXUM_SESSION_DISCONNECTED" as const
 export const NEXUM_TRANSPORT_ERROR = "NEXUM_TRANSPORT_ERROR" as const
+export const NEXUM_INVALID_LOCALE = "NEXUM_INVALID_LOCALE" as const
 export const NEXUM_ERROR_CODES = [
   NEXUM_MULTIMODAL_UNSUPPORTED,
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
@@ -14,9 +17,29 @@ export const NEXUM_ERROR_CODES = [
   NEXUM_RUN_CANCELLED,
   NEXUM_SESSION_DISCONNECTED,
   NEXUM_TRANSPORT_ERROR,
+  NEXUM_INVALID_LOCALE,
 ] as const
 
 export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
+
+export type NexumLocale = (typeof NEXUM_SUPPORTED_LOCALES)[number]
+
+export type NexumPromptProfile = {
+  readonly version: "1"
+  readonly locale: NexumLocale
+  readonly displayName: string
+  readonly outputLanguage: string
+  readonly reasoningLanguage: string
+}
+
+export type NexumLocaleInput = {
+  readonly locale: NexumLocale
+}
+
+export type NexumLocaleResponse = {
+  readonly locale: NexumLocale
+  readonly promptProfile: NexumPromptProfile
+}
 
 export type JsonObject = Record<string, unknown>
 
@@ -266,6 +289,7 @@ export type NexumSession = {
   readonly mode: NexumAgentMode
   readonly createdAt: string
   readonly updatedAt: string
+  readonly promptProfile?: NexumPromptProfile
 }
 
 export type NexumSessionDeleteResult = {
