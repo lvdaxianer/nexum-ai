@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { Nexum } from "@nexum/client"
-import { ChatSurface } from "@nexum/chat-surface"
+import { ChatSurface, chatSurfaceText } from "@nexum/chat-surface"
 import { Drawer } from "./drawer"
 import { ConfirmDialog } from "./confirm-dialog"
 import { mergeSessionSnapshot, mergeSessionStatus } from "./session-state"
@@ -13,8 +13,10 @@ import type {
   NexumModelProbe,
   NexumRolePrompt,
   NexumSession,
+  NexumLocale,
   NexumSkill,
 } from "@nexum/client"
+import { localeDisplayName, sessionLocale } from "./locale-state"
 
 type SessionSummary = NexumSession
 type ModelProbeResult = NexumModelProbe
@@ -53,6 +55,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [directory, setDirectory] = createSignal("")
   const [sessionID, setSessionID] = createSignal("")
   const [sessions, setSessions] = createSignal<SessionSummary[]>([])
+  const [locale, setLocale] = createSignal<NexumLocale>("zh-CN")
+  const [localeBusy, setLocaleBusy] = createSignal(false)
+  const [localeError, setLocaleError] = createSignal("")
   const [modelSaveBusy, setModelSaveBusy] = createSignal(false)
   const [sessionBusy, setSessionBusy] = createSignal(false)
   const [agentModeBusy, setAgentModeBusy] = createSignal(false)
@@ -125,6 +130,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   })
 
   onMount(async () => {
+    await loadLocale()
     const active = await client.experimental.nexum.model.get().catch(() => undefined)
     if (active?.data) {
       setBaseUrl(active.data.baseUrl)
@@ -137,6 +143,36 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     await Promise.all([restoreSession().catch(() => undefined), loadSkills(), loadRolePrompt(), loadModelDefinitions()])
     if (!active) setNotice("Nexum API 尚未连接")
   })
+
+  async function loadLocale() {
+    if (localeBusy()) return
+    setLocaleBusy(true)
+    try {
+      const result = await client.experimental.nexum.locale.get()
+      setLocale(result.data.locale)
+      setLocaleError("")
+    } catch (error) {
+      setLocaleError(messageFrom(error, chatSurfaceText(locale(), "languageChangeFailed")))
+    } finally {
+      setLocaleBusy(false)
+    }
+  }
+
+  async function updateLocale(next: NexumLocale) {
+    if (next === locale() || localeBusy()) return
+    const previous = locale()
+    setLocaleBusy(true)
+    setLocaleError("")
+    try {
+      const result = await client.experimental.nexum.locale.update({ locale: next })
+      setLocale(result.data.locale)
+    } catch (error) {
+      setLocale(previous)
+      setLocaleError(messageFrom(error, chatSurfaceText(previous, "languageChangeFailed")))
+    } finally {
+      setLocaleBusy(false)
+    }
+  }
 
   onMount(() => {
     mcpPollingActive = true
@@ -1051,6 +1087,31 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
           <Show when={visionModelDefinition()}>
             {(definition) => <span class="model-chip model-chip-vision">图片解析 · {definition().model}</span>}
           </Show>
+          <label class="model-chip locale-chip">
+            <span>{chatSurfaceText(locale(), "language")}</span>
+            <select
+              aria-label={chatSurfaceText(locale(), "language")}
+              value={locale()}
+              disabled={localeBusy()}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                if (next === "zh-CN" || next === "en-US" || next === "ja-JP") void updateLocale(next)
+              }}
+            >
+              <option value="zh-CN">{localeDisplayName("zh-CN", locale())}</option>
+              <option value="en-US">{localeDisplayName("en-US", locale())}</option>
+              <option value="ja-JP">{localeDisplayName("ja-JP", locale())}</option>
+            </select>
+          </label>
+          <Show when={localeBusy()}>
+            <span class="sr-only" role="status" aria-live="polite">{chatSurfaceText(locale(), "languageUpdating")}</span>
+          </Show>
+          <Show when={localeError()}>
+            <span class="field-error locale-error" role="status" aria-live="polite">
+              {localeError()}
+              <button class="text-button" type="button" disabled={localeBusy()} onClick={() => void loadLocale()}>{chatSurfaceText(locale(), "retry")}</button>
+            </span>
+          </Show>
         </div>
 
         <nav class="side-nav" aria-label="主导航">
@@ -1694,6 +1755,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                       <span class="session-item-pills">
                         <span class={`session-mode-pill session-mode-${session.mode}`}>{agentModeLabel(session.mode)}</span>
                         <span class={`session-status-pill session-status-${session.status}`}>{session.status}</span>
+                        <span class="session-status-pill">{localeDisplayName(sessionLocale(session), locale())}</span>
                       </span>
                     </span>
                     <small class="session-item-directory">{session.directory}</small>
@@ -1793,11 +1855,15 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
           </button>
         </div>
         <section class="main-grid chat-surface-host">
+          <Show when={currentSession()}>
+            {(session) => <div class="session-locale-indicator" role="status">{chatSurfaceText(locale(), "sessionPromptLanguage", { value: localeDisplayName(sessionLocale(session()), locale()) })}</div>}
+          </Show>
           <ChatSurface
             sessionID={sessionID()}
             client={{ baseUrl: apiBaseUrl }}
             title={currentSessionTitle()}
             theme={WORKBENCH_THEME}
+            locale={locale()}
             model={savedModel() || undefined}
             composerDisabledHint={savedModel() ? undefined : "尚未配置全局模型，请先在左侧「模型配置」保存模型服务"}
             onSessionStatusChange={(id, status) => setSessions((current) => mergeSessionStatus(current, id, status))}

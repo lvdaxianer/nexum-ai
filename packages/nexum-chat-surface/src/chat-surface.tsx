@@ -20,6 +20,7 @@ import { Marked } from "marked"
 import DOMPurify from "dompurify"
 import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, parseAttachmentFile, validateAttachmentFile } from "./attachment-context"
 import type { AttachmentContext } from "./attachment-context"
+import { chatSurfaceText, normalizeChatSurfaceLocale, type ChatSurfaceCopyKey } from "./i18n"
 
 type ChatStatus = "streaming" | "running" | "waiting" | "completed" | "failed" | "cancelled"
 type PermissionRequest = NexumPermission
@@ -126,6 +127,8 @@ export type ChatSurfaceProps = {
   readonly showHeader?: boolean
   /** 强制组件使用指定主题，不设置则使用默认亮色。 */
   readonly theme?: ChatSurfaceTheme
+  /** 当前 UI locale；不改变 Session 已保存的 Prompt Profile。 */
+  readonly locale?: string
   /** 宿主注入输入栏的扩展内容（如权限模式入口），渲染在发送键左侧。 */
   readonly composerExtras?: JSX.Element
   /**
@@ -159,12 +162,12 @@ export const CHAT_TABLE_MAX_BYTES = ATTACHMENT_LIMITS.tableBytes
 const permissionModeOptions: ReadonlyArray<{
   readonly value: ChatPermissionMode
   readonly icon: string
-  readonly label: string
-  readonly description: string
+  readonly labelKey: "permissionAsk" | "permissionBalanced" | "permissionFull"
+  readonly descriptionKey: "permissionAskDescription" | "permissionBalancedDescription" | "permissionFullDescription"
 }> = [
-  { value: "ask", icon: "✋", label: "每次询问", description: "所有工具调用都逐次请求批准" },
-  { value: "balanced", icon: "🛡", label: "智能审批", description: "常规操作直接执行，仅风险操作请求批准" },
-  { value: "full", icon: "⚡", label: "完全访问", description: "不再弹审批，危险操作仍由 Core 拦截询问" },
+  { value: "ask", icon: "✋", labelKey: "permissionAsk", descriptionKey: "permissionAskDescription" },
+  { value: "balanced", icon: "🛡", labelKey: "permissionBalanced", descriptionKey: "permissionBalancedDescription" },
+  { value: "full", icon: "⚡", labelKey: "permissionFull", descriptionKey: "permissionFullDescription" },
 ]
 const CHAT_FILE_CONTEXT_START = "【本地上传文件上下文开始】"
 const CHAT_FILE_CONTEXT_END = "【本地上传文件上下文结束】"
@@ -238,6 +241,13 @@ function MarkdownView(props: { readonly content: string; readonly class?: string
 /** 完整的、以 Session 为边界的可嵌入聊天组件。 */
 export function ChatSurface(props: ChatSurfaceProps) {
   const adapter = props.adapter ?? createChatProtocolAdapter(props.client)
+  const locale = () => normalizeChatSurfaceLocale(props.locale)
+  const copy = (key: ChatSurfaceCopyKey, values?: Readonly<Record<string, string | number>>) => chatSurfaceText(locale(), key, values)
+  const permissionOptions = () => permissionModeOptions.map((option) => ({
+    ...option,
+    label: copy(option.labelKey),
+    description: copy(option.descriptionKey),
+  }))
   const [prompt, setPrompt] = createSignal("")
   const [status, setStatus] = createSignal<SurfaceStatus>("no session")
   const [chatItems, setChatItems] = createSignal<ChatItem[]>([])
@@ -355,8 +365,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
       void connectEvents(id, currentLifecycle, state.lastSequence)
     } catch (error) {
       if (!isCurrent(id, currentLifecycle)) return
-      setHistoryError(messageFrom(error, "聊天数据加载失败，请重试"))
-      setNotice(messageFrom(error, "聊天数据加载失败，请重试"))
+      setHistoryError(messageFrom(error, copy("historyLoadFailed")))
+      setNotice(messageFrom(error, copy("historyLoadFailed")))
     } finally {
       if (isCurrent(id, currentLifecycle)) setHistoryLoading(false)
     }
@@ -369,7 +379,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       if (isCurrent(id, currentLifecycle) && loadSequence === skillLoadSequence) setSkills(nextSkills)
     } catch (error) {
       if (isCurrent(id, currentLifecycle) && loadSequence === skillLoadSequence) {
-        setNotice(messageFrom(error, "Skill 列表加载失败"))
+        setNotice(messageFrom(error, copy("skillsLoadFailed")))
       }
     }
   }
@@ -381,7 +391,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       setPermissions([...state.pendingPermissions])
       setQuestions([...state.pendingQuestions])
     } catch (error) {
-      if (id === props.sessionID) setNotice(messageFrom(error, "交互请求状态刷新失败"))
+      if (id === props.sessionID) setNotice(messageFrom(error, copy("interactionRefreshFailed")))
     }
   }
 
@@ -409,13 +419,13 @@ export function ChatSurface(props: ChatSurfaceProps) {
           if (typeof data.contextTokens === "number") setContextTokens(data.contextTokens)
           continue
         }
-        setChatItems((current) => projectChatEvent(current, event))
+        setChatItems((current) => projectChatEvent(current, event, locale()))
         applyEventState(event, id, currentLifecycle)
       }
       if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) scheduleReconnect(id, currentLifecycle)
     } catch (error) {
       if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) {
-        setNotice(messageFrom(error, "事件流已断开"))
+        setNotice(messageFrom(error, copy("eventDisconnected")))
         scheduleReconnect(id, currentLifecycle)
       }
     } finally {
@@ -437,7 +447,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setPermissions([...state.pendingPermissions])
     setQuestions([...state.pendingQuestions])
     setAgentMode(state.session.mode === "plan" ? "plan" : "build")
-    setChatItems((current) => mergePendingChatItems(current, state))
+    setChatItems((current) => mergePendingChatItems(current, state, locale()))
   }
 
   /** 组件内置控制组：adapter 提供对应能力即默认渲染，宿主可经 props 接管或整体改用 composerExtras。 */
@@ -459,7 +469,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       setAgentMode(mode)
       setModeError("")
     } catch (error) {
-      setModeError(messageFrom(error, "Agent 模式切换失败，请稍后重试"))
+      setModeError(messageFrom(error, copy("modeChangeFailed")))
     } finally {
       setInternalModeBusy(false)
     }
@@ -474,7 +484,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       setPermissionExtraGrants(snapshot.extraGrants)
       setPermissionError("")
     } catch (error) {
-      setPermissionError(messageFrom(error, "权限策略加载失败，请检查 Nexum Service"))
+      setPermissionError(messageFrom(error, copy("permissionLoadFailed")))
     }
   }
 
@@ -487,7 +497,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       await refreshPermissionMode()
       setPermissionOpen(false)
     } catch (error) {
-      setPermissionError(messageFrom(error, "权限模式保存失败，请重试"))
+      setPermissionError(messageFrom(error, copy("permissionSaveFailed")))
     } finally {
       setPermissionBusy(false)
     }
@@ -503,7 +513,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setHistoryBefore(history.nextBefore)
     setHistorySnapshot(history.snapshotID)
     setHistoryHasMore(history.hasMore)
-    setChatItems((current) => mergeHistoryItems(current, historyItemsFromMessages(history.messages)))
+    setChatItems((current) => mergeHistoryItems(current, historyItemsFromMessages(history.messages, locale())))
   }
 
   function resetState(id: string) {
@@ -562,7 +572,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         setCanCancel(false)
         setContinueAvailable(result === "failed")
         setContinueBusy(false)
-        setNotice(result === "failed" ? "本轮运行失败，可以继续运行" : result === "completed" ? "本轮运行已完成" : "本轮运行已取消")
+        setNotice(result === "failed" ? copy("runFailedContinue") : result === "completed" ? copy("runCompleted") : copy("runCancelled"))
         props.onSessionStatusChange?.(id, result)
       }
     }
@@ -616,7 +626,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       void loadSkills(id, currentLifecycle)
       props.onSkillUpdated?.()
     }
-    if (event.type === "skill.failed") setNotice("Skill 激活失败，请检查状态和权限")
+    if (event.type === "skill.failed") setNotice(copy("skillActivationFailed"))
   }
 
   async function loadEarlierHistory(element: HTMLDivElement) {
@@ -631,13 +641,13 @@ export function ChatSurface(props: ChatSurfaceProps) {
       if (id !== props.sessionID) return
       setHistoryBefore(history.nextBefore)
       setHistoryHasMore(history.hasMore)
-      setChatItems((current) => mergeHistoryItems(current, historyItemsFromMessages(history.messages)))
+      setChatItems((current) => mergeHistoryItems(current, historyItemsFromMessages(history.messages, locale())))
       queueMicrotask(() => (element.scrollTop += element.scrollHeight - previousHeight))
     } catch (error) {
       if (isSnapshotError(error)) {
         setHistoryBefore(undefined)
         setHistoryHasMore(false)
-      } else setHistoryError(messageFrom(error, "历史对话加载失败，请重试"))
+      } else setHistoryError(messageFrom(error, copy("historyLoadError")))
     } finally {
       setHistoryLoading(false)
     }
@@ -658,7 +668,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setChatItems((current) => [
       ...current,
       { ...userChatItem(message.text, `user:${Date.now()}:${promptSequence++}`, formatLocalTime(), selectedSkills, attachmentName), at: sentAt },
-      { ...thinkingChatItem(thinkingID), at: sentAt },
+      { ...thinkingChatItem(thinkingID, locale()), at: sentAt },
     ])
     setActiveSkillIDs(selectedSkills.map((skill) => skill.id))
     setStatus("running")
@@ -670,7 +680,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       setSelectedSkillReferences([])
       setActiveSkillIDs([])
       clearFileContext()
-      setNotice("消息已提交，等待运行事件")
+      setNotice(copy("messageSubmitted"))
       // Prompt admission can race the initial SSE subscription; replay from the last known sequence.
       void connectEvents(id)
       void refreshPending(id)
@@ -680,8 +690,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
     } catch (error) {
       setStatus("failed")
       setCanCancel(false)
-      setChatItems((current) => [...current.filter((item) => item.id !== thinkingID), { ...failureChatItem(messageFrom(error, "消息发送失败")), at: Date.now() }])
-      setNotice(messageFrom(error, "消息发送失败，请重试"))
+      setChatItems((current) => [...current.filter((item) => item.id !== thinkingID), { ...failureChatItem(messageFrom(error, copy("messageSendFailed")), locale()), at: Date.now() }])
+      setNotice(messageFrom(error, copy("messageSendFailed")))
     } finally {
       setBusy(false)
     }
@@ -708,11 +718,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setFileBusy(true)
     try {
       setAttachment(await parseAttachmentFile(file))
-      setNotice(`已读取附件：${file.name}`)
+      setNotice(copy("attachedFile", { name: file.name }))
     } catch (error) {
       setAttachment(undefined)
-      setFileError(messageFrom(error, "附件读取失败，请重试"))
-      setNotice("附件读取失败，请重试")
+      setFileError(messageFrom(error, copy("attachmentReadFailed")))
+      setNotice(copy("attachmentReadFailed"))
     } finally {
       setFileBusy(false)
     }
@@ -755,12 +765,12 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setCanCancel(true)
     try {
       await adapter.continueRun(id)
-      setNotice("正在继续运行")
+      setNotice(copy("continueRun"))
     } catch (error) {
       setContinueBusy(false)
       setStatus("failed")
       setCanCancel(false)
-      setNotice(messageFrom(error, "继续运行失败，请重试"))
+      setNotice(messageFrom(error, copy("continueFailed")))
     }
   }
 
@@ -772,10 +782,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
       await adapter.cancelRun(id)
       setStatus("cancelled")
       setCanCancel(false)
-      setNotice("已请求取消运行")
+      setNotice(copy("cancelRun"))
     } catch (error) {
       setCancelBusy(false)
-      setNotice(messageFrom(error, "取消运行失败，请重试"))
+      setNotice(messageFrom(error, copy("cancelFailed")))
     } finally {
       setCancelConfirmOpen(false)
     }
@@ -788,16 +798,16 @@ export function ChatSurface(props: ChatSurfaceProps) {
     try {
       await adapter.replyPermission({ sessionID: id, requestID, decision })
       setPermissions((current) => current.filter((request) => request.id !== requestID))
-      setChatItems((current) => updateChatItem(current, `permission:${requestID}`, { status: decision === "deny" ? "failed" : "completed", content: decision === "deny" ? "权限已拒绝" : "权限已通过" }))
+      setChatItems((current) => updateChatItem(current, `permission:${requestID}`, { status: decision === "deny" ? "failed" : "completed", content: decision === "deny" ? copy("deny") : copy("completed") }))
       setNotice(
         decision === "deny"
-          ? "权限已拒绝"
+          ? copy("deny")
           : decision === "allow_always"
-            ? "已保存全局「始终允许」策略"
-            : "权限已通过",
+            ? copy("allowAlways")
+            : copy("completed"),
       )
     } catch (error) {
-      setNotice(messageFrom(error, "权限处理失败，请重试"))
+      setNotice(messageFrom(error, copy("permissionFailed")))
     } finally {
       setPendingDecisionID("")
     }
@@ -826,10 +836,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
       const answers = questionAnswers()[request.id] ?? request.questions.map(() => [])
       await adapter.replyQuestion({ sessionID: id, requestID: request.id, answers })
       setQuestions((current) => current.filter((item) => item.id !== request.id))
-      setChatItems((current) => updateChatItem(current, `question:${request.id}`, { status: "completed", content: "补充信息已提交" }))
-      setNotice("补充信息已提交，运行继续")
+      setChatItems((current) => updateChatItem(current, `question:${request.id}`, { status: "completed", content: copy("questionSubmitted") }))
+      setNotice(copy("questionSubmitted"))
     } catch (error) {
-      setNotice(messageFrom(error, "补充信息提交失败，请重试"))
+      setNotice(messageFrom(error, copy("questionReplyFailed")))
     } finally {
       setBusy(false)
     }
@@ -842,10 +852,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
     try {
       await adapter.cancelQuestion({ sessionID: id, requestID })
       setQuestions((current) => current.filter((request) => request.id !== requestID))
-      setChatItems((current) => updateChatItem(current, `question:${requestID}`, { status: "cancelled", content: "补充信息已取消" }))
-      setNotice("已取消补充信息")
+      setChatItems((current) => updateChatItem(current, `question:${requestID}`, { status: "cancelled", content: copy("questionCancelled") }))
+      setNotice(copy("questionCancelled"))
     } catch (error) {
-      setNotice(messageFrom(error, "取消补充信息失败，请重试"))
+      setNotice(messageFrom(error, copy("questionCancelFailed")))
     } finally {
       setPendingQuestionID("")
     }
@@ -919,67 +929,67 @@ export function ChatSurface(props: ChatSurfaceProps) {
       <div class="nexum-chat-body-wrap">
         <div class="nexum-chat-body conversation-body" ref={(element) => (conversationBody = element)} onScroll={(event) => handleScroll(event.currentTarget)}>
           <div class="nexum-chat-stream" role="log" aria-live="polite">
-            <Show when={historyLoading()}><div class="nexum-chat-load-status" role="status">正在加载聊天…</div></Show>
+            <Show when={historyLoading()}><div class="nexum-chat-load-status" role="status">{copy("loadingChat")}</div></Show>
             <Show when={historyError()}>
-              <div class="nexum-chat-error" role="alert"><span>{historyError()}</span><button type="button" onClick={() => void initialize(props.sessionID, lifecycle)}>重试</button></div>
+              <div class="nexum-chat-error" role="alert"><span>{historyError()}</span><button type="button" onClick={() => void initialize(props.sessionID, lifecycle)}>{copy("retry")}</button></div>
             </Show>
-            <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? "Session 已就绪" : "等待 Session"}</strong><p>{props.sessionID ? "在下方输入第一个任务，Agent 的输出会实时显示在这里。" : "宿主传入 sessionID 后即可开始聊天。"}</p></div>}>
-              <For each={orderChatItems(chatItems())}>{(item) => <ChatItemView item={item} isNew={markItemNew(item.id)} />}</For>
+            <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? copy("sessionReady") : copy("waitingSession")}</strong><p>{props.sessionID ? copy("sessionReadyHint") : copy("waitingSessionHint")}</p></div>}>
+              <For each={orderChatItems(chatItems())}>{(item) => <ChatItemView item={item} isNew={markItemNew(item.id)} locale={locale()} />}</For>
             </Show>
           </div>
         </div>
         <Show when={!followTail()}>
-          <button type="button" class="nexum-chat-jump" onClick={jumpToBottom} aria-label="回到底部">↓ 回到底部</button>
+          <button type="button" class="nexum-chat-jump" onClick={jumpToBottom} aria-label={copy("jumpBottom")}>↓ {copy("jumpBottom")}</button>
         </Show>
       </div>
 
       <Show when={permissions().length > 0}>
         <section class="nexum-chat-requests" data-testid="prompt-permission" aria-live="assertive">
           <div class="nexum-chat-request-title">
-            <strong>需要权限确认</strong>
+            <strong>{copy("permissionTitle")}</strong>
             <span>
-              {permissions().length} 条
+              {permissions().length}
               <Show when={props.onOpenPermissionSettings}>
-                <> · <button type="button" class="nexum-chat-request-settings" onClick={() => openPermissionSettings()}>权限设置</button></>
+                <> · <button type="button" class="nexum-chat-request-settings" onClick={() => openPermissionSettings()}>{copy("permissionSettings")}</button></>
               </Show>
             </span>
           </div>
-          <For each={permissions()}>{(request) => <div class="nexum-chat-request"><div><strong title={request.resource}>{request.action} · {request.resource}</strong><small title={request.reason}>{request.reason}</small></div><div class="nexum-chat-request-actions" data-testid="permission-actions"><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_once")}>{pendingDecisionID() === request.id ? "处理中…" : "允许一次"}</button><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_always")}>始终允许</button><button class="is-danger" disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "deny")}>拒绝</button></div></div>}</For>
+          <For each={permissions()}>{(request) => <div class="nexum-chat-request"><div><strong title={request.resource}>{request.action} · {request.resource}</strong><small title={request.reason}>{request.reason}</small></div><div class="nexum-chat-request-actions" data-testid="permission-actions"><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_once")}>{pendingDecisionID() === request.id ? copy("processing") : copy("allowOnce")}</button><button disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "allow_always")}>{copy("allowAlways")}</button><button class="is-danger" disabled={Boolean(pendingDecisionID())} onClick={() => void decide(request.id, "deny")}>{copy("deny")}</button></div></div>}</For>
         </section>
       </Show>
 
       <Show when={questions().length > 0}>
-        <section class="nexum-chat-requests" aria-live="assertive"><div class="nexum-chat-request-title"><strong>需要补充信息</strong><span>{questions().length} 条</span></div><For each={questions()}>{(request) => <div class="nexum-chat-question"><div class="nexum-chat-question-head"><strong>{request.id}</strong><button type="button" onClick={() => void cancelQuestion(request.id)} disabled={pendingQuestionID() === request.id}>{pendingQuestionID() === request.id ? "取消中…" : "取消"}</button></div><For each={request.questions}>{(question, questionIndex) => <div class="nexum-chat-question-block"><strong>{question.question}</strong><div class="nexum-chat-options"><For each={question.options}>{(option) => <button type="button" classList={{ "is-selected": questionAnswers()[request.id]?.[questionIndex()]?.includes(option.label) }} aria-pressed={questionAnswers()[request.id]?.[questionIndex()]?.includes(option.label)} onClick={() => chooseAnswer(request, questionIndex(), option.label)}><span>{option.label}</span><small>{option.description}</small></button>}</For></div></div>}</For><button type="button" class="nexum-chat-primary" disabled={busy()} onClick={() => void replyQuestion(request)}>{busy() ? "提交中…" : "提交回答"}</button></div>}</For></section>
+        <section class="nexum-chat-requests" aria-live="assertive"><div class="nexum-chat-request-title"><strong>{copy("questionTitle")}</strong><span>{questions().length}</span></div><For each={questions()}>{(request) => <div class="nexum-chat-question"><div class="nexum-chat-question-head"><strong>{request.id}</strong><button type="button" onClick={() => void cancelQuestion(request.id)} disabled={pendingQuestionID() === request.id}>{pendingQuestionID() === request.id ? copy("cancelling") : copy("cancel")}</button></div><For each={request.questions}>{(question, questionIndex) => <div class="nexum-chat-question-block"><strong>{question.question}</strong><div class="nexum-chat-options"><For each={question.options}>{(option) => <button type="button" classList={{ "is-selected": questionAnswers()[request.id]?.[questionIndex()]?.includes(option.label) }} aria-pressed={questionAnswers()[request.id]?.[questionIndex()]?.includes(option.label)} onClick={() => chooseAnswer(request, questionIndex(), option.label)}><span>{option.label}</span><small>{option.description}</small></button>}</For></div></div>}</For><button type="button" class="nexum-chat-primary" disabled={busy()} onClick={() => void replyQuestion(request)}>{busy() ? copy("submitting") : copy("submitAnswer")}</button></div>}</For></section>
       </Show>
 
       <div class="nexum-chat-composer">
         <div class="nexum-chat-composer-inner">
-          <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label="Skill 建议"><For each={skillSuggestions()}>{(skill, index) => <button type="button" role="option" classList={{ "is-active": index() === activeSuggestion() % skillSuggestions().length }} aria-selected={index() === activeSuggestion() % skillSuggestions().length} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span class="nexum-chat-suggestion-name">@{skill.id}</span><small class="nexum-chat-suggestion-desc">{skill.description}</small></button>}</For></div></Show>
+          <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label={copy("skillSuggestions")}><For each={skillSuggestions()}>{(skill, index) => <button type="button" role="option" classList={{ "is-active": index() === activeSuggestion() % skillSuggestions().length }} aria-selected={index() === activeSuggestion() % skillSuggestions().length} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span class="nexum-chat-suggestion-name">@{skill.id}</span><small class="nexum-chat-suggestion-desc">{skill.description}</small></button>}</For></div></Show>
           <div class="nexum-chat-composer-card">
             <Show when={attachment() || fileBusy() || fileError()}>
               <div class="nexum-chat-file-status" aria-live="polite">
                 <Show when={fileBusy()}>
-                  <span class="nexum-chat-file-chip is-busy"><span class="nexum-chat-file-icon" aria-hidden="true">📎</span>正在解析附件…</span>
+                  <span class="nexum-chat-file-chip is-busy"><span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{copy("parsingAttachment")}</span>
                 </Show>
                 <Show when={!fileBusy() && attachment()}>
                   {(file) => (
                     <span class="nexum-chat-file-chip">
                       <span class="nexum-chat-file-icon" aria-hidden="true">{file().kind === "image" ? "🖼️" : "📄"}</span>
                       <span class="nexum-chat-file-name" title={file().name}>{file().name}</span>
-                      <button type="button" class="nexum-chat-file-remove" aria-label="移除附件" title="移除附件" onClick={clearFileContext} disabled={busy() || inputLocked()}>✕</button>
+                      <button type="button" class="nexum-chat-file-remove" aria-label={copy("removeAttachment")} title={copy("removeAttachment")} onClick={clearFileContext} disabled={busy() || inputLocked()}>✕</button>
                     </span>
                   )}
                 </Show>
                 <Show when={!fileBusy() && fileError()}>
                   <span class="nexum-chat-file-error" role="alert">{fileError()}</span>
-                  <button type="button" class="nexum-chat-file-retry" onClick={retryAttachment} disabled={busy() || inputLocked() || !attachmentFile()}>重试</button>
+                  <button type="button" class="nexum-chat-file-retry" onClick={retryAttachment} disabled={busy() || inputLocked() || !attachmentFile()}>{copy("retry")}</button>
                 </Show>
               </div>
             </Show>
-            <Show when={activeSkillIDs().length > 0}><div class="nexum-chat-active-skills"><span>已附加</span><For each={activeSkillIDs()}>{(id) => <span class="nexum-chat-chip skill-chip">@{id}<button type="button" class="nexum-chat-file-remove" aria-label={`移除 Skill ${id}`} title="移除 Skill" disabled={busy() || inputLocked()} onClick={() => removeActiveSkill(id)}>✕</button></span>}</For></div></Show>
+            <Show when={activeSkillIDs().length > 0}><div class="nexum-chat-active-skills"><span>{copy("attached")}</span><For each={activeSkillIDs()}>{(id) => <span class="nexum-chat-chip skill-chip">@{id}<button type="button" class="nexum-chat-file-remove" aria-label={`${copy("removeSkill")} ${id}`} title={copy("removeSkill")} disabled={busy() || inputLocked()} onClick={() => removeActiveSkill(id)}>✕</button></span>}</For></div></Show>
             <div class="nexum-chat-composer-top">
               <Show when={props.model ?? adapterModel()}>
-                <span class="nexum-chat-model" title={`当前模型：${props.model ?? adapterModel()}`}>
+                <span class="nexum-chat-model" title={copy("currentModel", { value: props.model ?? adapterModel() ?? "" })}>
                   <span aria-hidden="true">◈</span>
                   {props.model ?? adapterModel()}
                 </span>
@@ -991,14 +1001,14 @@ export function ChatSurface(props: ChatSurfaceProps) {
                 <div class="nexum-chat-controls">
                   <div class="nexum-chat-controls-row">
                     <Show when={supportsModeControl()}>
-                      <span class={`nexum-chat-mode-badge mode-${effectiveMode()}`} aria-label={`当前 Agent 模式：${effectiveMode() === "plan" ? "Plan" : "Build"}`}>{effectiveMode() === "plan" ? "PLAN" : "BUILD"}</span>
-                      <div class="nexum-chat-mode-toggle" role="group" aria-label="Agent 模式" classList={{ "is-switching": modeBusyNow() }}>
+                      <span class={`nexum-chat-mode-badge mode-${effectiveMode()}`} aria-label={`${copy("agentMode")}: ${effectiveMode() === "plan" ? "Plan" : "Build"}`}>{effectiveMode() === "plan" ? "PLAN" : "BUILD"}</span>
+                      <div class="nexum-chat-mode-toggle" role="group" aria-label={copy("agentMode")} classList={{ "is-switching": modeBusyNow() }}>
                         <button
                           type="button"
                           class="nexum-chat-mode-button"
                           classList={{ "is-active": effectiveMode() === "plan" }}
                           aria-pressed={effectiveMode() === "plan"}
-                          title="Plan：只读取项目或写入计划文件"
+                          title={copy("planTitle")}
                           disabled={modeControlDisabled() || modeBusyNow()}
                           onClick={() => void handleModeChange("plan")}
                         >
@@ -1009,7 +1019,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
                           class="nexum-chat-mode-button"
                           classList={{ "is-active": effectiveMode() === "build" }}
                           aria-pressed={effectiveMode() === "build"}
-                          title="Build：允许按权限策略执行完整任务"
+                          title={copy("buildTitle")}
                           disabled={modeControlDisabled() || modeBusyNow()}
                           onClick={() => void handleModeChange("build")}
                         >
@@ -1021,20 +1031,20 @@ export function ChatSurface(props: ChatSurfaceProps) {
                       </Show>
                     </Show>
                     <Show when={supportsPermissionControl()}>
-                      <button type="button" class="nexum-chat-perm-chip" title="权限设置" onClick={togglePermissionPopover}>
+                      <button type="button" class="nexum-chat-perm-chip" title={copy("permissionSettings")} onClick={togglePermissionPopover}>
                         <span aria-hidden="true">{permissionModeOptions.find((option) => option.value === permissionMode())?.icon ?? "🛡"}</span>
-                        <span class="nexum-chat-perm-label">{permissionModeOptions.find((option) => option.value === permissionMode())?.label ?? "权限策略"}</span>
+                        <span class="nexum-chat-perm-label">{permissionOptions().find((option) => option.value === permissionMode())?.label ?? copy("policyDialog")}</span>
                       </button>
                     </Show>
                   </div>
                   <Show when={permissionOpen()}>
-                    <div class="nexum-chat-policy-pop" role="dialog" aria-label="权限设置">
+                    <div class="nexum-chat-policy-pop" role="dialog" aria-label={copy("policyDialog")}>
                       <div class="nexum-chat-policy-head">
-                        <strong>应如何批准 Agent 操作？</strong>
-                        <button type="button" class="nexum-chat-policy-close" aria-label="关闭权限设置" onClick={() => setPermissionOpen(false)}>✕</button>
+                        <strong>{copy("policyQuestion")}</strong>
+                        <button type="button" class="nexum-chat-policy-close" aria-label={copy("close")} onClick={() => setPermissionOpen(false)}>✕</button>
                       </div>
-                      <div class="nexum-chat-policy-list" role="radiogroup" aria-label="权限模式">
-                        <For each={permissionModeOptions}>{(option) => (
+                      <div class="nexum-chat-policy-list" role="radiogroup" aria-label={copy("policyDialog")}>
+                        <For each={permissionOptions()}>{(option) => (
                           <button
                             type="button"
                             role="radio"
@@ -1056,7 +1066,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
                         )}</For>
                       </div>
                       <Show when={permissionExtraGrants() > 0}>
-                        <p class="nexum-chat-policy-extra">另有 {permissionExtraGrants()} 条来自逐次审批「始终允许」的具体放行规则。</p>
+                        <p class="nexum-chat-policy-extra">{copy("extraGrants", { count: permissionExtraGrants() })}</p>
                       </Show>
                       <Show when={permissionError()}>
                         <p class="nexum-chat-policy-error" role="alert">{permissionError()}</p>
@@ -1066,7 +1076,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
                 </div>
               </Show>
             </div>
-            <textarea aria-label="Coding Prompt" rows={3} value={prompt()} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setActiveSuggestion(0); setSuggestionsDismissed(false); setPrompt(nextValue) }} onKeyDown={(event) => {
+            <textarea aria-label={copy("codingPrompt")} rows={3} value={prompt()} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setActiveSuggestion(0); setSuggestionsDismissed(false); setPrompt(nextValue) }} onKeyDown={(event) => {
               const suggestions = skillSuggestions()
               if (suggestions.length > 0 && !event.isComposing) {
                 if (event.key === "ArrowDown") { event.preventDefault(); setActiveSuggestion((index) => (index + 1) % suggestions.length); return }
@@ -1075,54 +1085,54 @@ export function ChatSurface(props: ChatSurfaceProps) {
                 if (event.key === "Escape") { event.preventDefault(); setSuggestionsDismissed(true); return }
               }
               if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() }
-            }} placeholder={props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复，本轮完成后可继续输入…" : "描述下一步 Coding 任务…")} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+            }} placeholder={props.composerDisabledHint ?? (inputLocked() ? copy("replyingPlaceholder") : copy("promptPlaceholder"))} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
             <div class="nexum-chat-composer-bar prompt-bar">
-              <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={ATTACHMENT_ACCEPT} aria-label="选择文档、表格或图片附件" tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
-              <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label="上传文档、表格或图片附件">
-                <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? "解析中…" : "上传附件"}
+              <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={ATTACHMENT_ACCEPT} aria-label={copy("chooseAttachment")} tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+              <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label={copy("uploadAttachment")}>
+                <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? copy("parsing") : copy("uploadAttachment")}
               </button>
               <span class="nexum-chat-hint" classList={{ "is-blocked": Boolean(props.composerDisabledHint) }}>
-                {props.composerDisabledHint ?? (inputLocked() ? "Agent 正在回复" : (<><span class="hint-enter">Enter 发送<span class="hint-sep"> · </span></span><span class="hint-shift">Shift+Enter 换行 · </span>@ 引用 Skill</>))}
+                {props.composerDisabledHint ?? (inputLocked() ? copy("agentReplying") : (<><span class="hint-enter">{copy("enterSend")}<span class="hint-sep"> · </span></span><span class="hint-shift">{copy("shiftNewline")} · </span>{copy("citeSkill")}</>))}
               </span>
               <Show when={props.sessionID && canCancel()}>
                 <Show
                   when={!cancelConfirmOpen()}
                   fallback={
                     <span class="nexum-chat-confirm">
-                      <span>确认取消运行？</span>
-                      <button type="button" class="is-danger" onClick={() => void cancelRun()} disabled={cancelBusy()}>确认</button>
-                      <button type="button" onClick={() => setCancelConfirmOpen(false)}>返回</button>
+                      <span>{copy("confirmCancelRun")}</span>
+                      <button type="button" class="is-danger" onClick={() => void cancelRun()} disabled={cancelBusy()}>{copy("confirm")}</button>
+                      <button type="button" onClick={() => setCancelConfirmOpen(false)}>{copy("back")}</button>
                     </span>
                   }
                 >
-                  <button type="button" class="nexum-chat-button is-danger" onClick={() => setCancelConfirmOpen(true)}>取消运行</button>
+                  <button type="button" class="nexum-chat-button is-danger" onClick={() => setCancelConfirmOpen(true)}>{copy("cancelRun")}</button>
                 </Show>
               </Show>
-              <button type="button" class="nexum-chat-primary" aria-label="发送 Prompt" disabled={!props.sessionID || !prompt().trim() || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} onClick={() => void sendPrompt()}>{busy() ? "发送中…" : "发送"}</button>
+              <button type="button" class="nexum-chat-primary" aria-label={copy("send")} disabled={!props.sessionID || !prompt().trim() || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} onClick={() => void sendPrompt()}>{busy() ? copy("sending") : copy("send")}</button>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="nexum-chat-footer"><span>{notice()}</span><Show when={contextSources().length > 0}><span>上下文来源 {contextSources().length}</span><For each={contextSources()}>{(source) => <span class="nexum-chat-context-source">{source.path}</span>}</For></Show><Show when={tokenUsage().calls > 0}><span class="nexum-chat-usage">Token {formatTokenCount(tokenUsage().prompt + tokenUsage().completion)} · 输入 {formatTokenCount(tokenUsage().prompt)} · 输出 {formatTokenCount(tokenUsage().completion)}{contextTokens() !== undefined ? ` · 上下文 ~${formatTokenCount(contextTokens() ?? 0)}` : ""}</span></Show><div><span class={`nexum-chat-status-pill pill-${statusPillClass(status())}`}>{statusLabel(status())}</span><Show when={continueAvailable()}><button type="button" class="nexum-chat-button" disabled={continueBusy()} onClick={() => void continueRun()}>继续运行</button></Show></div></div>
+      <div class="nexum-chat-footer"><span>{notice()}</span><Show when={contextSources().length > 0}><span>{copy("contextSources", { count: contextSources().length })}</span><For each={contextSources()}>{(source) => <span class="nexum-chat-context-source">{source.path}</span>}</For></Show><Show when={tokenUsage().calls > 0}><span class="nexum-chat-usage">Token {formatTokenCount(tokenUsage().prompt + tokenUsage().completion)} · {copy("inputTokens", { value: formatTokenCount(tokenUsage().prompt) })} · {copy("outputTokens", { value: formatTokenCount(tokenUsage().completion) })}{contextTokens() !== undefined ? ` · ${copy("contextTokens", { value: formatTokenCount(contextTokens() ?? 0) })}` : ""}</span></Show><div><span class={`nexum-chat-status-pill pill-${statusPillClass(status())}`}>{statusLabel(status(), locale())}</span><Show when={continueAvailable()}><button type="button" class="nexum-chat-button" disabled={continueBusy()} onClick={() => void continueRun()}>{copy("continueRun")}</button></Show></div></div>
     </section>
   )
 }
 
-function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean }) {
+function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean; readonly locale?: string }) {
   return <Switch>
     <Match when={props.item.kind === "user"}>
       <article class={`nexum-chat-item chat-message user status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
         <div class="nexum-chat-user-bubble">
           <MarkdownView content={props.item.content ?? ""} />
           <Show when={props.item.attachmentName}>
-            <div class="nexum-chat-user-attachment" aria-label={`已附加文件 ${props.item.attachmentName}`}>
-              <span aria-hidden="true">📄</span> 已附加文件：{props.item.attachmentName}
+            <div class="nexum-chat-user-attachment" aria-label={chatSurfaceText(props.locale, "attachedFile", { name: props.item.attachmentName ?? "" })}>
+              <span aria-hidden="true">📄</span> {chatSurfaceText(props.locale, "attachedFileLabel", { name: props.item.attachmentName ?? "" })}
             </div>
           </Show>
           <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
         </div>
-        <div class="nexum-chat-user-meta">{props.item.localTime} · {statusLabel(props.item.status)}</div>
+        <div class="nexum-chat-user-meta">{props.item.localTime} · {statusLabel(props.item.status, props.locale)}</div>
       </article>
     </Match>
     <Match when={props.item.kind === "assistant"}>
@@ -1134,7 +1144,7 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
               <strong>{props.item.title}</strong>
               <span>{props.item.localTime}</span>
               <Show when={props.item.status === "streaming"}>
-                <span class="nexum-chat-turn-state is-live">输出中</span>
+                <span class="nexum-chat-turn-state is-live">{chatSurfaceText(props.locale, "outputLive")}</span>
               </Show>
             </div>
             <MarkdownView class="nexum-chat-copy" content={props.item.content ?? ""} />
@@ -1148,7 +1158,7 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
     </Match>
     <Match when={props.item.kind === "reasoning"}>
       <article class={`nexum-chat-item chat-message reasoning status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
-        <ReasoningView item={props.item} />
+        <ReasoningView item={props.item} locale={props.locale} />
       </article>
     </Match>
     <Match when={props.item.kind === "execution"}>
@@ -1157,8 +1167,8 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
           <span class="nexum-chat-exec-icon" aria-hidden="true">{execIcon(props.item.status)}</span>
           <strong>{props.item.title}</strong>
           <span>{props.item.content}</span>
-          <em>{statusLabel(props.item.status)}</em>
-          <Show when={props.item.detail}><details><summary>查看详情</summary><pre>{props.item.detail}</pre></details></Show>
+          <em>{statusLabel(props.item.status, props.locale)}</em>
+          <Show when={props.item.detail}><details><summary>{chatSurfaceText(props.locale, "viewDetails")}</summary><pre>{props.item.detail}</pre></details></Show>
         </div>
       </article>
     </Match>
@@ -1180,7 +1190,7 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
 }
 
 /** 思考过程生命周期面板：占位（尚无文本）→ 流式 → 折叠/展开。 */
-function ReasoningView(props: { readonly item: ChatItem }) {
+function ReasoningView(props: { readonly item: ChatItem; readonly locale?: string }) {
   const live = () => props.item.status === "streaming"
   const [touched, setTouched] = createSignal(false)
   const [userOpen, setUserOpen] = createSignal(false)
@@ -1189,7 +1199,7 @@ function ReasoningView(props: { readonly item: ChatItem }) {
   const elapsedLabel = () => {
     const ms = props.item.elapsedMs
     if (ms === undefined) return ""
-    return ` · 用时 ${Math.max(1, Math.round(ms / 1000))}s`
+    return chatSurfaceText(props.locale, "thinkingElapsed", { value: Math.max(1, Math.round(ms / 1000)) })
   }
   let copyElement: HTMLDivElement | undefined
   /** 流式且展开时让思考内容跟随尾部滚动，始终展示最新推理。 */
@@ -1208,32 +1218,32 @@ function ReasoningView(props: { readonly item: ChatItem }) {
       <summary onClick={(event) => { event.preventDefault(); setTouched(true); setUserOpen(!open()) }}>
         <Show
           when={live()}
-          fallback={<span>模型思考 · {chars()} 字{elapsedLabel()} · {props.item.localTime}</span>}
+          fallback={<span>{chatSurfaceText(props.locale, "thinkingLive", { count: chars() })}{elapsedLabel()} · {props.item.localTime}</span>}
         >
-          <span>正在思考 · 已 {chars()} 字</span>
+          <span>{chatSurfaceText(props.locale, "thinkingLive", { count: chars() })}</span>
         </Show>
       </summary>
-      <Show when={chars() > 0} fallback={<div class="reasoning-copy reasoning-empty-copy">模型未返回可展示的思考内容</div>}>
+      <Show when={chars() > 0} fallback={<div class="reasoning-copy reasoning-empty-copy">{chatSurfaceText(props.locale, "thinkingEmpty")}</div>}>
         <div class="reasoning-copy" ref={(element) => (copyElement = element)}>{props.item.content}</div>
       </Show>
     </details>
   )
 }
 
-export function historyItemsFromMessages(messages: NexumSessionMessages["messages"]): ChatItem[] {
+export function historyItemsFromMessages(messages: NexumSessionMessages["messages"], locale = "zh-CN"): ChatItem[] {
   // 历史项统一 at=0：稳定排序时全部位于任何实时项之前，页间相对顺序由数组合并保持。
   return messages.reduce<ChatItem[]>((items, entry) => {
     const message = entry.message
-    if (message.role === "user") return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, "历史", message.skills ?? [], message.attachments?.[0]?.name), at: 0 }]
+    if (message.role === "user") return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, chatSurfaceText(locale, "history"), message.skills ?? [], message.attachments?.[0]?.name), at: 0 }]
     if (message.role === "assistant") {
       const next = [...items]
-      if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: "模型思考", content: message.reasoningContent, status: "completed", localTime: "历史", at: 0 })
-      if (message.content !== undefined) next.push({ id: `history:assistant:${entry.index}`, kind: "assistant", title: "Agent", content: message.content, status: "completed", localTime: "历史", at: 0 })
-      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `工具调用 · ${toolCall.name}`, content: "历史工具调用", detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: "历史", at: 0 }))
+      if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: chatSurfaceText(locale, "thinking"), content: message.reasoningContent, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 })
+      if (message.content !== undefined) next.push({ id: `history:assistant:${entry.index}`, kind: "assistant", title: "Agent", content: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 })
+      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `${chatSurfaceText(locale, "toolCall")} · ${toolCall.name}`, content: chatSurfaceText(locale, "historyToolCall"), detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }))
       return next
     }
-    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: "工具结果", content: compactSummary(message.content) || "工具执行完成", detail: message.content, status: "completed", localTime: "历史", at: 0 }]
-    return [...items, { id: `history:system:${entry.index}`, kind: "execution", title: message.sourceID === "context:summary" ? "上下文压缩摘要" : "系统上下文", content: message.sourceID === "context:summary" ? "已保存的上下文压缩摘要" : "已保存的系统消息", detail: message.content, status: "completed", localTime: "历史", at: 0 }]
+    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: chatSurfaceText(locale, "toolResult"), content: compactSummary(message.content) || chatSurfaceText(locale, "toolCompleted"), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }]
+    return [...items, { id: `history:system:${entry.index}`, kind: "execution", title: message.sourceID === "context:summary" ? chatSurfaceText(locale, "contextCompaction") : chatSurfaceText(locale, "projectContextLoaded"), content: message.sourceID === "context:summary" ? chatSurfaceText(locale, "contextCompactionCompleted") : chatSurfaceText(locale, "projectContextDescription"), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }]
   }, [])
 }
 
@@ -1286,9 +1296,9 @@ function parseChatPrompt(content: string): { readonly text: string; readonly fil
  * @author lvdaxianer@yeah.net
  * @date 2026-11-26
  */
-export function mergePendingChatItems(items: readonly ChatItem[], state: ChatStateSnapshot): ChatItem[] {
+export function mergePendingChatItems(items: readonly ChatItem[], state: ChatStateSnapshot, locale = "zh-CN"): ChatItem[] {
   const existingIDs = new Set(items.map((item) => item.id))
-  const pending = [...state.pendingPermissions.map(permissionChatItem), ...state.pendingQuestions.map(questionChatItem)]
+  const pending = [...state.pendingPermissions.map((request) => permissionChatItem(request, locale)), ...state.pendingQuestions.map((request) => questionChatItem(request, locale))]
   return [...items, ...pending.filter((item) => !existingIDs.has(item.id))]
 }
 
@@ -1310,15 +1320,15 @@ export function mergeHistoryItems(current: readonly ChatItem[], incoming: readon
   return [...history, ...current]
 }
 
-export function projectChatEvent(items: ChatItem[], event: NexumEvent): ChatItem[] {
+export function projectChatEvent(items: ChatItem[], event: NexumEvent, locale = "zh-CN"): ChatItem[] {
   const existingIDs = new Set(items.map((item) => item.id))
   const at = Date.parse(event.occurredAt)
-  const next = projectChatEventChanges(items, event)
+  const next = projectChatEventChanges(items, event, locale)
   if (Number.isNaN(at)) return next
   return next.map((item) => (existingIDs.has(item.id) || item.at !== undefined ? item : { ...item, at }))
 }
 
-function projectChatEventChanges(items: ChatItem[], event: NexumEvent): ChatItem[] {
+function projectChatEventChanges(items: ChatItem[], event: NexumEvent, locale = "zh-CN"): ChatItem[] {
   const data = eventDataOf(event.data)
   const timestamp = formatLocalTime(event.occurredAt)
   const detail = JSON.stringify(data, null, 2)
@@ -1327,8 +1337,8 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent): ChatItem
     const hasActiveTool = items.some((item) => item.eventType === "tool.request" && (item.status === "running" || item.status === "waiting"))
     const hasSettledRun = items.some((item) => item.id === `run:${event.runID}:settled` || item.id.startsWith(`session:${event.runID}:`))
     if (hasActiveTool || hasSettledRun) return items
-    const message = value("message") || "模型正在思考"
-    return upsertChatItem(items, { id: `thinking:${event.runID}`, kind: "status", title: "Agent 思考", content: message, thinking: true, thinkingStatus: `${message} · 若模型提供思考内容会显示在这里`, status: "streaming", localTime: timestamp, eventType: event.type })
+    const message = value("message") || chatSurfaceText(locale, "thinkingNow")
+    return upsertChatItem(items, { id: `thinking:${event.runID}`, kind: "status", title: chatSurfaceText(locale, "agentThinking"), content: message, thinking: true, thinkingStatus: `${message} · ${chatSurfaceText(locale, "reasoningStatus")}`, status: "streaming", localTime: timestamp, eventType: event.type })
   }
   if (event.type === "assistant.reasoning") {
     const content = value("content")
@@ -1336,7 +1346,7 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent): ChatItem
     const active = items.filter((item) => !item.thinking)
     const last = active.at(-1)
     if (last?.kind === "reasoning" && last.id.startsWith(`reasoning:${event.runID}:`)) return updateChatItem(active, last.id, { content: `${last.content ?? ""}${content}`, status: "streaming", localTime: timestamp, eventType: event.type })
-    return [...active, { id: `reasoning:${event.runID}:${event.sequence}`, kind: "reasoning", title: "模型思考", content, status: "streaming", startedAt: event.occurredAt, localTime: timestamp, eventType: event.type }]
+    return [...active, { id: `reasoning:${event.runID}:${event.sequence}`, kind: "reasoning", title: chatSurfaceText(locale, "thinking"), content, status: "streaming", startedAt: event.occurredAt, localTime: timestamp, eventType: event.type }]
   }
   if (event.type === "assistant.text") {
     const active = closeReasoning(items.filter((item) => !item.thinking), event.runID, event.occurredAt)
@@ -1347,31 +1357,31 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent): ChatItem
   if (event.type === "tool.request" || event.type === "tool.result") {
     const errorCode = value("errorCode")
     const content = event.type === "tool.request"
-      ? "Core 正在执行工具"
+      ? chatSurfaceText(locale, "toolRunning")
       : errorCode === "timeout"
-        ? "工具执行超时，可继续运行"
+        ? chatSurfaceText(locale, "toolTimeout")
         : errorCode === "cancelled"
-          ? "工具执行已取消"
+          ? chatSurfaceText(locale, "toolCancelled")
           : data.ok === false
-            ? "工具执行失败"
-            : compactSummary(value("output")) || "工具执行完成"
-    return upsertChatItem(closeReasoning(items.filter((item) => !item.thinking), event.runID, event.occurredAt), { id: `tool:${value("toolCallID")}`, kind: "execution", title: `${event.type === "tool.request" ? "工具调用" : "工具结果"} · ${value("toolName") || value("toolCallID") || "工具"}`, content, detail, status: event.type === "tool.request" ? "running" : data.ok === false ? "failed" : "completed", localTime: timestamp, eventType: event.type })
+            ? chatSurfaceText(locale, "toolFailed")
+            : compactSummary(value("output")) || chatSurfaceText(locale, "toolCompleted")
+    return upsertChatItem(closeReasoning(items.filter((item) => !item.thinking), event.runID, event.occurredAt), { id: `tool:${value("toolCallID")}`, kind: "execution", title: `${event.type === "tool.request" ? chatSurfaceText(locale, "toolCall") : chatSurfaceText(locale, "toolResult")} · ${value("toolName") || value("toolCallID") || chatSurfaceText(locale, "toolCall")}`, content, detail, status: event.type === "tool.request" ? "running" : data.ok === false ? "failed" : "completed", localTime: timestamp, eventType: event.type })
   }
-  if (event.type === "permission.requested") return upsertChatItem(items, { id: `permission:${value("requestID")}`, kind: "execution", title: `权限请求 · ${value("action") || "操作"}`, content: value("reason") || "等待权限处理", detail, status: "waiting", localTime: timestamp, eventType: event.type })
-  if (event.type === "question.request") return upsertChatItem(items, { id: `question:${value("requestID")}`, kind: "execution", title: "补充信息 · 等待回答", content: "Core 正在等待你的补充信息", detail, status: "waiting", localTime: timestamp, eventType: event.type })
-  if (event.type === "question.result" || event.type === "question.cancelled") return updateChatItem(items, `question:${value("requestID")}`, { status: event.type === "question.result" ? "completed" : "cancelled", content: event.type === "question.result" ? "补充信息已提交" : "补充信息已取消", localTime: timestamp })
-  if (["context.compaction.started", "context.compaction.completed", "context.compaction.failed"].includes(event.type)) return upsertChatItem(items, { id: `context:${event.runID}`, kind: "execution", title: "上下文压缩", content: value("message") || `上下文压缩${event.type.endsWith("started") ? "进行中" : event.type.endsWith("failed") ? "失败" : "完成"}`, detail, status: event.type.endsWith("started") ? "running" : event.type.endsWith("failed") ? "failed" : "completed", localTime: timestamp, eventType: event.type })
-  if (event.type === "context.project.loaded") return [...items, { id: `context-source:${event.sequence}`, kind: "execution", title: "项目上下文 · 已加载", content: "Core 已加载项目指令和上下文来源", detail, status: "completed", localTime: timestamp, eventType: event.type }]
-  if (event.type === "skill.activated" || event.type === "skill.failed") return upsertChatItem(items, { id: `skill:${value("skillID")}`, kind: "execution", title: `Skill · ${value("name") || value("skillID") || "Skill"}`, content: event.type === "skill.activated" ? "Skill 已进入模型上下文" : value("code") || "Skill 激活失败", detail, status: event.type === "skill.activated" ? "completed" : "failed", localTime: timestamp, eventType: event.type })
-  if (event.type === "model.attempt" || event.type === "model.retry") return upsertChatItem(items, { id: `${event.type}:${event.runID}`, kind: "execution", title: event.type === "model.attempt" ? "模型尝试" : "模型重试", content: event.type === "model.attempt" ? `第 ${String(data.attempt ?? "")} 次模型调用` : `调用失败，${String(data.delayMs ?? 0)}ms 后重试`, detail, status: "running", localTime: timestamp, eventType: event.type })
+  if (event.type === "permission.requested") return upsertChatItem(items, { id: `permission:${value("requestID")}`, kind: "execution", title: `${chatSurfaceText(locale, "permissionRequest")} · ${value("action") || chatSurfaceText(locale, "toolCall")}`, content: value("reason") || chatSurfaceText(locale, "waitingPermission"), detail, status: "waiting", localTime: timestamp, eventType: event.type })
+  if (event.type === "question.request") return upsertChatItem(items, { id: `question:${value("requestID")}`, kind: "execution", title: chatSurfaceText(locale, "questionRequest"), content: chatSurfaceText(locale, "waitingQuestion"), detail, status: "waiting", localTime: timestamp, eventType: event.type })
+  if (event.type === "question.result" || event.type === "question.cancelled") return updateChatItem(items, `question:${value("requestID")}`, { status: event.type === "question.result" ? "completed" : "cancelled", content: event.type === "question.result" ? chatSurfaceText(locale, "questionSubmitted") : chatSurfaceText(locale, "questionCancelled"), localTime: timestamp })
+  if (["context.compaction.started", "context.compaction.completed", "context.compaction.failed"].includes(event.type)) return upsertChatItem(items, { id: `context:${event.runID}`, kind: "execution", title: chatSurfaceText(locale, "contextCompaction"), content: value("message") || (event.type.endsWith("started") ? chatSurfaceText(locale, "contextCompactionRunning") : event.type.endsWith("failed") ? chatSurfaceText(locale, "contextCompactionFailed") : chatSurfaceText(locale, "contextCompactionCompleted")), detail, status: event.type.endsWith("started") ? "running" : event.type.endsWith("failed") ? "failed" : "completed", localTime: timestamp, eventType: event.type })
+  if (event.type === "context.project.loaded") return [...items, { id: `context-source:${event.sequence}`, kind: "execution", title: chatSurfaceText(locale, "projectContextLoaded"), content: chatSurfaceText(locale, "projectContextDescription"), detail, status: "completed", localTime: timestamp, eventType: event.type }]
+  if (event.type === "skill.activated" || event.type === "skill.failed") return upsertChatItem(items, { id: `skill:${value("skillID")}`, kind: "execution", title: `${chatSurfaceText(locale, "skillLabel")} · ${value("name") || value("skillID") || chatSurfaceText(locale, "skillLabel")}`, content: event.type === "skill.activated" ? chatSurfaceText(locale, "skillAttached") : value("code") || chatSurfaceText(locale, "skillFailed"), detail, status: event.type === "skill.activated" ? "completed" : "failed", localTime: timestamp, eventType: event.type })
+  if (event.type === "model.attempt" || event.type === "model.retry") return upsertChatItem(items, { id: `${event.type}:${event.runID}`, kind: "execution", title: event.type === "model.attempt" ? chatSurfaceText(locale, "modelAttempt") : chatSurfaceText(locale, "modelRetry"), content: event.type === "model.attempt" ? chatSurfaceText(locale, "modelCall", { value: String(data.attempt ?? "") }) : chatSurfaceText(locale, "retryAfter", { value: String(data.delayMs ?? 0) }), detail, status: "running", localTime: timestamp, eventType: event.type })
   if (event.type === "run.settled") {
     const result = runResultFromEvent(data)
     if (!result) return items
-    return upsertChatItem(settleRunItems(items, event.runID, result, event.occurredAt), { id: `run:${event.runID}:settled`, kind: "status", title: "运行已结算", content: result === "failed" ? "运行失败，可继续执行" : result === "completed" ? "运行完成" : "运行已取消", status: result, localTime: timestamp, eventType: event.type })
+    return upsertChatItem(settleRunItems(items, event.runID, result, event.occurredAt), { id: `run:${event.runID}:settled`, kind: "status", title: chatSurfaceText(locale, "runSettled"), content: result === "failed" ? chatSurfaceText(locale, "runFailedContinue") : result === "completed" ? chatSurfaceText(locale, "runCompleted") : chatSurfaceText(locale, "runCancelled"), status: result, localTime: timestamp, eventType: event.type })
   }
   if (event.type === "session.completed" || event.type === "session.failed" || event.type === "session.cancelled") {
     const result = event.type === "session.failed" ? "failed" : event.type === "session.cancelled" ? "cancelled" : "completed"
-    return [...settleRunItems(items, event.runID, result, event.occurredAt), { id: `session:${event.runID}:${result}`, kind: "status", title: result === "failed" ? "运行失败" : result === "cancelled" ? "运行已取消" : "运行完成", content: result === "failed" ? value("message") || "Core 返回运行失败" : result === "cancelled" ? "本轮运行已停止，可以继续输入新的 Prompt" : "本轮 Coding 任务已完成", status: result, localTime: timestamp, eventType: event.type }]
+    return [...settleRunItems(items, event.runID, result, event.occurredAt), { id: `session:${event.runID}:${result}`, kind: "status", title: result === "failed" ? chatSurfaceText(locale, "failed") : result === "cancelled" ? chatSurfaceText(locale, "runCancelled") : chatSurfaceText(locale, "runCompleted"), content: result === "failed" ? value("message") || chatSurfaceText(locale, "runFailedContinue") : result === "cancelled" ? chatSurfaceText(locale, "runStopped") : chatSurfaceText(locale, "taskCompleted"), status: result, localTime: timestamp, eventType: event.type }]
   }
   return items
 }
@@ -1394,8 +1404,21 @@ function formatLocalTime(value = new Date().toISOString()): string {
   return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 }
 
-function statusLabel(value: SurfaceStatus | ChatStatus): string {
-  return { streaming: "输出中…", running: "执行中", waiting: "等待处理", completed: "已完成", failed: "失败", cancelled: "已取消", idle: "空闲", "no session": "无 Session", retrying: "重试中", "awaiting permission": "等待权限", "awaiting question": "等待回答" }[value] ?? value
+function statusLabel(value: SurfaceStatus | ChatStatus, locale?: string): string {
+  const key: Record<SurfaceStatus | ChatStatus, ChatSurfaceCopyKey> = {
+    streaming: "outputting",
+    running: "executing",
+    waiting: "waiting",
+    completed: "completed",
+    failed: "failed",
+    cancelled: "cancelled",
+    idle: "idle",
+    "no session": "noSession",
+    retrying: "retrying",
+    "awaiting permission": "awaitingPermission",
+    "awaiting question": "awaitingQuestion",
+  }
+  return chatSurfaceText(locale, key[value])
 }
 
 function statusPillClass(value: SurfaceStatus): string {
@@ -1409,20 +1432,20 @@ function execIcon(value: ChatStatus): string {
   return "✓"
 }
 
-function thinkingChatItem(id: string): ChatItem {
-  return { id, kind: "status", title: "Agent 思考", content: "正在思考", thinkingStatus: "模型正在处理，若模型提供思考内容会显示在这里", thinking: true, status: "running", localTime: formatLocalTime() }
+function thinkingChatItem(id: string, locale?: string): ChatItem {
+  return { id, kind: "status", title: chatSurfaceText(locale, "agentThinking"), content: chatSurfaceText(locale, "thinkingNow"), thinkingStatus: chatSurfaceText(locale, "thinkingDescription"), thinking: true, status: "running", localTime: formatLocalTime() }
 }
 
-function failureChatItem(content: string): ChatItem {
-  return { id: `status:failure:${Date.now()}`, kind: "status", title: "消息发送失败", content, status: "failed", localTime: formatLocalTime() }
+function failureChatItem(content: string, locale?: string): ChatItem {
+  return { id: `status:failure:${Date.now()}`, kind: "status", title: chatSurfaceText(locale, "messageSendFailed"), content, status: "failed", localTime: formatLocalTime() }
 }
 
-function permissionChatItem(request: PermissionRequest): ChatItem {
-  return { id: `permission:${request.id}`, kind: "execution", title: `权限请求 · ${request.action}`, content: request.reason || "等待权限处理", status: "waiting", localTime: "当前" }
+function permissionChatItem(request: PermissionRequest, locale = "zh-CN"): ChatItem {
+  return { id: `permission:${request.id}`, kind: "execution", title: `${chatSurfaceText(locale, "permissionRequest")} · ${request.action}`, content: request.reason || chatSurfaceText(locale, "waitingPermission"), status: "waiting", localTime: chatSurfaceText(locale, "current") }
 }
 
-function questionChatItem(request: QuestionRequest): ChatItem {
-  return { id: `question:${request.id}`, kind: "execution", title: "补充信息 · 等待回答", content: "Core 正在等待你的补充信息", status: "waiting", localTime: "当前" }
+function questionChatItem(request: QuestionRequest, locale = "zh-CN"): ChatItem {
+  return { id: `question:${request.id}`, kind: "execution", title: chatSurfaceText(locale, "questionRequest"), content: chatSurfaceText(locale, "waitingQuestion"), status: "waiting", localTime: chatSurfaceText(locale, "current") }
 }
 
 function permissionFromEvent(data: Record<string, unknown>, sessionID: string): PermissionRequest | undefined {

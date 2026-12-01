@@ -14,6 +14,8 @@ import type {
 } from "@nexum/client"
 
 export type { NexumImageAttachment } from "@nexum/client"
+export type { NexumLocale, NexumLocaleResponse } from "@nexum/client"
+export { NEXUM_DEFAULT_LOCALE, NEXUM_SUPPORTED_LOCALES } from "@nexum/client"
 
 /** ChatSurface 支持的协议操作集合。 */
 export const CHAT_PROTOCOL_METHODS = [

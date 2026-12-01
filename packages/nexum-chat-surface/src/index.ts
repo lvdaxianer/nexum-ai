@@ -28,6 +28,8 @@ export type {
   NexumSkillMention,
   NexumSkillReference,
   NexumSkill,
+  NexumLocale,
+  NexumLocaleResponse,
 } from "@nexum/surface-adapter"
 
 export { ChatSurface } from "./chat-surface"
@@ -36,3 +38,6 @@ export { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, parseAttachmentFile, validateAtta
 export type { AttachmentContext, ImageMime } from "./attachment-context"
 export const CHAT_SURFACE_TAG = "nexum-chat" as const
 export { defineChatSurfaceElement } from "./web-component"
+export type { ChatSurfaceLocaleChangeDetail } from "./web-component"
+export { CHAT_SURFACE_LOCALES, chatSurfaceCatalog, chatSurfaceText, normalizeChatSurfaceLocale } from "./i18n"
+export type { ChatSurfaceCopyKey, ChatSurfaceLocale } from "./i18n"

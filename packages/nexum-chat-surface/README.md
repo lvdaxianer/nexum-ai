@@ -23,7 +23,7 @@ import "nexum-ai/chat-surface/styles.css"
 可以通过 `client` 指定 HTTP/SSE 地址，也可以通过 `adapter` 注入自己的
 `ChatProtocolAdapter`，因此可以适配现有网关、鉴权层或其他传输实现。
 
-组件还支持固定 `light`/`dark` 主题、隐藏标题栏、Web Component、CSS 变量
+组件还支持 `zh-CN`、`en-US`、`ja-JP` 三种 UI 语言、固定 `light`/`dark` 主题、隐藏标题栏、Web Component、CSS 变量
 覆盖和窄容器下的两行操作区布局。完整工作台属于仓库内部的
 `nexum-test`，不会随 ChatSurface 一起被导入。
 
@@ -32,11 +32,13 @@ import { ChatSurface } from "nexum-ai/chat-surface"
 import "nexum-ai/chat-surface/styles.css"
 
 export function ChatPanel(props: { sessionID: string; apiBaseUrl: string }) {
-  return <ChatSurface sessionID={props.sessionID} client={{ baseUrl: props.apiBaseUrl }} theme="light" title="Nexum Chat" showHeader={false} />
+  return <ChatSurface sessionID={props.sessionID} client={{ baseUrl: props.apiBaseUrl }} locale="en-US" theme="light" title="Nexum Chat" showHeader={false} />
 }
 ```
 
 `theme` 可选值为 `"light"` 或 `"dark"`。传入后只固定 ChatSurface 自身的主题，不跟随宿主页面或系统深色模式；不传时使用默认亮色主题。
+
+`locale` 可选值为 `"zh-CN"`、`"en-US"` 或 `"ja-JP"`，默认使用中文。它只控制 ChatSurface 的内置 UI 文案；模型输出、工具名、路径、代码和当前 Session 的 Prompt Profile 不会因 UI 切换被改写。Test Workbench 通过 `PUT /api/experimental/nexum/locale` 修改全局新 Session 语言，已有 Session 会继续使用创建时保存的语言。
 
 `showHeader` 默认值为 `true`。宿主不需要组件自带的标题栏时传入 `showHeader={false}`；这只隐藏顶部标题栏，不会隐藏消息、输入框或底部操作。
 
@@ -63,8 +65,10 @@ await adapter.sendMessage({
 也可注册 `<nexum-chat>` Web Component。组件使用 light DOM，宿主可以覆盖 `--nexum-chat-*` CSS 变量；需要完全不同的交互时，实现同一 `ChatProtocolAdapter` 即可替换 Surface。
 
 ```html
-<nexum-chat session-id="session01" api-base-url="/api" title="Nexum Chat" show-header="false"></nexum-chat>
+<nexum-chat session-id="session01" api-base-url="/api" locale="ja-JP" title="Nexum Chat" show-header="false"></nexum-chat>
 ```
+
+Web Component 的 `locale` 是受控属性。宿主修改它不会重建组件或清空输入，并会触发 `nexum-chat-locale-change` 事件，事件 `detail.locale` 为新值。
 
 组件使用根节点 Container Query 适配嵌入尺寸。宽容器下输入操作保持紧凑排列；窄容器下快捷提示和模型信息位于第一行，上传、宿主扩展和发送等操作位于第二行，操作空间不足时继续换行，不依赖横向裁切。
 

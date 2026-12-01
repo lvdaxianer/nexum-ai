@@ -4,6 +4,6 @@
 
 它对应内部 Test Workbench（含 ChatSurface），不是 `nexum-ai` 的公共 UI 入口。外部项目只应安装 `nexum-ai` 并导入 `nexum-ai/chat-surface`。
 
-它重点验证 Session、Coding Loop、工具、Permission、Question、Skill、Context、HTTP/SSE、事件和 SQLite 重启恢复。内存 Persistence 只用于明确的临时组合，不替代真实恢复测试。
+它重点验证 Session、Coding Loop、工具、Permission、Question、Skill、Context、HTTP/SSE、事件、SQLite 重启恢复和三语言 UI。语言选择是全局的新 Session 默认值；切换语言后，当前 Session 的提示词语言标识和输入内容保持不变。
 
 仓库内运行：`bun run dev`；自动化验证：在该包目录执行 `bun test` 和 `bun run typecheck:tsc`。用户不应从 `@nexum/test` 导入运行时能力。

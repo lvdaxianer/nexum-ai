@@ -48,6 +48,7 @@ import {
   type NexumMcpOAuthCompleteInput,
 } from "@nexum/protocol"
 
+export { NEXUM_DEFAULT_LOCALE, NEXUM_SUPPORTED_LOCALES } from "@nexum/protocol"
 export type { NexumLocale, NexumPromptProfile } from "@nexum/protocol"
 
 export type {
