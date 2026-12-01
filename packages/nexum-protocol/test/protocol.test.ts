@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test"
 import {
   NEXUM_API_PREFIX,
+  NEXUM_DEFAULT_LOCALE,
   NEXUM_EVENT_TYPES,
   NEXUM_EXPERIMENTAL_API_PREFIX,
+  NEXUM_INVALID_LOCALE,
   NEXUM_PROTOCOL_VERSION,
+  NEXUM_SUPPORTED_LOCALES,
 } from "../src/index.ts"
 import type {
   NexumEvent,
   NexumImageAttachment,
+  NexumLocale,
+  NexumLocaleInput,
+  NexumLocaleResponse,
   NexumMessage,
   NexumModelAttemptEventData,
   NexumModelRetryEventData,
@@ -26,6 +32,27 @@ test("uses Nexum protocol identity and API boundary", () => {
   expect(NEXUM_PROTOCOL_VERSION).toBe("nexum.runtime.v1")
   expect(NEXUM_API_PREFIX).toBe("/api/nexum")
   expect(NEXUM_EXPERIMENTAL_API_PREFIX).toBe("/api/experimental/nexum")
+  expect(NEXUM_DEFAULT_LOCALE).toBe("zh-CN")
+  expect(NEXUM_SUPPORTED_LOCALES).toEqual(["zh-CN", "en-US", "ja-JP"])
+  expect(NEXUM_INVALID_LOCALE).toBe("NEXUM_INVALID_LOCALE")
+})
+
+test("exposes locale and prompt profile metadata without the runtime prompt", () => {
+  const locale: NexumLocale = "en-US"
+  const input: NexumLocaleInput = { locale }
+  const response: NexumLocaleResponse = {
+    locale,
+    promptProfile: {
+      version: "1",
+      locale,
+      displayName: "English",
+      outputLanguage: "English",
+      reasoningLanguage: "English",
+    },
+  }
+
+  expect(input).toEqual({ locale: "en-US" })
+  expect(response.promptProfile).not.toHaveProperty("systemPrompt")
 })
 
 test("publishes typed reasoning events in the protocol contract", () => {

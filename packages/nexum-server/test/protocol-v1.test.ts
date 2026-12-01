@@ -40,8 +40,69 @@ test("exposes capabilities and v1 response metadata", async () => {
   expect(body.data.protocolVersion).toBe("nexum.runtime.v1")
   expect(body.data.transport.events).toBe("sse")
   expect(body.data.features).toContain("permission")
+  expect(body.data.features).toContain("locale")
+  expect(body.data.capabilities.find((capability) => capability.id === "locale")?.status).toBe("enabled")
   expect(body.data.capabilities.find((capability) => capability.id === "memory")?.status).toBe("disabled")
   expect(body.data.eventTypes).toEqual(NEXUM_EVENT_TYPES)
+})
+
+test("reads and updates global locale while preserving Session prompt snapshots", async () => {
+  const firstDirectory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-locale-first-"))
+  const secondDirectory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-locale-second-"))
+  directories.push(firstDirectory, secondDirectory)
+  const runtime = createEmbeddedRuntime({ locale: "zh-CN" })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+
+  const initial = await fetch(new URL("/api/experimental/nexum/locale", server.url))
+  expect(initial.status).toBe(200)
+  const initialBody = (await initial.json()) as { data: { locale: string; promptProfile: Record<string, unknown> } }
+  expect(initialBody).toMatchObject({
+    data: { locale: "zh-CN", promptProfile: { locale: "zh-CN" } },
+  })
+  expect(initialBody.data.promptProfile).not.toHaveProperty("systemPrompt")
+
+  const first = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ directory: firstDirectory }),
+  })
+  expect((await first.json()).data.promptProfile.locale).toBe("zh-CN")
+
+  const updated = await fetch(new URL("/api/experimental/nexum/locale", server.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ locale: "ja-JP" }),
+  })
+  expect(updated.status).toBe(200)
+  expect(await updated.json()).toMatchObject({ data: { locale: "ja-JP", promptProfile: { locale: "ja-JP" } } })
+
+  const repeated = await fetch(new URL("/api/experimental/nexum/locale", server.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ locale: "ja-JP" }),
+  })
+  expect(repeated.status).toBe(200)
+  expect(await repeated.json()).toMatchObject({ data: { locale: "ja-JP" } })
+
+  const second = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ directory: secondDirectory }),
+  })
+  expect((await second.json()).data.promptProfile.locale).toBe("ja-JP")
+
+  const listed = await fetch(new URL("/api/nexum/session", server.url))
+  const sessions = (await listed.json()).data as readonly { promptProfile: { locale: string } }[]
+  expect(new Set(sessions.map((session) => session.promptProfile.locale))).toEqual(new Set(["zh-CN", "ja-JP"]))
+
+  const invalid = await fetch(new URL("/api/experimental/nexum/locale", server.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ locale: "fr-FR" }),
+  })
+  expect(invalid.status).toBe(400)
+  expect(await invalid.json()).toMatchObject({ errorCode: "NEXUM_INVALID_LOCALE" })
 })
 
 test("returns a session snapshot with pending collections and last sequence", async () => {

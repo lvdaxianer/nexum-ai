@@ -19,7 +19,7 @@ as ordered SSE frames.
 
 | Route group | Endpoints documented in this module |
 | --- | --- |
-| Health and discovery | Health, capabilities, model, model registry, role prompt |
+| Health and discovery | Health, capabilities, model, model registry, role prompt, experimental locale |
 | Session | List/create, update/delete, mode, state, prompt, cancel, events, messages, continue |
 | Human interaction | Permission requests, policy rules, Questions |
 | Skills | List, detail, register, refresh, validate, activate, unregister, remove source |
@@ -55,6 +55,89 @@ as ordered SSE frames.
 The role prompt is configured separately from a user's `session.prompt` text.
 Do not send credentials back to the browser; use the backend's credential
 reference/configuration boundary.
+
+## Global language and Prompt Profile
+
+The experimental locale resource controls the Runtime's global language for
+future Sessions. It does not mutate existing Sessions: each Session returns the
+immutable Prompt Profile snapshot that was captured when it was created. The
+public profile contains language metadata only; the internal system prompt is
+never returned over HTTP.
+
+| Method | Path | Body | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/experimental/nexum/locale` | none | Read the current global locale and public Prompt Profile metadata |
+| `PUT` | `/api/experimental/nexum/locale` | `{ "locale": "zh-CN" }` | Change the global locale for newly created Sessions |
+
+Supported locales are `zh-CN` (default), `en-US`, and `ja-JP`. The locale
+value is a BCP 47-shaped identifier and the Protocol keeps the catalog
+extensible.
+
+### Read locale
+
+```http
+GET /api/experimental/nexum/locale
+Accept: application/json
+```
+
+Request headers: `Accept` is optional and cookies are not applicable. A
+successful response is `200 OK`:
+
+```json
+{
+  "data": {
+    "locale": "en-US",
+    "promptProfile": {
+      "version": "1",
+      "locale": "en-US",
+      "displayName": "English",
+      "outputLanguage": "English",
+      "reasoningLanguage": "English"
+    }
+  },
+  "meta": {
+    "protocolVersion": "nexum.runtime.v1",
+    "traceId": "trace_locale_001"
+  }
+}
+```
+
+```bash
+curl 'http://127.0.0.1:4097/api/experimental/nexum/locale' \
+  --header 'Accept: application/json'
+```
+
+### Update locale
+
+```http
+PUT /api/experimental/nexum/locale
+Content-Type: application/json
+Accept: application/json
+
+{ "locale": "ja-JP" }
+```
+
+The update is idempotent. It returns the same `NexumLocaleResponse` shape as
+the read operation with `200 OK`; the response includes `x-trace-id` and no
+cookies. A subsequent `POST /api/nexum/session` captures the new locale.
+
+```bash
+curl --request PUT 'http://127.0.0.1:4097/api/experimental/nexum/locale' \
+  --header 'Content-Type: application/json' \
+  --header 'Accept: application/json' \
+  --data '{"locale":"ja-JP"}'
+```
+
+| HTTP status | `errorCode` | Meaning and caller action |
+| --- | --- | --- |
+| `200` | none | Locale response returned successfully. |
+| `400` | `NEXUM_INVALID_LOCALE` | Body is missing or locale is not one of the supported catalog values; keep the current selection and show a validation message. |
+| `405` | `NEXUM_METHOD_NOT_ALLOWED` | Use `GET` to read or `PUT` to update. |
+| `500` | `NEXUM_LOCALE_STORAGE_FAILED` | Locale persistence failed; keep the current UI selection and retry using the returned `traceId`. |
+
+`promptProfile` is also included on newly created and listed Session resources
+when the server has a language snapshot. Session-level language changes are not
+supported: create a new Session after changing the global locale.
 
 ## Session resources
 

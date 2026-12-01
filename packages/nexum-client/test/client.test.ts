@@ -47,6 +47,39 @@ test("queries the provider catalog through the model client namespace", async ()
   expect(requests[0]?.method).toBe("GET")
 })
 
+test("reads and updates the experimental global locale", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: {
+          locale: "en-US",
+          promptProfile: {
+            version: "1",
+            locale: "en-US",
+            displayName: "English",
+            outputLanguage: "English",
+            reasoningLanguage: "English",
+          },
+        },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_locale" },
+      })
+    },
+  })
+
+  expect((await client.experimental.nexum.locale.get()).data.locale).toBe("en-US")
+  await client.experimental.nexum.locale.update({ locale: "ja-JP" })
+
+  expect(requests[0]?.url).toBe("http://nexum.test/api/experimental/nexum/locale")
+  expect(requests[0]?.method).toBe("GET")
+  expect(requests[1]?.url).toBe("http://nexum.test/api/experimental/nexum/locale")
+  expect(requests[1]?.method).toBe("PUT")
+  expect(await requests[1]?.json()).toEqual({ locale: "ja-JP" })
+})
+
 test("manages typed model registry entries through the experimental client namespace", async () => {
   const requests: Request[] = []
   const client = Nexum.make({
