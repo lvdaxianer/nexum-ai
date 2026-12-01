@@ -29,9 +29,9 @@
 
 ## 5. 跨层集成与收口
 
-- [ ] 5.1 从全局切换到新建 Session、模型 Prompt、SSE 事件和 UI 展示执行端到端验证，覆盖 File 与 SQLite Runtime、服务重启及旧 Session。
-- [ ] 5.2 运行 `bun run check`、受影响包测试和 OpenSpec validate/verify，修复所有失败并记录代码审查、领域审查和 per-task audit 结果。
-- [ ] 5.3 在集成分支核对变更范围、未提交用户文件、依赖方向、无敏感信息和无 Changesets，并完成最终需求逐项审计。
+- [x] 5.1 从全局切换到新建 Session、模型 Prompt、SSE 事件和 UI 展示执行端到端验证，覆盖 File 与 SQLite Runtime、服务重启及旧 Session。
+- [x] 5.2 运行 `bun run check`、受影响包测试和 OpenSpec validate/verify，修复所有失败并记录代码审查、领域审查和 per-task audit 结果。
+- [x] 5.3 在集成分支核对变更范围、未提交用户文件、依赖方向、无敏感信息和无 Changesets，并完成最终需求逐项审计。
 
 ## Workflow follow-up
 
