@@ -1339,6 +1339,33 @@ input[aria-invalid="true"]:focus {
   color: #18756d;
 }
 
+.locale-chip select {
+  min-width: 86px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.locale-chip:has(select:focus-visible) {
+  outline: 2px solid #7bc5c1;
+  outline-offset: 2px;
+}
+
+.session-locale-indicator {
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  z-index: 2;
+  padding: 5px 10px;
+  border: 1px solid #dce3ea;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 88%);
+  color: #647389;
+  font-size: 11px;
+}
+
 .pill {
   padding: 5px 9px;
   background: #edf1f5;
@@ -1386,6 +1413,7 @@ input[aria-invalid="true"]:focus {
 }
 
 .main-grid {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;

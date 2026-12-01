@@ -3,12 +3,16 @@ import { render } from "solid-js/web"
 import { ChatSurface } from "./chat-surface"
 import type { ChatProtocolAdapter, ChatSurfaceProps, ChatSurfaceTheme } from "./index"
 
+export type ChatSurfaceLocaleChangeDetail = {
+  readonly locale?: string
+}
+
 /** 注册 ChatSurface 的 light-DOM Web Component。 */
 export function defineChatSurfaceElement(registry: CustomElementRegistry = globalThis.customElements) {
   if (registry.get("nexum-chat")) return
 
   class NexumChatElement extends HTMLElement {
-    static observedAttributes = ["session-id", "api-base-url", "title", "theme", "show-header", "mode"]
+    static observedAttributes = ["session-id", "api-base-url", "title", "theme", "show-header", "mode", "locale"]
     private adapterValue: ChatProtocolAdapter | undefined
     private dispose: (() => void) | undefined
     private setSessionID: ((value: string) => void) | undefined
@@ -16,6 +20,7 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
     private setTheme: ((value: ChatSurfaceTheme | undefined) => void) | undefined
     private setShowHeader: ((value: boolean) => void) | undefined
     private setMode: ((value: "plan" | "build" | undefined) => void) | undefined
+    private setLocale: ((value: string | undefined) => void) | undefined
 
     get adapter() {
       return this.adapterValue
@@ -38,6 +43,7 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
       this.setTheme = undefined
       this.setShowHeader = undefined
       this.setMode = undefined
+      this.setLocale = undefined
       this.replaceChildren()
     }
 
@@ -48,6 +54,11 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
       if (name === "theme") this.setTheme?.(normalizeTheme(newValue))
       if (name === "show-header") this.setShowHeader?.(newValue !== "false")
       if (name === "mode") this.setMode?.(newValue === "plan" || newValue === "build" ? newValue : undefined)
+      if (name === "locale") {
+        const locale = newValue ?? undefined
+        this.setLocale?.(locale)
+        this.dispatchEvent(new CustomEvent<ChatSurfaceLocaleChangeDetail>("nexum-chat-locale-change", { detail: { locale }, bubbles: true, composed: true }))
+      }
       if (name === "api-base-url" && this.isConnected) this.mount()
     }
 
@@ -66,12 +77,14 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
       const [theme, setTheme] = createSignal<ChatSurfaceTheme | undefined>(normalizeTheme(this.getAttribute("theme")))
       const [showHeader, setShowHeader] = createSignal(this.getAttribute("show-header") !== "false")
       const [mode, setMode] = createSignal<"plan" | "build" | undefined>(normalizeMode(this.getAttribute("mode")))
+      const [locale, setLocale] = createSignal<string | undefined>(this.getAttribute("locale") ?? undefined)
       const [adapter] = createSignal<ChatProtocolAdapter | undefined>(this.adapterValue)
       this.setSessionID = setSessionID
       this.setTitle = setTitle
       this.setTheme = setTheme
       this.setShowHeader = setShowHeader
       this.setMode = setMode
+      this.setLocale = setLocale
       const client = this.getAttribute("api-base-url") ? { baseUrl: this.getAttribute("api-base-url")! } satisfies NonNullable<ChatSurfaceProps["client"]> : undefined
       this.dispose = render(
         () => (
@@ -82,6 +95,7 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
             title={title()}
             showHeader={showHeader()}
             theme={theme()}
+            locale={locale()}
             composerExtras={composerExtras}
             mode={mode()}
             onOpenPermissionSettings={() => this.dispatchEvent(new CustomEvent("permission-settings", { bubbles: true, composed: true }))}

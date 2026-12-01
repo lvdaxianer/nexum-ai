@@ -20,7 +20,7 @@ test("nexum-chat observes the embeddable attributes including theme", () => {
 
   defineChatSurfaceElement(registry)
 
-  expect(elementClass?.observedAttributes).toEqual(["session-id", "api-base-url", "title", "theme", "show-header", "mode"])
+  expect(elementClass?.observedAttributes).toEqual(["session-id", "api-base-url", "title", "theme", "show-header", "mode", "locale"])
 })
 
 test("nexum-chat maps show-header false to the ChatSurface header setting", async () => {
@@ -32,4 +32,12 @@ test("nexum-chat maps show-header false to the ChatSurface header setting", asyn
 test("nexum-chat keeps mode switching adapter-driven by default", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/web-component.tsx`).text()
   expect(source).not.toContain("onModeChange=")
+})
+
+test("nexum-chat forwards a dynamic locale attribute without remounting", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/web-component.tsx`).text()
+  expect(source).toContain('if (name === "locale")')
+  expect(source).toContain("this.setLocale?.(locale)")
+  expect(source).toContain('"nexum-chat-locale-change"')
+  expect(source).toContain("locale={locale()}")
 })

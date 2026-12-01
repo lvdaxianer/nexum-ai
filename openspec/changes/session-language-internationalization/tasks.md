@@ -22,10 +22,10 @@
 
 ## 4. Chat Surface、Web Component 与 Test Workbench
 
-- [ ] 4.1 抽取 Chat Surface 的 UI message catalog，覆盖状态、按钮、权限、Question、附件、工具、错误和 reasoning 文案；用真实组件测试验证三种 locale 和长文本布局。
-- [ ] 4.2 增加全局语言选择、加载/成功/失败/重试状态、当前 Session 语言标识和附件 Prompt 本地化；用交互测试验证切换不清空输入、不改写当前 Session、阻止重复提交。
-- [ ] 4.3 扩展 Web Component 的 locale 受控属性和语言变更事件，并在 Test Workbench 接入同一协议能力；用组件/浏览器 smoke 验证属性更新、键盘操作和窄容器布局。
-- [ ] 4.4 更新 Chat Surface、Web Component 和 Test Workbench 文档，运行受影响 Surface 包的 focused test、typecheck 和可访问性交互检查。
+- [x] 4.1 抽取 Chat Surface 的 UI message catalog，覆盖状态、按钮、权限、Question、附件、工具、错误和 reasoning 文案；用真实组件测试验证三种 locale 和长文本布局。
+- [x] 4.2 增加全局语言选择、加载/成功/失败/重试状态、当前 Session 语言标识和附件 Prompt 本地化；用交互测试验证切换不清空输入、不改写当前 Session、阻止重复提交。
+- [x] 4.3 扩展 Web Component 的 locale 受控属性和语言变更事件，并在 Test Workbench 接入同一协议能力；用组件/浏览器 smoke 验证属性更新、键盘操作和窄容器布局。
+- [x] 4.4 更新 Chat Surface、Web Component 和 Test Workbench 文档，运行受影响 Surface 包的 focused test、typecheck 和可访问性交互检查。
 
 ## 5. 跨层集成与收口
 
