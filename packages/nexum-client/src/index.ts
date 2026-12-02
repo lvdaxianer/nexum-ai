@@ -30,6 +30,7 @@ import {
   type NexumSessionModeInput,
   type NexumSessionDeleteResult,
   type NexumExecutionRecovery,
+  type NexumSessionForkInput,
   type NexumSessionMessages,
   type NexumSessionPromptInput,
   type NexumSessionState,
@@ -84,6 +85,7 @@ export type {
   NexumSession,
   NexumSessionModeInput,
   NexumSessionDeleteResult,
+  NexumSessionForkInput,
   NexumExecutionRecovery,
   NexumSessionMessages,
   NexumSessionPromptInput,
@@ -231,6 +233,11 @@ export const Nexum = {
               }),
             delete: (input: { readonly sessionID: string }) =>
               request<NexumSessionDeleteResult>(`/session/${encodeURIComponent(input.sessionID)}`, { method: "DELETE" }),
+            fork: (input: { readonly sessionID: string } & NexumSessionForkInput) =>
+              experimentalRequest<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/fork`, {
+                method: "POST",
+                body: JSON.stringify(input.name === undefined ? {} : { name: input.name }),
+              }),
             prompt: (input: { readonly sessionID: string } & NexumSessionPromptInput) =>
               request<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/prompt`, {
                 method: "POST",

@@ -281,6 +281,10 @@ export type NexumSessionModeInput = {
   readonly mode: NexumAgentMode
 }
 
+export type NexumSessionForkInput = {
+  readonly name?: string
+}
+
 export type NexumSession = {
   readonly id: string
   readonly name: string

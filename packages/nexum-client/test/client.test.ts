@@ -285,6 +285,36 @@ test("creates a Session with an explicit Agent mode", async () => {
   expect(await requests[0]?.json()).toEqual({ directory: "/workspace/demo", mode: "plan" })
 })
 
+test("forks a Session through the experimental endpoint", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: {
+          id: "session_forked",
+          name: "Forked Session",
+          directory: "/workspace/demo",
+          status: "idle",
+          mode: "plan",
+          createdAt: "2026-12-02T00:00:00.000Z",
+          updatedAt: "2026-12-02T00:00:00.000Z",
+        },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_fork" },
+      })
+    },
+  })
+
+  const result = await client.experimental.nexum.session.fork({ sessionID: "session/001", name: "Forked Session" })
+
+  expect(result.data.id).toBe("session_forked")
+  expect(requests[0]?.url).toBe("http://nexum.test/api/experimental/nexum/session/session%2F001/fork")
+  expect(requests[0]?.method).toBe("POST")
+  expect(await requests[0]?.json()).toEqual({ name: "Forked Session" })
+})
+
 test("switches a session Agent mode through the stable mode endpoint", async () => {
   const requests: Request[] = []
   const client = Nexum.make({
