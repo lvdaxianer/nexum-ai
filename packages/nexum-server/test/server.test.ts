@@ -241,6 +241,107 @@ test("creates and updates independently named sessions", async () => {
   expect(updateBody.data).toMatchObject({ id: first.data.id, name: "前端应用", directory: firstDirectory })
 })
 
+test("forks a session with independent identity and copied canonical history", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-fork-project-"))
+  temporaryDirectories.push(directory)
+  const sessionStore = createInMemorySessionStore()
+  const sessionService = createNexumSessionService({ store: sessionStore })
+  const messageStore = createInMemoryMessageStore()
+  const eventHub = createNexumEventHub()
+  const source = await sessionService.create({ directory, name: "源会话", mode: "plan", promptProfile: createNexumPromptProfile("zh-CN") })
+  const history = [
+    { role: "user" as const, content: "原始任务" },
+    { role: "assistant" as const, content: "原始回答", reasoningContent: "原始推理" },
+  ]
+  await messageStore.save(source.sessionID, history)
+  await eventHub.publish({ sessionID: source.sessionID, sequence: 1, type: "assistant.text", data: { content: "原始事件" } })
+  const server = await startNexumServer({ port: 0, sessionService, messageStore, eventHub })
+  servers.push(server)
+
+  const response = await fetch(new URL(`/api/experimental/nexum/session/${source.sessionID}/fork`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({}),
+  })
+  const body = (await response.json()) as {
+    data: { id: string; name: string; directory: string; mode: string; status: string; promptProfile: { locale: string } }
+  }
+
+  expect(response.status).toBe(200)
+  expect(body.data).toMatchObject({ name: "源会话 (Fork)", directory, mode: "plan", status: "idle", promptProfile: { locale: "zh-CN" } })
+  expect(body.data.id).not.toBe(source.sessionID)
+  expect(await messageStore.load(body.data.id)).toEqual(history)
+  expect(eventHub.lastSequence(body.data.id)).toBe(0)
+  expect(await sessionService.get(source.sessionID)).toEqual(source)
+})
+
+test("validates Fork source and optional name", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-fork-validation-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const messageStore = createInMemoryMessageStore()
+  const source = await sessionService.create({ directory, name: "源会话" })
+  const server = await startNexumServer({ port: 0, sessionService, messageStore })
+  servers.push(server)
+
+  const missing = await fetch(new URL("/api/experimental/nexum/session/missing/fork", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({}),
+  })
+  const invalidName = await fetch(new URL(`/api/experimental/nexum/session/${source.sessionID}/fork`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "   " }),
+  })
+  const customName = await fetch(new URL(`/api/experimental/nexum/session/${source.sessionID}/fork`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "自定义 Fork" }),
+  })
+  const customBody = (await customName.json()) as { data: { name: string } }
+
+  expect(missing.status).toBe(404)
+  expect(((await missing.json()) as { errorCode: string }).errorCode).toBe("NEXUM_SESSION_NOT_FOUND")
+  expect(invalidName.status).toBe(400)
+  expect(((await invalidName.json()) as { errorCode: string }).errorCode).toBe("NEXUM_INVALID_REQUEST")
+  expect(customName.status).toBe(200)
+  expect(customBody.data.name).toBe("自定义 Fork")
+})
+
+test("cleans up the forked session when history copy fails", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-fork-failure-"))
+  temporaryDirectories.push(directory)
+  const sessionStore = createInMemorySessionStore()
+  const sessionService = createNexumSessionService({ store: sessionStore })
+  const backingStore = createInMemoryMessageStore()
+  let sourceID = ""
+  const messageStore: MessageStore = {
+    load: (sessionID) => backingStore.load(sessionID),
+    async save(sessionID, messages) {
+      if (sessionID !== sourceID) throw new Error("history write failed")
+      await backingStore.save(sessionID, messages)
+    },
+    delete: (sessionID) => backingStore.delete(sessionID),
+  }
+  const source = await sessionService.create({ directory, name: "源会话" })
+  sourceID = source.sessionID
+  await messageStore.save(source.sessionID, [{ role: "user", content: "原始任务" }])
+  const server = await startNexumServer({ port: 0, sessionService, messageStore })
+  servers.push(server)
+
+  const response = await fetch(new URL(`/api/experimental/nexum/session/${source.sessionID}/fork`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "失败 Fork" }),
+  })
+  const body = (await response.json()) as { errorCode: string }
+
+  expect(response.status).toBe(500)
+  expect(body.errorCode).toBe("NEXUM_SESSION_FORK_FAILED")
+  expect(await sessionStore.list()).toEqual([source])
+})
+
 test("deletes one session and its durable history while preserving the work directory", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-delete-project-"))
   const root = await mkdtemp(join(tmpdir(), "nexum-server-delete-data-"))

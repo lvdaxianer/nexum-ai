@@ -30,7 +30,7 @@ test("exposes capabilities and v1 response metadata", async () => {
       transport: { events: string }
       features: readonly string[]
       eventTypes: readonly string[]
-      capabilities: readonly { id: string; status: string }[]
+      capabilities: readonly { id: string; status: string; operations: readonly string[] }[]
     }
     meta: { protocolVersion: string; traceId: string }
   }
@@ -42,6 +42,7 @@ test("exposes capabilities and v1 response metadata", async () => {
   expect(body.data.features).toContain("permission")
   expect(body.data.features).toContain("locale")
   expect(body.data.capabilities.find((capability) => capability.id === "locale")?.status).toBe("enabled")
+  expect(body.data.capabilities.find((capability) => capability.id === "session")?.operations).toContain("fork")
   expect(body.data.capabilities.find((capability) => capability.id === "memory")?.status).toBe("disabled")
   expect(body.data.eventTypes).toEqual(NEXUM_EVENT_TYPES)
 })

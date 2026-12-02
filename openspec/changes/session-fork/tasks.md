@@ -6,9 +6,9 @@
 
 ## 2. Server Fork 编排
 
-- [ ] 2.1 在 `packages/nexum-server/test/server.test.ts` 或现有最接近的 Session API 测试中增加失败测试，覆盖成功复制元数据和 canonical 历史、默认/自定义名称、源 Session 不存在、非法名称，以及历史保存失败后的补偿清理；运行目标测试确认 RED。
-- [ ] 2.2 在 `packages/nexum-server/src/index.ts` 增加实验性 Fork 路由和 handler，复用 Session Service 创建新 ID，复制消息历史，隔离事件/执行/交互状态，并将已知异常映射为稳定错误；运行 Server Session 测试确认 GREEN。
-- [ ] 2.3 为 File/Memory/SQLite 组合运行相关 Server 测试和 `bun typecheck`，验证新接口不改变既有 Session 创建、历史读取、删除和运行控制行为。
+- [x] 2.1 在 `packages/nexum-server/test/server.test.ts` 或现有最接近的 Session API 测试中增加失败测试，覆盖成功复制元数据和 canonical 历史、默认/自定义名称、源 Session 不存在、非法名称，以及历史保存失败后的补偿清理；运行目标测试确认 RED。
+- [x] 2.2 在 `packages/nexum-server/src/index.ts` 增加实验性 Fork 路由和 handler，复用 Session Service 创建新 ID，复制消息历史，隔离事件/执行/交互状态，并将已知异常映射为稳定错误；运行 Server Session 测试确认 GREEN。
+- [x] 2.3 为 File/Memory/SQLite 组合运行相关 Server 测试和 `bun typecheck`，验证新接口不改变既有 Session 创建、历史读取、删除和运行控制行为。
 
 ## 3. 文档与交付验证
 

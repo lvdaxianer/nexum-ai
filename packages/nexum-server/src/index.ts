@@ -109,7 +109,7 @@ const NEXUM_CAPABILITIES = [
     id: "session",
     version: "1",
     status: "enabled",
-    operations: ["create", "list", "get", "update", "update_mode", "delete", "continue", "recovery"],
+    operations: ["create", "list", "get", "update", "update_mode", "delete", "fork", "continue", "recovery"],
   },
   { id: "context", version: "1", status: "enabled", operations: ["load", "compact"] },
   {
@@ -581,6 +581,22 @@ async function handleRequest(
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 请求", traceId)
     }
     return listSessionMessages(url, decodeURIComponent(messagesMatch[1]!), sessionService, messageStore, traceId)
+  }
+
+  const forkMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/fork$`))
+  if (forkMatch) {
+    if (request.method !== "POST") {
+      return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
+    }
+    return forkSession({
+      request,
+      sessionID: decodeURIComponent(forkMatch[1]!),
+      sessionService,
+      messageStore,
+      traceId,
+      requestId,
+      logger,
+    })
   }
 
   const updateSessionMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)$/)
@@ -2734,6 +2750,106 @@ async function updateSessionMode(
     }
     return errorResponse(500, "NEXUM_SESSION_MODE_UPDATE_FAILED", "Session Agent 模式更新失败", traceId)
   }
+}
+
+/** Session Fork 处理所需的运行时依赖。 */
+type NexumSessionForkRequest = {
+  readonly request: Request
+  readonly sessionID: string
+  readonly sessionService: NexumSessionService
+  readonly messageStore: MessageStore
+  readonly traceId: string
+  readonly requestId?: string
+  readonly logger?: NexumLogger
+}
+
+/**
+ * 从已有 Session 创建独立的 Fork，并复制 canonical 消息历史。
+ *
+ * @param input - Fork 请求和运行时依赖
+ * @returns 新 Session 快照或稳定错误响应
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-02
+ */
+async function forkSession(input: NexumSessionForkRequest): Promise<Response> {
+  const payload = await readJsonRequest(input.request)
+  let name: string | undefined
+  let forked: SessionRecord | undefined
+  try {
+    name = readForkName(payload)
+    const source = await input.sessionService.get(input.sessionID)
+    if (!source) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", input.traceId)
+    const history = await input.messageStore.load(source.sessionID)
+    forked = await input.sessionService.create({
+      directory: source.directory,
+      name: name ?? `${source.name} (Fork)`,
+      ...(source.mode ? { mode: source.mode } : {}),
+      ...(source.promptProfile ? { promptProfile: source.promptProfile } : {}),
+    })
+    await input.messageStore.save(forked.sessionID, history)
+    return jsonResponse({ data: toPublicSession(forked) }, input.traceId)
+  } catch (error) {
+    await cleanupForkSession(forked, input.messageStore, input.sessionService, input.logger, input.request, input.requestId, input.traceId)
+    if (!(error instanceof NexumSessionError)) {
+      logRequestFailure(input.logger, input.request, input.requestId ?? requestIdFrom(input.request.headers.get(REQUEST_ID_HEADER)), input.traceId, error)
+    }
+    return forkSessionError(error, input.traceId)
+  }
+}
+
+/**
+ * 解析 Fork 请求中的可选名称。
+ *
+ * @param payload - 请求 JSON
+ * @returns 自定义名称或未提供名称
+ * @throws 名称类型非法或为空时抛出 Session 领域错误
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-02
+ */
+function readForkName(payload: unknown): string | undefined {
+  if (payload === undefined) return undefined
+  if (!isRecord(payload)) throw new NexumSessionError("invalid_name", "Fork 请求体必须是对象")
+  if (payload.name === undefined) return undefined
+  if (typeof payload.name !== "string" || !payload.name.trim()) {
+    throw new NexumSessionError("invalid_name", "Session 名称不能为空")
+  }
+  return payload.name.trim()
+}
+
+/** 清理 Fork 失败后已经创建的目标 Session。 */
+async function cleanupForkSession(
+  forked: SessionRecord | undefined,
+  messageStore: MessageStore,
+  sessionService: NexumSessionService,
+  logger: NexumLogger | undefined,
+  request: Request,
+  requestId: string | undefined,
+  traceId: string,
+): Promise<void> {
+  if (!forked) return
+  const cleanupResults = await Promise.allSettled([
+    messageStore.delete(forked.sessionID),
+    sessionService.delete(forked.sessionID),
+  ])
+  for (const result of cleanupResults) {
+    if (result.status === "rejected") {
+      logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, result.reason)
+    }
+  }
+}
+
+/** 将 Fork 异常转换为 caller-safe 的公共响应。 */
+function forkSessionError(error: unknown, traceId: string): Response {
+  if (error instanceof NexumSessionError && error.code === "session_not_found") {
+    return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+  }
+  if (error instanceof NexumSessionError && error.code === "invalid_name") {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 名称不能为空", traceId)
+  }
+  if (error instanceof NexumSessionError && error.code === "invalid_directory") {
+    return errorResponse(400, "NEXUM_INVALID_DIRECTORY", "工作目录不存在或不可读写", traceId)
+  }
+  return errorResponse(500, "NEXUM_SESSION_FORK_FAILED", "Session Fork 失败", traceId)
 }
 
 /** Session 删除处理所需的运行时依赖。 */
