@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NexumEvent } from "../src/index.ts"
-import { composeChatPrompt, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
+import { composeChatPrompt, createFrameBatch, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
 import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatStateSnapshot } from "../src/index.ts"
 
@@ -26,6 +26,72 @@ test("ChatSurface projects canonical history into user, assistant, reasoning and
     ["execution", "历史工具调用"],
     ["execution", "/workspace/project"],
   ])
+})
+
+test("ChatSurface batches same-frame updates in arrival order", () => {
+  const callbacks = new Map<number, () => void>()
+  let nextID = 0
+  const flushed: string[][] = []
+  const batch = createFrameBatch<string>((items) => flushed.push([...items]), (callback) => {
+    const id = nextID++
+    callbacks.set(id, callback)
+    return () => callbacks.delete(id)
+  })
+
+  batch.push("first")
+  batch.push("second")
+
+  expect(flushed).toEqual([])
+  callbacks.get(0)?.()
+  expect(flushed).toEqual([["first", "second"]])
+})
+
+test("ChatSurface clears queued frame updates before Session teardown", () => {
+  const callbacks = new Map<number, () => void>()
+  let nextID = 0
+  const flushed: string[][] = []
+  const batch = createFrameBatch<string>((items) => flushed.push([...items]), (callback) => {
+    const id = nextID++
+    callbacks.set(id, callback)
+    return () => callbacks.delete(id)
+  })
+
+  batch.push("stale")
+  batch.clear()
+  callbacks.get(0)?.()
+
+  expect(flushed).toEqual([])
+})
+
+test("ChatSurface falls back to a microtask without requestAnimationFrame", async () => {
+  const flushed: string[][] = []
+  const batch = createFrameBatch<string>((items) => flushed.push([...items]))
+
+  batch.push("fallback")
+
+  expect(flushed).toEqual([])
+  await Promise.resolve()
+  expect(flushed).toEqual([["fallback"]])
+})
+
+test("ChatSurface coalesces automatic scroll requests in one frame", () => {
+  let flushCount = 0
+  let flush: (() => void) | undefined
+  const batch = createFrameBatch(() => {
+    flushCount += 1
+  }, (callback) => {
+    flush = callback
+    return () => {
+      flush = undefined
+    }
+  })
+
+  batch.push(undefined)
+  batch.push(undefined)
+
+  expect(flushCount).toBe(0)
+  flush?.()
+  expect(flushCount).toBe(1)
 })
 
 test("ChatSurface does not highlight a literal @skill without structured metadata", () => {

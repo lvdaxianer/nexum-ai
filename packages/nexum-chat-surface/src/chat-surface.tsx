@@ -158,6 +158,61 @@ const historyPageSize = 50
 export const CHAT_FILE_MAX_BYTES = ATTACHMENT_LIMITS.textBytes
 export const CHAT_TABLE_MAX_BYTES = ATTACHMENT_LIMITS.tableBytes
 
+type FrameCancellation = () => void
+type FrameScheduler = (callback: () => void) => FrameCancellation
+
+/**
+ * 将同一帧内到达的更新按顺序合并，并支持在生命周期切换时取消。
+ *
+ * @param flush - 当前帧结束时消费排队更新的函数
+ * @param schedule - 帧调度器，测试环境可注入确定性实现
+ * @returns 添加更新和清空更新的方法
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-02
+ */
+export function createFrameBatch<T>(flush: (items: readonly T[]) => void, schedule: FrameScheduler = scheduleFrame) {
+  let pending: T[] = []
+  let cancel: FrameCancellation | undefined
+  const push = (item: T) => {
+    pending.push(item)
+    if (cancel) return
+    cancel = schedule(() => {
+      cancel = undefined
+      const items = pending
+      pending = []
+      if (items.length > 0) flush(items)
+    })
+  }
+  const clear = () => {
+    pending = []
+    cancel?.()
+    cancel = undefined
+  }
+  return { push, clear }
+}
+
+/**
+ * 调度一次浏览器绘制帧，并在无浏览器帧 API 的测试环境回退到微任务。
+ *
+ * @param callback - 帧结束时执行的回调
+ * @returns 取消当前调度的函数
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-02
+ */
+function scheduleFrame(callback: () => void): FrameCancellation {
+  if (typeof globalThis.requestAnimationFrame === "function") {
+    const frameID = globalThis.requestAnimationFrame(callback)
+    return () => globalThis.cancelAnimationFrame(frameID)
+  }
+  let cancelled = false
+  queueMicrotask(() => {
+    if (!cancelled) callback()
+  })
+  return () => {
+    cancelled = true
+  }
+}
+
 /** 组件内置权限模式选项（chip + 设置弹层）。 */
 const permissionModeOptions: ReadonlyArray<{
   readonly value: ChatPermissionMode
@@ -318,6 +373,19 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [followTail, setFollowTail] = createSignal(true)
   const seenEventIDs = new Map<string, Set<string>>()
   const eventSequences = new Map<string, number>()
+  const eventBatch = createFrameBatch(
+    (entries: readonly { readonly event: NexumEvent; readonly id: string; readonly currentLifecycle: number }[]) => {
+      const latest = entries.at(-1)
+      if (!latest || !isCurrent(latest.id, latest.currentLifecycle)) return
+      setChatItems((current) => entries.reduce((items, entry) => {
+        if (!isCurrent(entry.id, entry.currentLifecycle)) return items
+        return projectChatEvent(items, entry.event, locale())
+      }, current))
+    },
+  )
+  const tailScrollBatch = createFrameBatch(() => {
+    if (followTail() && conversationBody) conversationBody.scrollTop = conversationBody.scrollHeight
+  })
 
   const inputLocked = createMemo(() => ["running", "retrying", "awaiting permission", "awaiting question"].includes(status()))
   const skillSuggestions = createMemo(() => {
@@ -342,13 +410,19 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const id = props.sessionID
     const currentLifecycle = ++lifecycle
     streamController?.abort()
+    eventBatch.clear()
+    tailScrollBatch.clear()
     resetState(id)
     void refreshPermissionMode()
     if (!id) return
     void initialize(id, currentLifecycle)
   })
 
-  onCleanup(() => streamController?.abort())
+  onCleanup(() => {
+    streamController?.abort()
+    eventBatch.clear()
+    tailScrollBatch.clear()
+  })
 
   function isCurrent(id: string, currentLifecycle: number) {
     return id === props.sessionID && currentLifecycle === lifecycle
@@ -419,7 +493,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
           if (typeof data.contextTokens === "number") setContextTokens(data.contextTokens)
           continue
         }
-        setChatItems((current) => projectChatEvent(current, event, locale()))
+        eventBatch.push({ event, id, currentLifecycle })
         applyEventState(event, id, currentLifecycle)
       }
       if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) scheduleReconnect(id, currentLifecycle)
@@ -907,11 +981,12 @@ export function ChatSurface(props: ChatSurfaceProps) {
   }
 
   createEffect(() => {
-    if (!followTail() || !conversationBody) return
+    if (!followTail() || !conversationBody) {
+      tailScrollBatch.clear()
+      return
+    }
     chatItems()
-    queueMicrotask(() => {
-      if (followTail() && conversationBody) conversationBody.scrollTop = conversationBody.scrollHeight
-    })
+    tailScrollBatch.push(undefined)
   })
 
   return (
@@ -1202,14 +1277,19 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
     return chatSurfaceText(props.locale, "thinkingElapsed", { value: Math.max(1, Math.round(ms / 1000)) })
   }
   let copyElement: HTMLDivElement | undefined
+  const copyScrollBatch = createFrameBatch(() => {
+    if (copyElement) copyElement.scrollTop = copyElement.scrollHeight
+  })
   /** 流式且展开时让思考内容跟随尾部滚动，始终展示最新推理。 */
   createEffect(() => {
     chars()
-    if (!live() || !open()) return
-    queueMicrotask(() => {
-      if (copyElement) copyElement.scrollTop = copyElement.scrollHeight
-    })
+    if (!live() || !open()) {
+      copyScrollBatch.clear()
+      return
+    }
+    copyScrollBatch.push(undefined)
   })
+  onCleanup(() => copyScrollBatch.clear())
   return (
     <details
       class={`nexum-chat-reasoning reasoning-fold ${live() ? "is-live" : ""} ${chars() === 0 ? "is-empty" : ""}`}
