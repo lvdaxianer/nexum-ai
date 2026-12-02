@@ -79,7 +79,9 @@ if (existsSync(artifactRoot)) {
     if (file === "dist/chat-surface.js" && /^await\s+/m.test(contents)) fail(`${file} 不能包含顶层 await 语法`)
     if (file === "dist/chat-surface.js" && /\?\.(?:[A-Za-z_$]|\[)/.test(contents)) fail(`${file} 不能包含可选链语法`)
     if (file === "dist/chat-surface.js" && /\?\?/.test(contents)) fail(`${file} 不能包含空值合并语法`)
-    if (file === "dist/chat-surface.js" && /\bimport\s*\(/.test(contents)) fail(`${file} 不能包含动态 import 语法`)
+    if (file === "dist/chat-surface.js" && /\bimport\s*\((?!\s*["'](?:mammoth|pdfjs-dist|xlsx)["'])/.test(contents)) {
+      fail(`${file} 只能保留附件解析器的动态 import`)
+    }
     if (file === "dist/chat-surface.js" && contents.includes("React.createElement")) {
       fail(`${file} 不能依赖未发布的 React 运行时，Solid Surface 必须使用 Solid JSX runtime`)
     }

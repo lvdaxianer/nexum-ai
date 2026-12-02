@@ -15,7 +15,18 @@ import {
   workspacePackageToSubpath,
 } from "./nexum-package"
 
-const externalDependencies = ["@modelcontextprotocol/sdk", "dompurify", "marked", "solid-js"]
+const externalDependencies = [
+  "@modelcontextprotocol/sdk",
+  "dompurify",
+  "marked",
+  "solid-js",
+  // Keep optional browser attachment parsers as runtime dependencies. Bundling
+  // PDF.js pulls Node-only import.meta code into the main ChatSurface entry and
+  // breaks webpack 4 consumers before an attachment is ever selected.
+  "mammoth",
+  "pdfjs-dist",
+  "xlsx",
+]
 const solidSurfaceBanner = String.raw`import { SVGElements as compatSVGElements, dynamicProperty as compatDynamicProperty, createComponent as compatCreateComponent, insert as compatInsert, assign as compatAssign, spread as compatSpread } from "solid-js/web";
 const $ELEMENT = Symbol("hyper-element");
 function createCompatHyperScript(r) {
@@ -257,7 +268,10 @@ const manifest = {
     "bun-types": "1.4.4",
     dompurify: "3.4.17",
     marked: "18.0.11",
+    mammoth: "1.13.0",
+    "pdfjs-dist": "6.5.438",
     "solid-js": "1.9.17",
+    xlsx: "0.18.5",
   },
   license: "MIT",
 } as const
