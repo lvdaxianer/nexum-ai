@@ -1,0 +1,42 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: ChatSurface SHALL provide complete chat runtime interactions
+
+ChatSurface SHALL expose the existing Protocol operations needed to load paginated history, send Prompt, continue or cancel a run, subscribe to ordered events, recover after reconnect, and surface stable errors. A submitted user Prompt SHALL remain rendered while asynchronous state, history, or event responses are applied. During streaming, ChatSurface SHALL preserve event order and SHALL coalesce multiple visual updates that occur within one browser frame without dropping or duplicating events.
+
+#### Scenario: Coalesce same-frame streamed events
+
+- **WHEN** multiple valid ordered streaming events arrive before the next browser frame is rendered
+- **THEN** ChatSurface applies them in sequence order and performs at most one visual chat-list update for that frame
+
+#### Scenario: Submit a prompt
+
+- **WHEN** the user submits non-empty text while the Session can accept a prompt
+- **THEN** ChatSurface prevents duplicate submission, immediately renders the submitted user question, shows the running state, and renders subsequent streamed events in order
+
+#### Scenario: Reconnect after an event-stream failure
+
+- **WHEN** the event stream disconnects
+- **THEN** ChatSurface preserves rendered messages, shows a reconnectable offline state, and resumes from the latest known event sequence without duplicating events
+
+#### Scenario: Load earlier history
+
+- **WHEN** the user reaches the top of the conversation and an earlier page exists
+- **THEN** ChatSurface requests the bounded earlier page, prepends it without clearing current content, and preserves the visible scroll position
+
+#### Scenario: Apply asynchronous state after a prompt
+
+- **WHEN** Session state or history completes after a user Prompt was rendered
+- **THEN** ChatSurface keeps the user Prompt visible and does not replace it with only pending interaction items or runtime status items
+
+#### Scenario: Preserve a streamed message
+
+- **WHEN** a streamed assistant message is updated repeatedly
+- **THEN** the current message content remains visible in order, unchanged message items remain mounted, and no event is duplicated or lost
+
+#### Scenario: Invalidate queued updates after Session change
+
+- **WHEN** the host changes the Session ID while visual updates for the previous Session are queued
+- **THEN** ChatSurface cancels or ignores those queued updates and renders only the new Session state
