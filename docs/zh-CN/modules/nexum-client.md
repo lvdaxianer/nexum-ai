@@ -50,6 +50,7 @@ const session = await client.experimental.nexum.session.create({
 | -------------------------------- | ------------------- | ------------------------------- | -------------------------------------------------------- |
 | `session.create(input)`          | `directory`         | `name`、`mode`（`plan` 或 `build`） | 创建并返回 Session，`directory` 必须是可用的绝对工作目录 |
 | `session.list()`                 | 无                  | 无                              | 查询当前 Server 中的 Session                             |
+| `session.fork(input)`            | `sessionID`         | `name`                          | 复制元数据和 canonical 历史，创建新的 Session             |
 | `session.state(input)`           | `sessionID`         | 无                              | 获取状态、pending Permission/Question 和 `lastSequence`  |
 | `session.messages(input)`        | `sessionID`         | `before`、`limit`、`snapshotID` | 分页查询历史；实验性接口                                 |
 | `session.setMode(input)`         | `sessionID`         | `mode`                          | 在空闲时切换 Plan / Build 模式                            |
@@ -67,6 +68,12 @@ Skill 管理。Build 模式保留正常执行能力；运行中的 Session 不�
 `session.create({ mode })` 用于指定该 Session 的初始 Agent 模式。嵌入式
 Application Runtime 可以通过 `defaultAgentMode` 提供默认值，但 Session
 显式传入的 mode 优先；两者都未设置时 Core 默认使用 `build`。
+
+`session.fork({ sessionID, name? })` 调用实验性 Fork 接口并返回新的
+`NexumSession`。新会话拥有新的 ID，复制源会话的工作目录、Agent 模式、
+Prompt Profile 和 canonical 消息历史，从 `idle` 开始，且不继承源事件、
+pending 交互或执行状态。省略 `name` 时服务端使用 `<源名称> (Fork)`。
+每次调用都会创建新的会话，不提供幂等重试。
 
 典型的 Session 列表和切换流程如下：
 
@@ -99,7 +106,7 @@ if (selectedSessionID) {
 | 根能力            | `capabilities()`                                                   | 获取 Server 当前能力、事件和交互支持情况                                   |
 | Model             | `experimental.nexum.model.get/update/probe()`                      | 读取、更新和探测模型配置                                                   |
 | Role Prompt       | `experimental.nexum.rolePrompt.get/update/reset()`                 | 读取、更新和重置角色提示                                                   |
-| Session           | `create/list/state/messages/update/setMode/delete()`                | 管理 Session、状态、Agent 模式和消息历史                                   |
+| Session           | `create/list/fork/state/messages/update/setMode/delete()`            | 管理 Session、分支、状态、Agent 模式和消息历史                               |
 | 运行控制          | `session.prompt/continue/cancel()`                                 | 发送消息、恢复运行、取消当前运行                                           |
 | 事件              | `session.events()`                                                 | 订阅指定 Session 的 SSE 事件，可传 `AbortSignal`、`afterSequence` 和请求头 |
 | Permission        | `session.permission.list/reply()`                                  | 查询待处理权限并提交决定                                                   |

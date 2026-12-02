@@ -12,7 +12,7 @@
 
 ## 3. 文档与交付验证
 
-- [ ] 3.1 更新 `apis/nexum.md`，补充 Fork 路由的用途、路径参数、请求体、响应、错误、幂等语义和可运行 curl 示例，并同步更新中英文 `docs/capabilities/session.md` 与 `docs/modules/nexum-client.md`；使用搜索核对所有公共方法列表和端点索引均包含 Fork。
+- [x] 3.1 更新 `apis/nexum.md`，补充 Fork 路由的用途、路径参数、请求体、响应、错误、幂等语义和可运行 curl 示例，并同步更新中英文 `docs/capabilities/session.md` 与 `docs/modules/nexum-client.md`；使用搜索核对所有公共方法列表和端点索引均包含 Fork。
 - [ ] 3.2 运行 `openspec validate --change session-fork --strict`、受影响包测试、受影响包 typecheck 和根目录 `bun run check`，记录结果并修复失败项。
 - [ ] 3.3 完成 code-review-spec、backend reliability、REST API 文档和 plan-implementation consistency 审查；确认 OpenSpec tasks 全部完成后，再执行最终验证并归档 change。
 

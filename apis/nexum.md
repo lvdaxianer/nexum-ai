@@ -150,6 +150,7 @@ supported: create a new Session after changing the global locale.
 | `DELETE` | `/api/nexum/session/{sessionID}` | Delete Session history and runtime records |
 | `GET` | `/api/nexum/session/{sessionID}/state` | Read status, pending interactions, and event cursor |
 | `GET` | `/api/experimental/nexum/session/{sessionID}/messages` | Read paginated canonical history |
+| `POST` | `/api/experimental/nexum/session/{sessionID}/fork` | Create an independent Session from canonical history |
 
 ### Create
 
@@ -395,7 +396,7 @@ Errors keep a stable `errorCode`, human-readable `message`, and optional
 | --- | --- | --- |
 | Health and discovery | `/health/live`, `/health/ready`, `/api/nexum/capabilities` | — |
 | Model and role | `/api/nexum/model`, `/api/nexum/model/probe`, `/api/nexum/role-prompt` | `/api/experimental/nexum/models...` |
-| Session | `/api/nexum/session`, `/api/nexum/session/{sessionID}`, `/api/nexum/session/{sessionID}/mode` | `messages`, `continue` |
+| Session | `/api/nexum/session`, `/api/nexum/session/{sessionID}`, `/api/nexum/session/{sessionID}/mode` | `messages`, `continue`, `fork` |
 | Run and events | `prompt`, `cancel`, `events` | — |
 | Permission and Question | pending/list/reply/cancel routes | — |
 | Skills | list/detail/register/refresh/validate/activate/unregister/remove-source | — |
@@ -447,6 +448,7 @@ must be encoded as path segments.
 | `DELETE` | `/api/nexum/skills/{id}/source` |
 | `GET` | `/api/experimental/nexum/session/{sessionID}/messages` |
 | `POST` | `/api/experimental/nexum/session/{sessionID}/continue` |
+| `POST` | `/api/experimental/nexum/session/{sessionID}/fork` |
 | `GET` | `/api/experimental/nexum/mcp` |
 | `POST` | `/api/experimental/nexum/mcp` |
 | `POST` | `/api/experimental/nexum/mcp/{id}/connect` |
@@ -589,6 +591,46 @@ Deletion is durable and destructive. It removes the Session's messages,
 interactions, events, and runtime records according to the Persistence adapter;
 it does not delete the working directory or global model configuration. The UI
 should ask for confirmation, then clear the selected ID after success.
+
+### `POST /api/experimental/nexum/session/{sessionID}/fork`
+
+Creates a new independent Session from the source Session's persisted
+canonical message history. `{sessionID}` is a required URL path parameter and
+must be encoded as one path segment. There are no query, form, or cookie
+parameters. The source may be running; Fork reads the history snapshot
+available when the request is handled and does not interrupt the source run.
+
+Request body:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `name` | `string` | no | New display name; whitespace is trimmed |
+
+An empty body object is valid. If `name` is omitted, the server uses
+`<source name> (Fork)`. The response is the normal `NexumSession` envelope;
+the new Session ID is in `data.id`. The new resource preserves the source
+`directory`, `mode`, and `promptProfile`, starts `idle`, and contains a copy of
+canonical history. It does not inherit events, execution state, pending
+Permission/Question requests, or the source ID.
+
+Each successful request creates a new Session and a new ID; the operation is
+not idempotent. If history copying fails, the server compensates by removing
+the partially created Session and returns a caller-safe error.
+
+```bash
+curl --request POST \
+  'http://127.0.0.1:4097/api/experimental/nexum/session/session_001/fork' \
+  --header 'Content-Type: application/json' \
+  --header 'Accept: application/json' \
+  --data '{"name":"Alternative approach"}'
+```
+
+| HTTP status | `errorCode` | Meaning and caller action |
+| --- | --- | --- |
+| `200` | none | Fork created; store `data.id` and use it for later Session calls. |
+| `400` | `NEXUM_INVALID_REQUEST` | Body is not an object or `name` is not a non-empty string; fix the request. |
+| `404` | `NEXUM_SESSION_NOT_FOUND` | Source Session does not exist; refresh the Session list. |
+| `500` | `NEXUM_SESSION_FORK_FAILED` | Metadata/history copy failed; retry only if the caller can tolerate another new Session. |
 
 ### `GET /api/nexum/session/{sessionID}/state`
 

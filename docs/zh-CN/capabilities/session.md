@@ -64,6 +64,7 @@ for await (const event of client.experimental.nexum.session.events({
 | ------------------------ | ------------------------------------------------------ | --------------------------- | ------------------------------------------------- |
 | `create(input)`          | `directory` 必填；`name`、`mode` 可选                  | `NexumSession`              | 创建一个绑定工作目录和 Agent 模式的会话            |
 | `list()`                 | 无                                                     | `NexumSession[]`            | 查询当前 Runtime 的会话列表                       |
+| `fork(input)`            | `sessionID` 必填；`name` 可选                         | `NexumSession`              | 复制元数据和 canonical 历史，创建新的 Session      |
 | `state(input)`           | `sessionID` 必填                                       | `NexumSessionState`         | 查询状态、待处理权限/反问和事件游标               |
 | `messages(input)`        | `sessionID` 必填；`before`、`limit`、`snapshotID` 可选 | `NexumSessionMessages`      | 分页读取消息历史；当前为实验性接口                |
 | `update(input)`          | `sessionID`、`name` 必填                               | `NexumSession`              | 修改会话展示名称                                  |
@@ -73,6 +74,11 @@ for await (const event of client.experimental.nexum.session.events({
 | `continue(input)`        | `sessionID` 必填                                       | `{ status: "accepted" }`    | 从可恢复的 User/Tool 上下文继续；当前为实验性接口 |
 | `cancel(input)`          | `sessionID` 必填                                       | `{ status: "cancelled" }`   | 取消当前运行和待处理交互                          |
 | `events(input, options)` | `sessionID` 必填；`afterSequence`、`signal` 可选       | `AsyncIterable<NexumEvent>` | 订阅实时事件，并支持断线续订                      |
+
+调用 `fork()` 会从源 Session 创建新的独立会话。返回值中的 `data.id`
+（或 Client 解包后的 `id`）就是新会话 ID；后续使用该 ID 调用
+`state`、`messages`、`events` 和 `prompt`。每次成功调用都会生成
+新的 ID，不提供幂等语义。
 
 ### 参数怎么理解
 

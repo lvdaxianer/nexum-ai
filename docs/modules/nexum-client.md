@@ -22,6 +22,7 @@ path) and an optional `fetch` implementation for SSR, tests, or a host runtime.
 | --- | --- | --- | --- |
 | `session.create(input)` | `directory` | `name`, `mode` (`plan` or `build`) | Create a Session |
 | `session.list()` | none | none | Query Sessions for a picker |
+| `session.fork(input)` | `sessionID` | `name` | Create a new Session with copied metadata and canonical history |
 | `session.state(input)` | `sessionID` | none | Read status, pending interactions, and cursor |
 | `session.messages(input)` | `sessionID` | `before`, `limit`, `snapshotID` | Read paginated history |
 | `session.setMode(input)` | `sessionID`, `mode` (`plan` or `build`) | none | Switch Agent mode while idle |
@@ -44,6 +45,13 @@ Plan mode is the read-and-plan phase: Core permits reads and writes only below
 `.nexum/plans/` and rejects business-file writes, Shell, MCP, and Skill
 management before permission evaluation. Build mode keeps the normal execution
 behavior. A running Session cannot switch modes.
+
+`session.fork({ sessionID, name? })` calls the experimental Fork endpoint and
+returns the new `NexumSession` envelope. The fork gets a new ID, copies the
+source directory, mode, Prompt Profile, and canonical message history, and
+starts idle with no source events or pending runtime interactions. Omit
+`name` to use `<source name> (Fork)`. Each call creates a new Session;
+retries are not deduplicated.
 
 ## Other groups
 

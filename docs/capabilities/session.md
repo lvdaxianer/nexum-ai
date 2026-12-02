@@ -33,6 +33,7 @@ protocol version.
 | --- | --- | --- | --- |
 | `create(input)` | `directory`; optional `name`, `mode` | `NexumSession` | Create a Session with Plan/Build mode |
 | `list()` | none | `NexumSession[]` | Load the Session picker |
+| `fork(input)` | `sessionID`; optional `name` | `NexumSession` | Clone metadata and canonical history into a new Session |
 | `state(input)` | `sessionID` | `NexumSessionState` | Restore status, pending interactions, and `lastSequence` |
 | `messages(input)` | `sessionID`; optional `before`, `limit`, `snapshotID` | `NexumSessionMessages` | Page through history |
 | `update(input)` | `sessionID`, `name` | `NexumSession` | Rename a Session |
@@ -93,6 +94,7 @@ confirms removal.
 | `list()` | Fill the Session sidebar | no input |
 | `state()` | Restore status, pending Permission/Question, and cursor | `sessionID` |
 | `messages()` | Restore the conversation, usually page by page | `sessionID`, optional `before`, `limit`, `snapshotID` |
+| `fork()` | Branch the conversation into a new Session | `sessionID`, optional `name` |
 | `update()` | Rename the selected Session | `sessionID`, `name` |
 | `setMode()` | Change Plan/Build behavior | `sessionID`, `mode` |
 | `delete()` | Remove a Session after confirmation | `sessionID` |
@@ -122,6 +124,26 @@ Load `list()` for a picker. When the user clicks another item, set the selected
 ID, call `state()` and `messages()` for that ID, then start `events()` from
 the returned `lastSequence`. Chat Surface performs those three reads when its
 `sessionID` prop changes.
+
+To branch an existing conversation, call `fork()`. It creates a new Session
+with a new `id`, the same `directory`, Agent `mode`, Prompt Profile, and a
+copy of the canonical message history. The new Session starts `idle` with an
+empty event stream and no pending interactions or execution state. A supplied
+`name` is trimmed; when omitted, the server uses `<source name> (Fork)`.
+
+```ts
+const forked = await client.experimental.nexum.session.fork({
+  sessionID: created.id,
+  name: "Alternative approach",
+})
+
+// Use forked.id for state, messages, events, and later prompts.
+```
+
+Fork is not idempotent: every successful call creates another independent
+Session. It can read a source that is running, using the persisted history
+snapshot at the time of the request; it does not interrupt or take over the
+source run.
 
 ## Rename and delete
 
