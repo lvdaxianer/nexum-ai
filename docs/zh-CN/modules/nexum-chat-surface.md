@@ -59,6 +59,12 @@ Web Component 接入：
 
 Web Component 使用对应的 `session-id`、`api-base-url` 和 `title` 属性。组件会自动加载 Session 状态、历史和事件；宿主不需要自己复制 Session 事件处理逻辑。
 
+首条 Prompt 触发后，Server 可能通过 SSE 发布 `session.name.updated`。ChatSurface
+不会把它显示为聊天内容；可通过 `onSessionNameChange(sessionID, name,
+updatedAt)` 同步宿主的会话列表。Web Component 对应派发
+`nexum-chat-session-name-change`，事件 detail 包含 `sessionID`、`name` 和
+`updatedAt`。
+
 ### 切换 Session 并回显
 
 `sessionID` 是响应式的。用户从会话列表中选择另一个 `id` 后，更新传给 `ChatSurface` 的值即可：

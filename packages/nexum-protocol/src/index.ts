@@ -48,6 +48,7 @@ export const NEXUM_EVENT_TYPES = [
   "transport.heartbeat",
   "transport.disconnected",
   "session.started",
+  "session.name.updated",
   "run.started",
   "assistant.thinking",
   "assistant.reasoning",
@@ -131,6 +132,14 @@ export type NexumRunSettledEventData = {
   readonly terminalState?: string
 }
 
+/**
+ * Session 名称更新事件数据。
+ */
+export type NexumSessionNameUpdatedEventData = {
+  readonly name: string
+  readonly updatedAt: string
+}
+
 export type NexumRunTerminalEventData = {
   readonly failureCode?: string
   readonly failureFingerprint?: string
@@ -154,6 +163,7 @@ export type NexumRunUsageEventData = {
 }
 
 export type NexumEventDataByType = {
+  "session.name.updated": NexumSessionNameUpdatedEventData
   "skill.updated": NexumSkillRegistryUpdateEventData
   "model.attempt": NexumModelAttemptEventData
   "model.retry": NexumModelRetryEventData

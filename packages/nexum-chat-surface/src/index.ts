@@ -39,5 +39,6 @@ export type { AttachmentContext, ImageMime } from "./attachment-context"
 export const CHAT_SURFACE_TAG = "nexum-chat" as const
 export { defineChatSurfaceElement } from "./web-component"
 export type { ChatSurfaceLocaleChangeDetail } from "./web-component"
+export type { ChatSurfaceSessionNameChangeDetail } from "./web-component"
 export { CHAT_SURFACE_LOCALES, chatSurfaceCatalog, chatSurfaceText, normalizeChatSurfaceLocale } from "./i18n"
 export type { ChatSurfaceCopyKey, ChatSurfaceLocale } from "./i18n"

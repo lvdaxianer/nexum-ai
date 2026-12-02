@@ -161,6 +161,13 @@ export interface ModelPort {
   readonly prompt: (input: ModelPrompt) => AsyncIterable<ModelChunk>
 }
 
+/**
+ * 为 Session 首条 Prompt 生成一次展示名称的模型端口。
+ */
+export interface NexumSessionTitleGenerator {
+  readonly generate: (input: { readonly sessionID: string; readonly text: string }) => Promise<string | undefined>
+}
+
 /** 工具调用请求。 */
 export interface ToolRequest {
   readonly sessionID: string
@@ -243,10 +250,18 @@ export interface PermissionPort {
 
 /** Session 的最小持久化记录。 */
 export type NexumAgentMode = "plan" | "build"
+/**
+ * Session 名称的来源，用于保护显式或手工名称。
+ */
+export type NexumSessionNameSource = "default" | "manual" | "generated"
 
 export interface SessionRecord {
   readonly sessionID: string
   readonly name: string
+  /**
+   * 旧 Store 记录可能缺失；缺失时按名称与目录名兼容推断。
+   */
+  readonly nameSource?: NexumSessionNameSource
   readonly directory: string
   readonly status: "idle" | "running" | "completed" | "failed" | "cancelled"
   /**
@@ -354,6 +369,7 @@ export interface NexumSessionService {
   readonly list: () => Promise<readonly SessionRecord[]>
   readonly get: (sessionID: string) => Promise<SessionRecord | undefined>
   readonly update: (sessionID: string, input: NexumSessionUpdateInput) => Promise<SessionRecord>
+  readonly updateGeneratedName?: (sessionID: string, name: string) => Promise<SessionRecord | undefined>
   readonly setMode: (sessionID: string, mode: NexumAgentMode) => Promise<SessionRecord>
   readonly setStatus: (sessionID: string, status: NexumSessionStatus) => Promise<SessionRecord>
   readonly delete: (sessionID: string, beforeDelete?: () => Promise<void>) => Promise<void>
@@ -453,6 +469,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       const directory = normalize(trimmedDirectory)
       await directoryValidator.validate(directory)
       const name = normalizeSessionName(input.name, directory)
+      const nameSource: NexumSessionNameSource = input.name?.trim() ? "manual" : "default"
       const mode = requireAgentMode(input.mode ?? defaultAgentMode)
       const profile = input.promptProfile
         ?? (options.localeStore ? createNexumPromptProfile(await options.localeStore.get()) : defaultPromptProfile)
@@ -461,6 +478,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       const session: SessionRecord = {
         sessionID: crypto.randomUUID(),
         name,
+        nameSource,
         directory,
         status: "idle",
         mode,
@@ -485,7 +503,21 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         }
         const name = requireSessionName(input.name)
         const mode: NexumAgentMode = current.mode === "plan" ? "plan" : "build"
-        const next = { ...current, name, mode, updatedAt: nextSessionTimestamp(current.updatedAt) }
+        const next = { ...current, name, nameSource: "manual" as const, mode, updatedAt: nextSessionTimestamp(current.updatedAt) }
+        await store.save(next)
+        return next
+      })
+    },
+    updateGeneratedName(sessionID, nameInput) {
+      return enqueueSessionOperation(sessionID, async () => {
+        const current = await store.get(sessionID)
+        if (!current) {
+          throw new NexumSessionError("session_not_found", "Session 不存在", sessionID)
+        }
+        if (sessionNameSource(current) !== "default") return undefined
+        const name = requireSessionName(nameInput)
+        const mode: NexumAgentMode = current.mode === "plan" ? "plan" : "build"
+        const next = { ...current, name, nameSource: "generated" as const, mode, updatedAt: nextSessionTimestamp(current.updatedAt) }
         await store.save(next)
         return next
       })
@@ -553,6 +585,11 @@ function normalizeSessionName(name: string | undefined, directory: string): stri
     throw new NexumSessionError("invalid_name", "Session 名称不能为空")
   }
   return candidate
+}
+
+function sessionNameSource(session: SessionRecord): NexumSessionNameSource {
+  if (session.nameSource) return session.nameSource
+  return session.name === basename(session.directory) ? "default" : "manual"
 }
 
 function requireSessionName(name: string): string {

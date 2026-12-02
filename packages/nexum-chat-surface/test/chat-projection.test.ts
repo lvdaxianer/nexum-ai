@@ -228,6 +228,10 @@ test("ChatSurface orders delayed earlier-run events before a newly sent message"
   ])
 })
 
+test("ChatSurface does not render a Session name event as chat content", () => {
+  expect(projectChatEvent([], event("session.name.updated", { name: "权限配置整理", updatedAt: "2026-12-02T03:00:00.000Z" }, 1))).toEqual([])
+})
+
 function event(type: NexumEvent["type"], data: Record<string, unknown>, sequence: number, occurredAt = "2026-11-24T00:00:00.000Z", runID = "run_001"): NexumEvent {
   return {
     eventID: `event_${sequence}`,

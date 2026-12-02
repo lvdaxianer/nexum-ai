@@ -55,6 +55,7 @@ import {
   type McpServerConfigStore,
   type McpServerConfig,
   type RuntimeEvent,
+  type NexumSessionTitleGenerator,
 } from "@nexum/core"
 import {
   NEXUM_EVENT_TYPES,
@@ -72,7 +73,7 @@ import {
   type NexumSessionMessages,
   type NexumWorkflowToolCatalog,
 } from "@nexum/protocol"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
 import type { NexumEventHub } from "./events.ts"
 import { createNexumLogger, withNexumLogContext, type NexumLogger } from "./logger.ts"
@@ -196,6 +197,7 @@ export interface NexumServerOptions {
   readonly messageStore?: MessageStore
   readonly interactionStore?: NexumInteractionStore
   readonly codingLoop?: NexumCodingLoop
+  readonly sessionTitleGenerator?: NexumSessionTitleGenerator
   readonly permissionBroker?: NexumPermissionBroker
   /**
    * 权限策略 Store；仅在未注入 `permissionBroker` 时生效。
@@ -270,6 +272,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
       ...(options.skillRegistryFile ? { skillRegistryFile: options.skillRegistryFile } : {}),
       ...(options.skillInvocation ? { skillInvocation: options.skillInvocation } : {}),
       ...(options.codingLoop ? { codingLoop: options.codingLoop } : {}),
+      ...(options.sessionTitleGenerator ? { sessionTitleGenerator: options.sessionTitleGenerator } : {}),
       ...(options.modelTimeoutMs !== undefined ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
       ...(options.runTimeoutMs !== undefined ? { runTimeoutMs: options.runTimeoutMs } : {}),
       ...(options.mcp ? { mcp: options.mcp } : {}),
@@ -296,6 +299,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   const skillInvocation = runtime.skillInvocation
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS
   const codingLoop = runtime.codingLoop
+  const sessionTitleGenerator = options.sessionTitleGenerator ?? runtime.sessionTitleGenerator
   await codingLoop.recover?.()
   const mcp = options.mcp ?? runtime.mcp
   const mcpOAuth = options.mcpOAuth ?? runtime.mcpOAuth
@@ -327,6 +331,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   runtimeInteractionStore,
                   localeStore,
                   codingLoop,
+                  sessionTitleGenerator,
                   runtime.executionStore,
                   permissionBroker,
                   questionPort,
@@ -458,6 +463,7 @@ async function handleRequest(
   interactionStore: NexumInteractionStore | undefined,
   localeStore: NexumLocaleStore,
   codingLoop?: NexumCodingLoop,
+  sessionTitleGenerator?: NexumSessionTitleGenerator,
   executionStore?: NexumExecutionStore,
   permissionBroker?: NexumPermissionBroker,
   questionPort?: NexumQuestionPort,
@@ -716,7 +722,7 @@ async function handleRequest(
     if (request.method !== "POST") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
-    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, codingLoop, traceId, requestId, logger)
+    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, messageStore, eventHub, sessionTitleGenerator, codingLoop, traceId, requestId, logger)
   }
 
   const stateMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/state$/)
@@ -1695,6 +1701,9 @@ async function createPrompt(
   request: Request,
   sessionID: string,
   sessionService: NexumSessionService,
+  messageStore: MessageStore,
+  eventHub: NexumEventHub,
+  sessionTitleGenerator: NexumSessionTitleGenerator | undefined,
   codingLoop: NexumCodingLoop | undefined,
   traceId: string,
   requestId?: string,
@@ -1727,6 +1736,10 @@ async function createPrompt(
     return errorResponse(400, "NEXUM_INVALID_REQUEST", "workflowId 无效", traceId)
   }
 
+  const shouldGenerateTitle = sessionTitleGenerator && sessionService.updateGeneratedName
+    ? await canGenerateSessionTitle(session, messageStore)
+    : false
+
   const input = {
     sessionID,
     text: payload.text,
@@ -1752,6 +1765,7 @@ async function createPrompt(
       if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
       return promptAdmissionError(error, traceId)
     }
+    if (shouldGenerateTitle) startSessionTitleGeneration({ sessionID, text: payload.text, sessionService, eventHub, sessionTitleGenerator, logger })
     void started.promise.catch(() => undefined)
     return jsonResponse({ data: { status: "accepted" } }, traceId)
   }
@@ -1762,10 +1776,80 @@ async function createPrompt(
     if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
     return promptAdmissionError(error, traceId)
   }
+  if (shouldGenerateTitle) startSessionTitleGeneration({ sessionID, text: payload.text, sessionService, eventHub, sessionTitleGenerator, logger })
   void codingLoop.run(input).catch(() => {
     void sessionService.setStatus(sessionID, "failed").catch(() => undefined)
   })
   return jsonResponse({ data: { status: "accepted" } }, traceId)
+}
+
+/**
+ * 判断当前 Prompt 是否仍满足一次性自动命名条件。
+ *
+ * @param session - 当前 Session
+ * @param messageStore - canonical 消息存储
+ * @returns 是否允许启动自动命名
+ */
+async function canGenerateSessionTitle(session: SessionRecord, messageStore: MessageStore): Promise<boolean> {
+  if (sessionNameSource(session) !== "default") return false
+  const history = await messageStore.load(session.sessionID).catch(() => undefined)
+  return history ? !history.some((message) => message.role === "user") : false
+}
+
+/**
+ * 异步生成标题并在成功持久化后发布名称事件。
+ *
+ * @param input - 标题生成所需的运行时端口
+ */
+function startSessionTitleGeneration(input: {
+  readonly sessionID: string
+  readonly text: string
+  readonly sessionService: NexumSessionService
+  readonly eventHub: NexumEventHub
+  readonly sessionTitleGenerator: NexumSessionTitleGenerator | undefined
+  readonly logger?: NexumLogger
+}): void {
+  const updateGeneratedName = input.sessionService.updateGeneratedName
+  const sessionTitleGenerator = input.sessionTitleGenerator
+  if (!updateGeneratedName || !sessionTitleGenerator) return
+  void sessionTitleGenerator
+    .generate({ sessionID: input.sessionID, text: input.text })
+    .then((name) => name ? updateGeneratedName(input.sessionID, name) : undefined)
+    .then((updated) => updated ? publishSessionNameEvent(input.eventHub, input.sessionID, updated.name, updated.updatedAt) : undefined)
+    .catch((error: unknown) => {
+      input.logger?.error("nexum.session_title_generation_failed", { sessionID: input.sessionID }, error)
+    })
+}
+
+/**
+ * 发布已持久化的 Session 名称更新事件。
+ *
+ * @param eventHub - Session 事件 Hub
+ * @param sessionID - 目标 Session ID
+ * @param name - 已保存的名称
+ * @param updatedAt - 名称更新时间
+ */
+async function publishSessionNameEvent(eventHub: NexumEventHub, sessionID: string, name: string, updatedAt: string): Promise<void> {
+  await eventHub.publish({
+    eventID: randomUUID(),
+    runID: `session-name:${sessionID}`,
+    type: "session.name.updated",
+    sessionID,
+    sequence: await eventHub.nextSequence(sessionID),
+    occurredAt: updatedAt,
+    data: { name, updatedAt },
+  })
+}
+
+/**
+ * 读取 Session 名称来源，兼容缺失新字段的旧记录。
+ *
+ * @param session - 当前 Session
+ * @returns 名称来源
+ */
+function sessionNameSource(session: SessionRecord): "default" | "manual" | "generated" {
+  if (session.nameSource) return session.nameSource
+  return session.name === basename(session.directory) ? "default" : "manual"
 }
 
 function parseImageAttachments(

@@ -21,7 +21,12 @@ them into UI state.
 Common types are `assistant.thinking`, `assistant.reasoning`, `assistant.text`,
 `tool.request`, `tool.result`, `permission.requested`, `question.request`,
 `context.compaction.*`, `skill.activated`, `model.retry`, and
-`session.completed/failed/cancelled`.
+`session.name.updated` and `session.completed/failed/cancelled`.
+
+`session.name.updated` carries `{ name, updatedAt }`. The Server emits it after
+the first accepted user Prompt when it can generate a default Session name;
+manual names and later Prompts are not overwritten. Surfaces should update the
+matching Session list item by ID and must not render this event as chat content.
 
 ## Subscribe and resume
 
