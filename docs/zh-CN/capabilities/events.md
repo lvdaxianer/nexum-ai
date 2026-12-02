@@ -6,7 +6,7 @@
 
 权威来源：`packages/nexum-protocol/src/index.ts`、`packages/nexum-core/src/index.ts`、`packages/nexum-persistence/src/events.ts`、`packages/nexum-server/src/index.ts`
 
-最后核对：2026-11-24
+最后核对：2026-12-02
 
 ## 1. 事件信封
 
@@ -50,10 +50,13 @@ Runtime 事件以 Session 为范围，由 Core 发布到 `EventSink`，Persisten
 | Context        | `context.compaction.started`、`context.compaction.completed`、`context.compaction.failed`、`context.project.loaded` |
 | Skill          | `skill.updated`、`skill.activated`、`skill.failed`                                                                  |
 | Model          | `model.attempt`、`model.retry`                                                                                      |
+| Session        | `session.name.updated`                                                                                              |
 | Runtime        | `coding-loop.limit.reached`                                                                                         |
 | 终态           | `session.completed`、`session.failed`、`session.cancelled`、`run.settled`                                           |
 
-有明确 Protocol 数据类型的事件包括：`model.attempt`（`attempt`、`maxRetries`）、`model.retry`（增加 `delayMs`、`errorCode`、`willRetry`）、`skill.updated`（`change`、`skillID`、可选 `status`）和 `run.settled`（`result`）。其他事件的 `data` 是 JSON 对象，由对应能力文档或具体实现解释；客户端不得把未知字段强行转成文本。
+有明确 Protocol 数据类型的事件包括：`model.attempt`（`attempt`、`maxRetries`）、`model.retry`（增加 `delayMs`、`errorCode`、`willRetry`）、`skill.updated`（`change`、`skillID`、可选 `status`）、`run.settled`（`result`）和 `session.name.updated`（`name`、`updatedAt`）。其他事件的 `data` 是 JSON 对象，由对应能力文档或具体实现解释；客户端不得把未知字段强行转成文本。
+
+`session.name.updated` 只在首条用户 Prompt 被接受后、当前名称仍为默认名称时异步发布。后端生成失败不会影响 Prompt；手工名称和后续 Prompt 不会被覆盖。ChatSurface 将该事件作为宿主列表同步通知，不会把它渲染成聊天消息。
 
 ## 3. SSE 连接
 

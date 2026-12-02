@@ -1867,6 +1867,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
             model={savedModel() || undefined}
             composerDisabledHint={savedModel() ? undefined : "尚未配置全局模型，请先在左侧「模型配置」保存模型服务"}
             onSessionStatusChange={(id, status) => setSessions((current) => mergeSessionStatus(current, id, status))}
+            onSessionNameChange={(id, name, updatedAt) => setSessions((current) => current.map((session) => session.id === id ? { ...session, name, updatedAt } : session))}
             onSkillUpdated={scheduleSkillReload}
           />
         </section>

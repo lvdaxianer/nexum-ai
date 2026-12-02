@@ -41,3 +41,9 @@ test("nexum-chat forwards a dynamic locale attribute without remounting", async 
   expect(source).toContain('"nexum-chat-locale-change"')
   expect(source).toContain("locale={locale()}")
 })
+
+test("nexum-chat forwards Session name updates as a host event", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/web-component.tsx`).text()
+  expect(source).toContain('"nexum-chat-session-name-change"')
+  expect(source).toContain("onSessionNameChange=")
+})

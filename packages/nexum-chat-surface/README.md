@@ -42,6 +42,11 @@ export function ChatPanel(props: { sessionID: string; apiBaseUrl: string }) {
 
 `showHeader` 默认值为 `true`。宿主不需要组件自带的标题栏时传入 `showHeader={false}`；这只隐藏顶部标题栏，不会隐藏消息、输入框或底部操作。
 
+首条 Prompt 的后台名称生成完成后，组件会通过 `onSessionNameChange`
+通知宿主更新会话列表；Web Component 会派发
+`nexum-chat-session-name-change`，detail 包含 `sessionID`、`name` 和
+`updatedAt`。该事件不会作为聊天消息显示。
+
 组件负责历史消息、实时事件、流式输出、Permission、Question、取消/继续和 Skill 展示；Session 创建、模型配置、权限策略和宿主能力仍由应用控制。它通过 `nexum-ai/surface-adapter` 消费协议，不直接依赖 Core 或 Server。
 
 Skill 只有在用户从候选列表中选中后才会被附加。输入框里手动输入的 `@skill` 只是普通文本，不会触发 Skill 激活；普通文本中的说明、示例和 Markdown 也不会被误标记。自定义 Adapter 应将选中的结构化引用随 Prompt 发送：

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { mkdtemp, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import {
   NEXUM_DEFAULT_ROLE_PROMPT,
   createNexumPromptProfile,
@@ -13,6 +13,7 @@ import {
   type ContextCompactionPort,
   type EventSink,
   type ModelPort,
+  type NexumSessionTitleGenerator,
   type PermissionPort,
   type ToolPort,
 } from "@nexum/core"
@@ -721,6 +722,132 @@ test("accepts a prompt and delegates it to the injected coding loop", async () =
   })
 })
 
+test("generates a Session name once and publishes it over SSE", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-session-name-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  let titleCalls = 0
+  const titleGenerator: NexumSessionTitleGenerator = {
+    async generate(input) {
+      titleCalls += 1
+      expect(input.text).toBe("整理权限配置")
+      return "权限配置整理"
+    },
+  }
+  const server = await startNexumServer({
+    port: 0,
+    sessionService,
+    eventHub: createNexumEventHub(),
+    sessionTitleGenerator: titleGenerator,
+    codingLoop: {
+      async run(input) {
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+
+  const eventsResponse = await fetch(new URL(`/api/nexum/session/${session.sessionID}/events`, server.url))
+  const reader = eventsResponse.body?.getReader()
+  if (!reader) throw new Error("SSE 响应缺少可读流")
+  await reader.read()
+  const prompt = (text: string) => fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+  })
+
+  expect((await prompt("整理权限配置")).status).toBe(200)
+  const eventText = await readSseUntil(reader, '"type":"session.name.updated"')
+  expect(eventText).toContain('"name":"权限配置整理"')
+  expect((await sessionService.get(session.sessionID))?.name).toBe("权限配置整理")
+  expect(titleCalls).toBe(1)
+
+  expect((await prompt("继续检查权限")).status).toBe(200)
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  expect(titleCalls).toBe(1)
+  await reader.cancel()
+})
+
+test("keeps Prompt accepted when Session title generation fails", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-session-name-failure-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const server = await startNexumServer({
+    port: 0,
+    sessionService,
+    sessionTitleGenerator: { async generate() { throw new Error("title upstream failed") } },
+    codingLoop: {
+      async run(input) {
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+
+  const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "不会阻塞主任务" }),
+  })
+
+  expect(response.status).toBe(200)
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  expect((await sessionService.get(session.sessionID))?.name).toBe(basename(directory))
+})
+
+test("does not let a late generated name overwrite a manual rename", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-session-name-race-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  let started!: () => void
+  let release!: () => void
+  const titleStarted = new Promise<void>((resolve) => { started = resolve })
+  const titleReleased = new Promise<void>((resolve) => { release = resolve })
+  const server = await startNexumServer({
+    port: 0,
+    sessionService,
+    sessionTitleGenerator: {
+      async generate() {
+        started()
+        await titleReleased
+        return "迟到的模型名称"
+      },
+    },
+    codingLoop: {
+      async run(input) {
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+
+  const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "先生成名称" }),
+  })
+  expect(response.status).toBe(200)
+  await titleStarted
+  await sessionService.update(session.sessionID, { name: "用户手工名称" })
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 25))
+
+  expect((await sessionService.get(session.sessionID))?.name).toBe("用户手工名称")
+})
+
 test("validates and forwards bounded image attachments in a prompt", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-image-prompt-"))
   temporaryDirectories.push(directory)
@@ -1271,11 +1398,11 @@ test("rejects concurrent prompts before the first run persists running", async (
 })
 
 test("composes the default coding loop when no runtime is injected", async () => {
-  const modelRequests: string[] = []
+  const modelRequests: Array<Record<string, unknown>> = []
   const upstream = Bun.serve({
     port: 0,
     async fetch(request) {
-      modelRequests.push(await request.text())
+      modelRequests.push(JSON.parse(await request.text()) as Record<string, unknown>)
       return Response.json({ choices: [{ message: { content: "default runtime is alive" } }] })
     },
   })
@@ -1331,7 +1458,7 @@ test("composes the default coding loop when no runtime is injected", async () =>
   expect(eventText).toContain('"type":"assistant.text"')
   expect(eventText).toContain("default runtime is alive")
   expect(eventText).toContain('"type":"session.completed"')
-  expect(modelRequests).toHaveLength(1)
+  expect(modelRequests.filter((request) => Array.isArray(request.tools))).toHaveLength(1)
 
   const secondPromptResponse = await fetch(
     new URL(`/api/nexum/session/${sessionBody.data.id}/prompt`, server.url),
@@ -1343,7 +1470,7 @@ test("composes the default coding loop when no runtime is injected", async () =>
   )
   expect(secondPromptResponse.status).toBe(200)
   await readSseUntil(reader, '"type":"session.completed"')
-  expect(modelRequests).toHaveLength(2)
+  expect(modelRequests.filter((request) => Array.isArray(request.tools))).toHaveLength(2)
   await reader.cancel()
 })
 
@@ -1354,7 +1481,10 @@ test("completes a function-calling task after an allow-once permission reply", a
     async fetch(request) {
       const body = JSON.parse(await request.text()) as Record<string, unknown>
       modelRequests.push(body)
-      if (modelRequests.length === 1) {
+      if (!Array.isArray(body.tools)) {
+        return Response.json({ choices: [{ message: { content: "文件操作" } }] })
+      }
+      if (modelRequests.filter((requestBody) => Array.isArray(requestBody.tools)).length === 1) {
         return Response.json({
           choices: [
             {
@@ -1446,8 +1576,9 @@ test("completes a function-calling task after an allow-once permission reply", a
   expect(completionText).toContain('"type":"tool.result"')
   expect(completionText).toContain('"type":"assistant.text"')
   expect(completionText).toContain("文件已写入")
-  expect(modelRequests).toHaveLength(2)
-  expect(modelRequests[1]?.messages).toEqual([
+  const codingRequests = modelRequests.filter((requestBody) => Array.isArray(requestBody.tools))
+  expect(codingRequests).toHaveLength(2)
+  expect(codingRequests[1]?.messages).toEqual([
     { role: "system", content: NEXUM_DEFAULT_ROLE_PROMPT },
     { role: "system", content: createNexumPromptProfile("zh-CN").systemPrompt },
     { role: "user", content: "请写入 notes.txt" },

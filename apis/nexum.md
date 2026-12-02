@@ -344,7 +344,10 @@ Each frame carries a JSON `NexumEvent` with `eventID`, `runID`, `sessionID`,
 `eventID`, keep events scoped to one Session, and reconnect from the last
 processed sequence. Common event types include `assistant.text`,
 `tool.request`, `tool.result`, `permission.requested`, `question.request`,
-`context.compaction.*`, and `session.completed/failed/cancelled`.
+`context.compaction.*`, `session.name.updated`, and
+`session.completed/failed/cancelled`. The name event carries `{ name,
+updatedAt }` and is emitted after the first accepted Prompt when the Session
+still has its default name; manual names and later Prompts are preserved.
 
 ## Skills and MCP
 

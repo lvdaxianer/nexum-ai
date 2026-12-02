@@ -149,6 +149,10 @@ export type ChatSurfaceProps = {
   /** 当前 Session 进入终态时通知宿主同步外层列表。 */
   readonly onSessionStatusChange?: (sessionID: ChatSessionID, status: NexumSession["status"]) => void
   /**
+   * 当前 Session 收到后台生成名称时通知宿主同步外层列表。
+   */
+  readonly onSessionNameChange?: (sessionID: ChatSessionID, name: string, updatedAt: string) => void
+  /**
    * 当前 Session 收到 Skill registry 变更时通知宿主刷新管理列表。
    */
   readonly onSkillUpdated?: () => void
@@ -557,6 +561,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   function applyEventState(event: NexumEvent, id: string, currentLifecycle: number) {
     const data = eventDataOf(event.data)
+    if (event.type === "session.name.updated") {
+      const name = stringValue(data.name)
+      const updatedAt = stringValue(data.updatedAt)
+      if (name && updatedAt) props.onSessionNameChange?.(id, name, updatedAt)
+    }
     if (event.type === "model.attempt") {
       setStatus("running")
       setCanCancel(true)

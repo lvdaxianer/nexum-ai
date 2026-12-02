@@ -7,6 +7,15 @@ export type ChatSurfaceLocaleChangeDetail = {
   readonly locale?: string
 }
 
+/**
+ * Web Component 向宿主转发的 Session 名称更新详情。
+ */
+export type ChatSurfaceSessionNameChangeDetail = {
+  readonly sessionID: string
+  readonly name: string
+  readonly updatedAt: string
+}
+
 /** 注册 ChatSurface 的 light-DOM Web Component。 */
 export function defineChatSurfaceElement(registry: CustomElementRegistry = globalThis.customElements) {
   if (registry.get("nexum-chat")) return
@@ -99,6 +108,7 @@ export function defineChatSurfaceElement(registry: CustomElementRegistry = globa
             composerExtras={composerExtras}
             mode={mode()}
             onOpenPermissionSettings={() => this.dispatchEvent(new CustomEvent("permission-settings", { bubbles: true, composed: true }))}
+            onSessionNameChange={(sessionID, name, updatedAt) => this.dispatchEvent(new CustomEvent<ChatSurfaceSessionNameChangeDetail>("nexum-chat-session-name-change", { detail: { sessionID, name, updatedAt }, bubbles: true, composed: true }))}
           />
         ),
         this,

@@ -21,6 +21,7 @@ import type {
   NexumPermissionPolicyRule,
   NexumReasoningEventData,
   NexumRunSettledEventData,
+  NexumSessionNameUpdatedEventData,
   NexumMcpServer,
   NexumSessionMessages,
   NexumSessionPromptInput,
@@ -61,6 +62,7 @@ test("publishes typed reasoning events in the protocol contract", () => {
     "transport.heartbeat",
     "transport.disconnected",
     "session.started",
+    "session.name.updated",
     "run.started",
     "assistant.thinking",
     "assistant.reasoning",
@@ -125,6 +127,24 @@ test("publishes typed reasoning events in the protocol contract", () => {
   expect(event.data).toEqual(data)
   expect(thinkingData.elapsedMs).toBe(1200)
   expect(textData.content).toBe("检查完成")
+})
+
+test("types Session name update events", () => {
+  const data: NexumSessionNameUpdatedEventData = {
+    name: "用户权限管理",
+    updatedAt: "2026-12-02T03:00:00.000Z",
+  }
+  const event: NexumEvent<"session.name.updated"> = {
+    eventID: "event_name_001",
+    runID: "session-name:session_001",
+    type: "session.name.updated",
+    sessionID: "session_001",
+    sequence: 2,
+    occurredAt: "2026-12-02T03:00:00.000Z",
+    data,
+  }
+
+  expect(event.data).toEqual(data)
 })
 
 test("types retry and settled lifecycle event payloads", () => {

@@ -134,6 +134,34 @@ test("updates a session name without changing its directory or id", async () => 
   expect(updated.updatedAt).not.toBe(session.updatedAt)
 })
 
+test("generates a default session name only once", async () => {
+  const directory = await makeDirectory()
+  const service = createNexumSessionService()
+  const session = await service.create({ directory })
+  if (!service.updateGeneratedName) throw new Error("generated naming is not configured")
+
+  const generated = await service.updateGeneratedName(session.sessionID, "用户权限管理")
+
+  expect(generated).toMatchObject({ sessionID: session.sessionID, name: "用户权限管理" })
+  expect(generated?.nameSource).toBe("generated")
+  await expect(service.updateGeneratedName(session.sessionID, "第二个标题")).resolves.toBeUndefined()
+  await expect(service.get(session.sessionID)).resolves.toMatchObject({ name: "用户权限管理" })
+})
+
+test("does not replace an explicit or manually updated session name", async () => {
+  const directory = await makeDirectory()
+  const service = createNexumSessionService()
+  const explicit = await service.create({ directory, name: "明确名称" })
+  const manual = await service.create({ directory })
+  await service.update(manual.sessionID, { name: "手工名称" })
+  if (!service.updateGeneratedName) throw new Error("generated naming is not configured")
+
+  await expect(service.updateGeneratedName(explicit.sessionID, "模型名称")).resolves.toBeUndefined()
+  await expect(service.updateGeneratedName(manual.sessionID, "模型名称")).resolves.toBeUndefined()
+  await expect(service.get(explicit.sessionID)).resolves.toMatchObject({ name: "明确名称" })
+  await expect(service.get(manual.sessionID)).resolves.toMatchObject({ name: "手工名称" })
+})
+
 test("rejects an empty name when updating a session", async () => {
   const directory = await makeDirectory()
   const service = createNexumSessionService()

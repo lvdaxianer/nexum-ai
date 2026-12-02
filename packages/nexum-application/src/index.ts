@@ -29,6 +29,7 @@ import {
   type NexumLocalFunctionProvider,
   type MemoryPort,
   type ModelPort,
+  type NexumSessionTitleGenerator,
   type NexumAttachmentInterpreter,
   type MessageStore,
   type NexumCapability,
@@ -53,6 +54,7 @@ import { createNexumSkillRegistry } from "./skill-registry.ts"
 import { createNexumLocalFunctionRegistry, type NexumLocalFunctionRegistry } from "./local-functions.ts"
 import { createNexumToolRegistry } from "./local-tools.ts"
 import { createNexumConfiguredAttachmentInterpreter, createNexumConfiguredCodingLoop } from "./configured-loop.ts"
+import { createNexumSessionTitleGenerator } from "./session-title.ts"
 import { createNexumSessionToolRuntime, type NexumSessionToolRuntime } from "./session-tool-runtime.ts"
 export { createNexumSessionToolRuntime } from "./session-tool-runtime.ts"
 export type { NexumSessionToolCatalog, NexumSessionToolRuntime, NexumSessionToolRuntimeOptions } from "./session-tool-runtime.ts"
@@ -93,6 +95,7 @@ export type { NexumSkillToolProvider } from "@nexum/core"
 export { createNexumToolRegistry } from "./local-tools.ts"
 export { createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 export { createNexumConfiguredAttachmentInterpreter } from "./configured-loop.ts"
+export { createNexumSessionTitleGenerator } from "./session-title.ts"
 export { createNexumEventHub, NexumEventStoreError } from "@nexum/persistence"
 export type { NexumEventHub, NexumEventHubOptions, NexumEventSubscriptionOptions } from "@nexum/persistence"
 
@@ -109,6 +112,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly shellTimeoutMs?: number
   readonly shellCleanupTimeoutMs?: number
   readonly model?: ModelPort
+  readonly sessionTitleGenerator?: NexumSessionTitleGenerator
   readonly attachmentInterpreter?: NexumAttachmentInterpreter
   /** 上下文 token 估算器，结算时随 run.usage 上报；缺省使用应用层的字符启发式估算。 */
   readonly estimateContextTokens?: (messages: readonly ModelMessage[]) => number
@@ -149,6 +153,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
 
 export interface NexumDefaultRuntime extends NexumRuntime {
   readonly modelConfig: NexumModelConfigStore
+  readonly sessionTitleGenerator: NexumSessionTitleGenerator
   readonly rolePrompt: NexumRolePromptStore
   readonly sessionService: NexumSessionService
   readonly eventHub: NexumEventHub
@@ -249,6 +254,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
   }
   const model = options.model ?? createOpenAICompatibleModelPort({ config: modelConfig })
+  const sessionTitleGenerator = options.sessionTitleGenerator ?? createNexumSessionTitleGenerator({ model, timeoutMs: options.modelTimeoutMs })
   const attachmentInterpreter = options.attachmentInterpreter ?? createNexumConfiguredAttachmentInterpreter(modelConfig)
   const modelProbe = options.modelProbe ?? createNexumModelProbePort({ model })
   const providerCatalog = options.providerCatalog ?? createOpenAICompatibleProviderCatalog({ config: modelConfig })
@@ -275,6 +281,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
   })
   return Object.assign(runtime, {
     modelConfig,
+    sessionTitleGenerator,
     rolePrompt,
     sessionService: sessions,
     eventHub,
