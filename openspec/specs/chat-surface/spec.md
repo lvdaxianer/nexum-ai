@@ -21,7 +21,12 @@ ChatSurface SHALL require a Session ID and SHALL not create, select, rename or d
 
 ### Requirement: ChatSurface SHALL provide complete chat runtime interactions
 
-ChatSurface SHALL expose the existing Protocol operations needed to load paginated history, send Prompt, continue or cancel a run, subscribe to ordered events, recover after reconnect, and surface stable errors. A submitted user Prompt SHALL remain rendered while asynchronous state, history, or event responses are applied.
+ChatSurface SHALL expose the existing Protocol operations needed to load paginated history, send Prompt, continue or cancel a run, subscribe to ordered events, recover after reconnect, and surface stable errors. A submitted user Prompt SHALL remain rendered while asynchronous state, history, or event responses are applied. During streaming, ChatSurface SHALL preserve event order and SHALL coalesce multiple visual updates that occur within one browser frame without dropping or duplicating events.
+
+#### Scenario: Coalesce same-frame streamed events
+
+- **WHEN** multiple valid ordered streaming events arrive before the next browser frame is rendered
+- **THEN** ChatSurface applies them in sequence order and performs at most one visual chat-list update for that frame
 
 #### Scenario: Submit a prompt
 
@@ -42,6 +47,16 @@ ChatSurface SHALL expose the existing Protocol operations needed to load paginat
 
 - **WHEN** Session state or history completes after a user Prompt was rendered
 - **THEN** ChatSurface keeps the user Prompt visible and does not replace it with only pending interaction items or runtime status items
+
+#### Scenario: Preserve a streamed message
+
+- **WHEN** a streamed assistant message is updated repeatedly
+- **THEN** the current message content remains visible in order, unchanged message items remain mounted, and no event is duplicated or lost
+
+#### Scenario: Invalidate queued updates after Session change
+
+- **WHEN** the host changes the Session ID while visual updates for the previous Session are queued
+- **THEN** ChatSurface cancels or ignores those queued updates and renders only the new Session state
 
 ### Requirement: ChatSurface SHALL gate run cancellation by the Protocol capability
 
