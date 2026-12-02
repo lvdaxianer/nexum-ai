@@ -31,4 +31,3 @@
 - 修改 `packages/nexum-protocol` 与 `packages/nexum-client` 的公共类型和调用方法。
 - 修改 `apis/nexum.md`、中英文 Session capability 与 Client module 文档。
 - 文件、内存和 SQLite MessageStore 继续复用现有 `load/save` 端口，不新增持久化格式或数据库迁移。
-

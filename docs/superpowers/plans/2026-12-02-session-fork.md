@@ -100,4 +100,3 @@ From each affected package directory run the relevant tests and `bun typecheck`;
 - [ ] **Step 4: Complete workflow review and commit docs**
 
 Apply code-review-spec, backend reliability, REST API documentation, and verification-before-completion checks. Commit documentation and OpenSpec task updates with a Chinese Conventional Commit containing a body and `Refs: OpenSpec session-fork task 3`.
-

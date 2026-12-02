@@ -25,4 +25,3 @@ Headless Service SHALL 提供创建、列出、查询、Fork 和取消 Session �
 
 - **WHEN** 用户提交不存在、非绝对路径或不可读写的目录
 - **THEN** 服务返回稳定的 caller-safe 错误，页面保留用户输入并提示可恢复原因
-

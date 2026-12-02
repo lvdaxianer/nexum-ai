@@ -47,4 +47,3 @@ The service SHALL return a stable caller-safe error when the source is missing, 
 - **WHEN** the source exists but saving its history to the new Session fails
 - **THEN** the service returns `500 NEXUM_SESSION_FORK_FAILED`
 - **AND** the partially created Session is removed
-

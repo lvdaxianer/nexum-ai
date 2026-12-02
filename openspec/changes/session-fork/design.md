@@ -51,4 +51,3 @@ Fork 不要求源 Session 空闲。消息 Store 的 `load` 返回当前已持久
 ## Migration Plan
 
 无需数据库迁移或数据回填。部署新 Server/Client 后，旧客户端继续使用现有 Session API；新客户端可调用实验性 Fork 路由。回滚时移除新 Client 调用和路由代码即可，已创建的 Fork Session 仍是普通 Session，可由现有删除接口清理。
-
