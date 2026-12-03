@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { DropdownMenu } from "@kobalte/core/dropdown-menu"
 import { Nexum } from "@nexum/client"
 import { ChatSurface, chatSurfaceText } from "@nexum/chat-surface"
 import { Drawer } from "./drawer"
@@ -119,6 +120,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [deleteState, setDeleteState] = createSignal<ActionState>("idle")
   const [deleteMessage, setDeleteMessage] = createSignal("")
   const [deleteConfirmOpen, setDeleteConfirmOpen] = createSignal(false)
+  const [forkingSessionID, setForkingSessionID] = createSignal("")
   let sessionSelectSequence = 0
   let skillLoadSequence = 0
   let skillReloadQueued = false
@@ -861,6 +863,26 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     setDirectory(snapshot.data.session.directory)
     sessionStorage.setItem("nexum.sessionID", session.id)
     if (announce) setNotice(`已选择 Session：${snapshot.data.session.name}`)
+  }
+
+  async function forkSession(sourceSessionID: string) {
+    if (forkingSessionID() === sourceSessionID) return
+    setForkingSessionID(sourceSessionID)
+    try {
+      const forked = await client.experimental.nexum.session.fork({ sessionID: sourceSessionID })
+      ++sessionSelectSequence
+      setSessions((current) => [...current, forked.data])
+      setSessionID(forked.data.id)
+      setDirectory(forked.data.directory)
+      setDeleteState("idle")
+      setDeleteMessage("")
+      sessionStorage.setItem("nexum.sessionID", forked.data.id)
+      setNotice(`Session「${forked.data.name}」已 Fork`)
+    } catch (error) {
+      setNotice(messageFrom(error, "Session Fork 失败，请重试"))
+    } finally {
+      setForkingSessionID("")
+    }
   }
 
   function currentSession(): SessionSummary | undefined {
@@ -1744,11 +1766,19 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
             <div class="session-list" aria-label="可用 Session">
               <For each={sessions()}>
                 {(session) => (
-                  <button
+                  <article
                     class={`session-item ${session.id === sessionID() ? "is-active" : ""}`}
                     aria-pressed={session.id === sessionID()}
+                    aria-label={`选择 Session：${session.name}`}
+                    role="button"
+                    tabIndex={0}
                     title={session.directory}
                     onClick={() => void selectSession(session)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return
+                      event.preventDefault()
+                      void selectSession(session)
+                    }}
                   >
                     <span class="session-item-top">
                       <strong class="session-item-name">{session.name}</strong>
@@ -1759,7 +1789,29 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                       </span>
                     </span>
                     <small class="session-item-directory">{session.directory}</small>
-                  </button>
+                    <span class="session-item-actions" onClick={(event) => event.stopPropagation()}>
+                      <DropdownMenu>
+                        <DropdownMenu.Trigger
+                          class="session-menu-trigger"
+                          aria-label={`会话操作：${session.name}`}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <span aria-hidden="true">⋯</span>
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Portal>
+                          <DropdownMenu.Content class="session-menu-content">
+                            <DropdownMenu.Item
+                              class="session-menu-item"
+                              disabled={forkingSessionID() === session.id}
+                              onSelect={() => void forkSession(session.id)}
+                            >
+                              {forkingSessionID() === session.id ? "Fork 中…" : "Fork 会话"}
+                            </DropdownMenu.Item>
+                          </DropdownMenu.Content>
+                        </DropdownMenu.Portal>
+                      </DropdownMenu>
+                    </span>
+                  </article>
                 )}
               </For>
             </div>

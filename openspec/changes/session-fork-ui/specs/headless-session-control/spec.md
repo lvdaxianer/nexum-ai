@@ -1,0 +1,80 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: 页面可以管理 Session 生命周期
+
+Headless Service SHALL 提供创建、列出、查询、Fork 和取消 Session 的稳定接口，页面 SHALL 能基于这些接口选择当前任务并显示其目录与生命周期状态。Fork SHALL 返回一个新的稳定 Session ID，并将新 Session 初始化为 `idle`。
+
+#### Scenario: 创建并选中 Session
+- **WHEN** 用户在页面提交一个可读写的工作目录
+- **THEN** 页面创建 Session、将其设为当前 Session，并显示 `idle` 状态
+
+#### Scenario: 列出并切换历史 Session
+- **WHEN** 页面请求 Session 列表并选择其中一个 Session
+- **THEN** 页面显示该 Session 的目录、状态，并重新连接该 Session 的事件流
+
+#### Scenario: Fork 并选中新 Session
+- **WHEN** 用户在左侧某个 Session 卡片的操作菜单中点击“Fork 会话”
+- **THEN** 页面调用该 Session 的 Fork 能力，不要求用户重新输入名称
+- **AND** 服务创建拥有不同 ID、默认名称为 `原会话名 (Fork)` 且状态为 `idle` 的新 Session
+- **AND** 页面只在请求成功后将新 Session 增量加入列表并自动选中它
+
+#### Scenario: Fork 请求进行中阻止重复操作
+- **WHEN** 用户已经对某个 Session 发起 Fork 且请求尚未结束
+- **THEN** 该 Session 的 Fork 操作显示进行中状态并被禁用
+- **AND** 页面不得发送第二个等价的 Fork 请求
+
+#### Scenario: Fork 失败保留当前工作区
+- **WHEN** Fork 请求失败
+- **THEN** 页面保留原 Session 列表、当前选中的 Session 和原有输入状态
+- **AND** 页面展示 caller-safe 的失败消息，并允许用户再次发起 Fork
+
+#### Scenario: 拒绝无效工作目录
+- **WHEN** 用户提交不存在、非绝对路径或不可读写的目录
+- **THEN** 服务返回稳定的 caller-safe 错误，页面保留用户输入并提示可恢复原因
+
+### Requirement: 页面可以提交和停止 Coding Task
+
+页面 SHALL 通过统一控制区提交 Prompt、取消当前运行，并在请求进行期间阻止重复提交；服务 SHALL 返回明确的 accepted、completed、failed、cancelled 或 timeout 状态。取消操作 SHALL 幂等：Session 已结束、已取消或连接已断开时，重复取消 MUST 返回稳定结果，不得抛出未分类异常。
+
+#### Scenario: 提交 Prompt
+- **WHEN** 当前 Session 为 `idle` 且用户提交非空 Prompt
+- **THEN** 页面显示运行中状态并通过事件流展示后续运行事件
+
+#### Scenario: 取消运行
+- **WHEN** 当前 Session 正在运行且用户点击取消
+- **THEN** 页面显示取消进行中，收到 `run.cancelled` 和对应 Session 终态后恢复可操作状态
+
+#### Scenario: 重复点击提交
+- **WHEN** Prompt 请求尚未返回且用户再次点击提交
+- **THEN** 页面不发出第二个等价请求，并保持输入内容和进行中反馈
+
+#### Scenario: 重复取消已结束 Session
+- **WHEN** Session 已完成、已取消或事件连接已断开，客户端再次发送 cancel
+- **THEN** 服务返回幂等结果或稳定的 Session/transport 错误，不抛出未分类异常，也不启动新的运行
+
+### Requirement: 页面可以恢复事件与运行队列
+
+页面 SHALL 能重新连接当前 Session 的 SSE 事件流，并刷新待审批权限和待回答 Question；事件内容 SHALL 继续经过服务端安全脱敏。收到当前 Session 的完成、失败、取消或 timeout 终态事件后，页面 SHALL 按稳定 Session ID 增量更新 Session 列表中的对应状态，不得要求用户手动刷新列表才能看到本轮结果。页面还 SHALL 能读取 execution/recovery 状态，并在重启恢复、恢复耗尽或恢复等待人工操作时显示 caller-safe 状态。事件流断开后 SHALL 使用有限重连和最后事件游标恢复，不得无限等待或重复消费已完成工具调用。
+
+#### Scenario: 运行完成后同步 Session 列表
+
+- **WHEN** 当前 Session 收到 `run.settled` 或对应的终态事件
+- **THEN** 左侧 Session 列表中的该项立即显示 `completed`、`failed`、`cancelled` 或 `timeout`，其他 Session 项保持不变
+
+#### Scenario: 页面刷新后恢复
+
+- **WHEN** 页面重新加载且存在当前 Session 标识
+- **THEN** 页面加载该 Session 的分页消息历史、重新连接事件流并刷新权限、Question、Session 状态和 execution/recovery 状态，不要求用户重新创建任务
+
+#### Scenario: 事件流断开
+
+- **WHEN** SSE 连接断开
+- **THEN** 页面显示断线状态，保留已展示的事件，并按有限重连策略携带最后事件游标重新连接；重连耗尽时显示稳定的 `NEXUM_TRANSPORT_ERROR`
+
+#### Scenario: 显示重启后的恢复状态
+
+- **WHEN** Session 存在未完成 claim 且服务已重新启动
+- **THEN** 页面显示恢复中、等待人工继续或恢复次数耗尽等稳定状态
+- **AND** 页面不展示内部锁、恢复文件路径或原始异常堆栈

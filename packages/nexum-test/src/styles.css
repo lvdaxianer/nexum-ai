@@ -552,14 +552,76 @@ input[aria-invalid="true"]:focus {
 }
 
 .session-item {
+  position: relative;
   display: grid;
   gap: 5px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 10px 42px 10px 12px;
   border: 1px solid #e0e6ec;
   border-radius: 10px;
   background: #ffffff;
   text-align: left;
+  cursor: pointer;
+}
+
+.session-item:focus-visible {
+  outline: 3px solid rgba(19, 139, 139, 0.25);
+  outline-offset: 2px;
+}
+
+.session-item-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+
+.session-menu-trigger {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #718198;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.session-menu-trigger:hover,
+.session-menu-trigger:focus-visible {
+  border-color: #83c9c7;
+  background: #eef9f8;
+  color: #0c7778;
+}
+
+.session-menu-content {
+  z-index: 120;
+  min-width: 132px;
+  padding: 5px;
+  border: 1px solid #dce5ec;
+  border-radius: 9px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgba(16, 42, 67, 0.16);
+}
+
+.session-menu-item {
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #30465d;
+  font-size: 12px;
+  text-align: left;
+}
+
+.session-menu-item:hover,
+.session-menu-item:focus-visible {
+  background: #edf8f7;
+  color: #087879;
+  outline: none;
 }
 
 .session-item-top {
@@ -2662,6 +2724,29 @@ footer {
 
 :root[data-theme="dark"] .session-ops-button:hover {
   border-color: var(--d-accent);
+  background: var(--d-accent-soft);
+  color: var(--d-accent);
+}
+
+:root[data-theme="dark"] .session-menu-trigger:hover,
+:root[data-theme="dark"] .session-menu-trigger:focus-visible {
+  border-color: var(--d-accent);
+  background: var(--d-accent-soft);
+  color: var(--d-accent);
+}
+
+:root[data-theme="dark"] .session-menu-content {
+  border-color: var(--d-border);
+  background: var(--d-panel-2);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
+}
+
+:root[data-theme="dark"] .session-menu-item {
+  color: var(--d-text);
+}
+
+:root[data-theme="dark"] .session-menu-item:hover,
+:root[data-theme="dark"] .session-menu-item:focus-visible {
   background: var(--d-accent-soft);
   color: var(--d-accent);
 }

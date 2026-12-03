@@ -77,6 +77,44 @@ describe.serial("Nexum UI smoke", () => {
     await expect(page.getByLabel("当前 Agent 模式：PLAN")).toBeVisible()
   })
 
+  test.serial("forks a Session from its card menu", { timeout: 15_000 }, async () => {
+    browser = await chromium.launch({ nexum: true })
+    const page = await browser.newPage()
+    const sessionService = createNexumSessionService({ store: createInMemorySessionStore() })
+    directory = await mkdtemp(join(tmpdir(), "nexum-ui-fork-"))
+    const source = await sessionService.create({ directory, name: "原会话" })
+    apiServer = await startNexumServer({ port: apiPort, corsOrigins: [uiOrigin], sessionService })
+    uiServer = Bun.serve({ hostname: "127.0.0.1", port: uiPort, fetch: serveBuiltUi })
+
+    await page.goto(uiOrigin)
+    let releaseFork: (() => void) | undefined
+    const forkGate = new Promise<void>((resolve) => {
+      releaseFork = resolve
+    })
+    await page.route("**/fork", async (route) => {
+      await forkGate
+      await route.continue()
+    })
+    const forkRequest = page.waitForRequest(
+      (request) => request.method() === "POST" && request.url().includes(`/session/${source.sessionID}/fork`),
+    )
+    const forkResponse = page.waitForResponse(
+      (response) => response.request().method() === "POST" && response.url().includes(`/session/${source.sessionID}/fork`),
+    )
+    await page.getByRole("button", { name: "会话操作：原会话" }).click()
+    await page.getByRole("menuitem", { name: "Fork 会话" }).click()
+    const request = await forkRequest
+    await page.getByRole("button", { name: "会话操作：原会话" }).click()
+    await expect(page.getByRole("menuitem", { name: "Fork 中…" })).toBeDisabled()
+    releaseFork?.()
+    await forkResponse
+
+    expect(request.postDataJSON()).toEqual({})
+    await expect(page.locator(".session-item").filter({ hasText: "原会话 (Fork)" })).toBeVisible()
+    await expect(page.locator(".current-session-directory")).toHaveText(directory)
+    await expect(page.locator(".session-id")).toContainText("session_")
+  })
+
   test.serial("uses the served UI host for default API requests", { timeout: 15_000 }, async () => {
     browser = await chromium.launch({ nexum: true })
     const page = await browser.newPage()
