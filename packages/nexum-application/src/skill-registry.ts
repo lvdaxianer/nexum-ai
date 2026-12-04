@@ -347,6 +347,14 @@ function copySummary(candidate: NexumSkillCandidate): NexumSkillSummary {
     files: [...candidate.files],
     status: candidate.status,
     diagnostics: [...candidate.diagnostics],
+    ...(candidate.toolDeclarations
+      ? {
+          toolDeclarations: candidate.toolDeclarations.map((declaration) => ({
+            providerID: declaration.providerID,
+            names: [...declaration.names],
+          })),
+        }
+      : {}),
     ...(candidate.sourceType ? { sourceType: candidate.sourceType } : {}),
     sourceKind: candidate.sourceKind ?? "registered",
     ...(candidate.registeredAt ? { registeredAt: candidate.registeredAt } : {}),
