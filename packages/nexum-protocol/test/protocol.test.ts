@@ -24,6 +24,7 @@ import type {
   NexumSessionNameUpdatedEventData,
   NexumMcpServer,
   NexumSessionMessages,
+  NexumSession,
   NexumSessionPromptInput,
   NexumTextEventData,
   NexumThinkingEventData,
@@ -54,6 +55,22 @@ test("exposes locale and prompt profile metadata without the runtime prompt", ()
 
   expect(input).toEqual({ locale: "en-US" })
   expect(response.promptProfile).not.toHaveProperty("systemPrompt")
+})
+
+test("exposes the optional session prompt without exposing the runtime prompt", () => {
+  const session: NexumSession = {
+    id: "session_001",
+    name: "示例会话",
+    directory: "/workspace/demo",
+    status: "idle",
+    mode: "build",
+    createdAt: "2026-12-04T00:00:00.000Z",
+    updatedAt: "2026-12-04T00:00:00.000Z",
+    sessionPrompt: "只输出结论",
+  }
+
+  expect(session.sessionPrompt).toBe("只输出结论")
+  expect(session).not.toHaveProperty("systemPrompt")
 })
 
 test("publishes typed reasoning events in the protocol contract", () => {

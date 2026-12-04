@@ -31,7 +31,7 @@ test("gives events a run identity and keeps sequence monotonic across prompts", 
       return { ...session, status }
     },
     async update(_sessionID: string, input) {
-      return { ...session, name: input.name }
+      return { ...session, name: input.name ?? session.name }
     },
     async setMode(_sessionID, mode) {
       return { ...session, mode }
@@ -105,7 +105,7 @@ test("continues event sequence after loading the persisted session cursor", asyn
       return session
     },
     async update(_sessionID: string, input) {
-      return { ...session, name: input.name }
+      return { ...session, name: input.name ?? session.name }
     },
     async setMode(_sessionID, mode) {
       return { ...session, mode }
@@ -170,7 +170,7 @@ test("uses the EventSink allocator when one is available", async () => {
       return session
     },
     async update(_sessionID, input) {
-      return { ...session, name: input.name }
+      return { ...session, name: input.name ?? session.name }
     },
     async setMode(_sessionID, mode) {
       return { ...session, mode }
