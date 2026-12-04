@@ -13,6 +13,7 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
     "cancelQuestion",
     "cancelRun",
     "continueRun",
+    "updateSessionPrompt",
   ])
 
   const adapter: ChatProtocolAdapter = {
@@ -41,6 +42,7 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
     cancelQuestion: async () => undefined,
     cancelRun: async () => undefined,
     continueRun: async () => undefined,
+    updateSessionPrompt: async () => undefined,
   }
 
   expect(Object.keys(adapter).sort()).toEqual([...CHAT_PROTOCOL_METHODS].sort())
