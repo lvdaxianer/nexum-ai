@@ -2768,7 +2768,7 @@ async function createSession(
       return errorResponse(400, "NEXUM_INVALID_REQUEST", "mode 必须是 plan 或 build", traceId)
     }
     if (error instanceof NexumSessionError && error.code === "invalid_prompt") {
-      return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 提示词不能为空或超过 32000 个字符", traceId)
+      return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 提示词必须是字符串且不超过 32000 个字符", traceId)
     }
     return errorResponse(500, "NEXUM_SESSION_CREATE_FAILED", "Session 创建失败", traceId)
   }
@@ -2818,7 +2818,7 @@ async function updateSession(
       return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 名称不能为空", traceId)
     }
     if (error instanceof NexumSessionError && error.code === "invalid_prompt") {
-      return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 提示词不能为空或超过 32000 个字符", traceId)
+      return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 提示词必须是字符串且不超过 32000 个字符", traceId)
     }
     if (error instanceof NexumSessionError && error.code === "invalid_update") {
       return errorResponse(400, "NEXUM_INVALID_REQUEST", "至少需要更新名称或 Session 提示词", traceId)

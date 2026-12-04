@@ -16,7 +16,7 @@
 ## 4. HTTP、Client 与 API 文档
 
 - [x] 4.1 扩展 Session 创建、更新、列表和 Fork 的 Server 契约与 caller-safe 校验，更新 Client 类型和方法；验证 Server/Client 聚焦测试覆盖成功、清空、非法输入、Fork 复制和错误响应。
-- [ ] 4.2 更新 `apis/nexum.md` 及对应中文文档，补齐受影响 Controller/route 的请求体、响应、错误、示例和字段约束；验证文档检查与 API 测试一致。
+- [x] 4.2 更新 `apis/nexum.md` 及对应中文文档，补齐受影响 Controller/route 的请求体、响应、错误、示例和字段约束；验证文档检查与 API 测试一致。
 
 ## 5. 集成验证
 
