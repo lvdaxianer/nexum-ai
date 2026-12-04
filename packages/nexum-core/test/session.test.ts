@@ -30,6 +30,35 @@ test("creates an idle session for a valid working directory", async () => {
   expect(await service.get(session.sessionID)).toEqual(session)
 })
 
+test("creates, updates, and clears a session prompt", async () => {
+  const directory = await makeDirectory()
+  const service = createNexumSessionService()
+
+  const session = await service.create({ directory, sessionPrompt: "  只输出结论  " })
+  const updated = await service.update(session.sessionID, { sessionPrompt: "使用表格输出" })
+  const cleared = await service.update(session.sessionID, { sessionPrompt: "   " })
+  const clearedByNull = await service.update(session.sessionID, { sessionPrompt: null })
+
+  expect(session.sessionPrompt).toBe("  只输出结论  ")
+  expect(updated.sessionPrompt).toBe("使用表格输出")
+  expect(cleared.sessionPrompt).toBeUndefined()
+  expect(clearedByNull.sessionPrompt).toBeUndefined()
+})
+
+test("rejects an invalid session prompt without changing the saved value", async () => {
+  const directory = await makeDirectory()
+  const service = createNexumSessionService()
+  const session = await service.create({ directory, sessionPrompt: "保留这条提示词" })
+
+  await expect(service.update(session.sessionID, { sessionPrompt: 42 as unknown as string })).rejects.toMatchObject({
+    code: "invalid_prompt",
+  })
+  await expect(service.update(session.sessionID, { sessionPrompt: "x".repeat(32_001) })).rejects.toMatchObject({
+    code: "invalid_prompt",
+  })
+  await expect(service.get(session.sessionID)).resolves.toMatchObject({ sessionPrompt: "保留这条提示词" })
+})
+
 test("uses the Core default Agent mode when Session creation omits mode", async () => {
   const directory = await makeDirectory()
   const service = createNexumSessionService({ defaultAgentMode: "plan" })

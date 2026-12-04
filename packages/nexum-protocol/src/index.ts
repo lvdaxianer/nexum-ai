@@ -304,6 +304,7 @@ export type NexumSession = {
   readonly createdAt: string
   readonly updatedAt: string
   readonly promptProfile?: NexumPromptProfile
+  readonly sessionPrompt?: string
 }
 
 export type NexumSessionDeleteResult = {

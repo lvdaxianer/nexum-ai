@@ -64,6 +64,7 @@ import { NexumAttachmentInterpretationError } from "./attachment-interpreter.js"
 import { NexumModelResolutionError } from "./model-resolver.js"
 
 const NEXUM_LANGUAGE_PROFILE_SOURCE_ID = "runtime:language-profile"
+const MAX_SESSION_PROMPT_LENGTH = 32_000
 
 export {
   NEXUM_DEFAULT_LOCALE,
@@ -270,6 +271,8 @@ export interface SessionRecord {
   readonly mode?: NexumAgentMode
   /** 旧 Store 记录可能缺失该字段，Session Service 返回的新记录始终补齐。 */
   readonly promptProfile?: NexumPromptProfile
+  /** 可选的 Session 级用户提示词；空值表示未设置。 */
+  readonly sessionPrompt?: string
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -344,6 +347,8 @@ export type NexumSessionErrorCode =
   | "session_busy"
   | "session_not_cancellable"
   | "invalid_mode"
+  | "invalid_prompt"
+  | "invalid_update"
 
 /** Nexum Session 创建请求。 */
 export interface NexumSessionCreateInput {
@@ -351,11 +356,13 @@ export interface NexumSessionCreateInput {
   readonly name?: string
   readonly mode?: NexumAgentMode
   readonly promptProfile?: NexumPromptProfile
+  readonly sessionPrompt?: string | null
 }
 
 /** Nexum Session 的可变展示元数据。 */
 export interface NexumSessionUpdateInput {
-  readonly name: string
+  readonly name?: string
+  readonly sessionPrompt?: string | null
 }
 
 /** Nexum Session Service 的可替换目录校验端口。 */
@@ -471,6 +478,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       const name = normalizeSessionName(input.name, directory)
       const nameSource: NexumSessionNameSource = input.name?.trim() ? "manual" : "default"
       const mode = requireAgentMode(input.mode ?? defaultAgentMode)
+      const sessionPrompt = normalizeSessionPrompt(input.sessionPrompt)
       const profile = input.promptProfile
         ?? (options.localeStore ? createNexumPromptProfile(await options.localeStore.get()) : defaultPromptProfile)
       const promptProfile: NexumPromptProfile = { ...profile }
@@ -483,6 +491,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         status: "idle",
         mode,
         promptProfile,
+        ...(sessionPrompt ? { sessionPrompt } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
       }
@@ -501,9 +510,23 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         if (!current) {
           throw new NexumSessionError("session_not_found", "Session 不存在", sessionID)
         }
-        const name = requireSessionName(input.name)
+        if (input.name === undefined && input.sessionPrompt === undefined) {
+          throw new NexumSessionError("invalid_update", "至少需要更新名称或 Session 提示词", sessionID)
+        }
+        const name = input.name === undefined ? current.name : requireSessionName(input.name)
+        const sessionPrompt =
+          input.sessionPrompt === undefined ? current.sessionPrompt : normalizeSessionPrompt(input.sessionPrompt)
         const mode: NexumAgentMode = current.mode === "plan" ? "plan" : "build"
-        const next = { ...current, name, nameSource: "manual" as const, mode, updatedAt: nextSessionTimestamp(current.updatedAt) }
+        const next = withSessionPrompt(
+          {
+            ...current,
+            name,
+            ...(input.name === undefined ? {} : { nameSource: "manual" as const }),
+            mode,
+            updatedAt: nextSessionTimestamp(current.updatedAt),
+          },
+          sessionPrompt,
+        )
         await store.save(next)
         return next
       })
@@ -598,6 +621,39 @@ function requireSessionName(name: string): string {
     throw new NexumSessionError("invalid_name", "Session 名称不能为空")
   }
   return candidate
+}
+
+/**
+ * 规范化 Session 提示词，并在领域边界拒绝非法输入。
+ *
+ * @param prompt - 待保存的提示词值
+ * @returns 非空且未超限的提示词，或未设置
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-04
+ */
+function normalizeSessionPrompt(prompt: unknown): string | undefined {
+  if (prompt === null || prompt === undefined) return undefined
+  if (typeof prompt !== "string") throw new NexumSessionError("invalid_prompt", "Session 提示词必须是字符串")
+  if (!prompt.trim()) return undefined
+  if (prompt.length > MAX_SESSION_PROMPT_LENGTH) {
+    throw new NexumSessionError("invalid_prompt", `Session 提示词不能超过 ${MAX_SESSION_PROMPT_LENGTH} 个字符`)
+  }
+  return prompt
+}
+
+/**
+ * 在 Session 快照中设置或移除会话提示词。
+ *
+ * @param session - 当前 Session 快照
+ * @param sessionPrompt - 规范化后的会话提示词
+ * @returns 更新后的 Session 快照
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-04
+ */
+function withSessionPrompt(session: SessionRecord, sessionPrompt: string | undefined): SessionRecord {
+  if (sessionPrompt !== undefined) return { ...session, sessionPrompt }
+  const { sessionPrompt: _sessionPrompt, ...withoutPrompt } = session
+  return withoutPrompt
 }
 
 function requireAgentMode(mode: string): NexumAgentMode {
