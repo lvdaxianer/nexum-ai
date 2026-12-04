@@ -979,6 +979,9 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       const roleSystemMessages = rolePrompt
         ? [{ role: "system" as const, content: rolePrompt.prompt, sourceID: "runtime:default-role" }]
         : []
+      const sessionSystemMessages = session.sessionPrompt?.trim()
+        ? [{ role: "system" as const, content: session.sessionPrompt, sourceID: "session:prompt" }]
+        : []
       const languageProfile = session.promptProfile ?? createNexumPromptProfile()
       const languageSystemMessages = [{
         role: "system" as const,
@@ -995,6 +998,9 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       for (const message of roleSystemMessages) {
         if (message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
+      for (const message of sessionSystemMessages) {
+        if (message.sourceID) temporarySourceIDs.add(message.sourceID)
+      }
       for (const message of languageSystemMessages) {
         if (message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
@@ -1005,7 +1011,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         if (message.role === "system" && message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
       const withTemporarySystemMessages = insertSystemMessages(
-        [...roleSystemMessages, ...languageSystemMessages, ...agentModeMessages, ...skillSystemMessages],
+        [...roleSystemMessages, ...sessionSystemMessages, ...languageSystemMessages, ...agentModeMessages, ...skillSystemMessages],
         history,
       )
       return restoreProjectContext(

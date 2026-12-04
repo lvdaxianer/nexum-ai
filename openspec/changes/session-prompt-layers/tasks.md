@@ -11,7 +11,7 @@
 
 ## 3. 模型上下文注入
 
-- [ ] 3.1 在 Coding Loop 中按全局角色提示词、Session 提示词的顺序注入临时 system context，并保持运行开始时的 Session 快照；验证新建、继续、恢复、压缩和运行中更新场景的 Core 测试通过，且 canonical history 不含提示词。
+- [x] 3.1 在 Coding Loop 中按全局角色提示词、Session 提示词的顺序注入临时 system context，并保持运行开始时的 Session 快照；验证新建、继续、恢复、压缩和运行中更新场景的 Core 测试通过，且 canonical history 不含提示词。
 
 ## 4. HTTP、Client 与 API 文档
 
