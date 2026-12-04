@@ -249,7 +249,13 @@ test("forks a session with independent identity and copied canonical history", a
   const sessionService = createNexumSessionService({ store: sessionStore })
   const messageStore = createInMemoryMessageStore()
   const eventHub = createNexumEventHub()
-  const source = await sessionService.create({ directory, name: "源会话", mode: "plan", promptProfile: createNexumPromptProfile("zh-CN") })
+  const source = await sessionService.create({
+    directory,
+    name: "源会话",
+    mode: "plan",
+    sessionPrompt: "Fork 继承的提示词",
+    promptProfile: createNexumPromptProfile("zh-CN"),
+  })
   const history = [
     { role: "user" as const, content: "原始任务" },
     { role: "assistant" as const, content: "原始回答", reasoningContent: "原始推理" },
@@ -265,11 +271,26 @@ test("forks a session with independent identity and copied canonical history", a
     body: JSON.stringify({}),
   })
   const body = (await response.json()) as {
-    data: { id: string; name: string; directory: string; mode: string; status: string; promptProfile: { locale: string } }
+    data: {
+      id: string
+      name: string
+      directory: string
+      mode: string
+      status: string
+      sessionPrompt: string
+      promptProfile: { locale: string }
+    }
   }
 
   expect(response.status).toBe(200)
-  expect(body.data).toMatchObject({ name: "源会话 (Fork)", directory, mode: "plan", status: "idle", promptProfile: { locale: "zh-CN" } })
+  expect(body.data).toMatchObject({
+    name: "源会话 (Fork)",
+    directory,
+    mode: "plan",
+    status: "idle",
+    sessionPrompt: "Fork 继承的提示词",
+    promptProfile: { locale: "zh-CN" },
+  })
   expect(body.data.id).not.toBe(source.sessionID)
   expect(await messageStore.load(body.data.id)).toEqual(history)
   expect(eventHub.lastSequence(body.data.id)).toBe(0)
