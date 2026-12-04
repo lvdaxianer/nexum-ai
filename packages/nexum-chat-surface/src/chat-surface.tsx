@@ -361,6 +361,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [continueBusy, setContinueBusy] = createSignal(false)
   const [cancelBusy, setCancelBusy] = createSignal(false)
   const [cancelConfirmOpen, setCancelConfirmOpen] = createSignal(false)
+  const [sessionPrompt, setSessionPrompt] = createSignal("")
+  const [sessionPromptDraft, setSessionPromptDraft] = createSignal("")
+  const [sessionPromptOpen, setSessionPromptOpen] = createSignal(false)
+  const [sessionPromptBusy, setSessionPromptBusy] = createSignal(false)
+  const [sessionPromptError, setSessionPromptError] = createSignal("")
   const [notice, setNotice] = createSignal("")
   const [attachment, setAttachment] = createSignal<AttachmentContext | undefined>()
   const [attachmentFile, setAttachmentFile] = createSignal<File | undefined>()
@@ -370,6 +375,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   let conversationBody: HTMLDivElement | undefined
   let fileInput: HTMLInputElement | undefined
   let streamController: AbortController | undefined
+  let sessionPromptTextarea: HTMLTextAreaElement | undefined
   let lifecycle = 0
   let promptSequence = 0
   let skillLoadSequence = 0
@@ -392,6 +398,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   })
 
   const inputLocked = createMemo(() => ["running", "retrying", "awaiting permission", "awaiting question"].includes(status()))
+  const sessionPromptDirty = createMemo(() => sessionPromptDraft() !== sessionPrompt())
   const skillSuggestions = createMemo(() => {
     if (suggestionsDismissed()) return []
     const match = prompt().match(/(?:^|\s)@([a-z0-9-]*)$/i)
@@ -519,13 +526,72 @@ export function ChatSurface(props: ChatSurfaceProps) {
   }
 
   function applyState(state: ChatStateSnapshot) {
+    const nextSessionPrompt = state.session.sessionPrompt ?? ""
+    const replaceDraft = !sessionPromptOpen() || !sessionPromptDirty()
     setStatus(state.session.status)
     setContinueAvailable(state.canContinue)
     setCanCancel(state.canCancel)
     setPermissions([...state.pendingPermissions])
     setQuestions([...state.pendingQuestions])
     setAgentMode(state.session.mode === "plan" ? "plan" : "build")
+    setSessionPrompt(nextSessionPrompt)
+    if (replaceDraft) setSessionPromptDraft(nextSessionPrompt)
     setChatItems((current) => mergePendingChatItems(current, state, locale()))
+  }
+
+  function openSessionPromptEditor() {
+    if (sessionPromptBusy()) return
+    setSessionPromptDraft(sessionPrompt())
+    setSessionPromptError("")
+    setSessionPromptOpen(true)
+    queueMicrotask(() => sessionPromptTextarea?.focus())
+  }
+
+  function closeSessionPromptEditor() {
+    if (sessionPromptBusy()) return
+    setSessionPromptDraft(sessionPrompt())
+    setSessionPromptError("")
+    setSessionPromptOpen(false)
+  }
+
+  function handleSessionPromptEscape() {
+    if (!sessionPromptOpen()) return
+    if (sessionPromptDirty()) {
+      setSessionPromptError(copy("sessionPromptUnsaved"))
+      return
+    }
+    closeSessionPromptEditor()
+  }
+
+  function handleSurfaceClick(event: MouseEvent) {
+    if (!sessionPromptOpen() || sessionPromptBusy()) return
+    const target = event.target
+    if (target instanceof Element && !target.closest("[data-session-prompt-editor]")) handleSessionPromptEscape()
+  }
+
+  async function saveSessionPrompt(value = sessionPromptDraft()) {
+    if (sessionPromptBusy() || !props.sessionID || !adapter.updateSessionPrompt) return
+    const sessionID = props.sessionID
+    const currentLifecycle = lifecycle
+    const nextSessionPrompt = value.trim() ? value : ""
+    setSessionPromptBusy(true)
+    setSessionPromptError("")
+    try {
+      await adapter.updateSessionPrompt({ sessionID, sessionPrompt: nextSessionPrompt || null })
+      if (!isCurrent(sessionID, currentLifecycle)) return
+      setSessionPrompt(nextSessionPrompt)
+      setSessionPromptDraft(nextSessionPrompt)
+      setSessionPromptOpen(false)
+      setNotice(copy("sessionPromptSaved"))
+    } catch (error) {
+      if (isCurrent(sessionID, currentLifecycle)) setSessionPromptError(messageFrom(error, copy("sessionPromptSaveFailed")))
+    } finally {
+      if (isCurrent(sessionID, currentLifecycle)) setSessionPromptBusy(false)
+    }
+  }
+
+  function clearSessionPrompt() {
+    void saveSessionPrompt("")
   }
 
   /** 组件内置控制组：adapter 提供对应能力即默认渲染，宿主可经 props 接管或整体改用 composerExtras。 */
@@ -625,6 +691,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setContinueBusy(false)
     setCancelBusy(false)
     setCancelConfirmOpen(false)
+    setSessionPrompt("")
+    setSessionPromptDraft("")
+    setSessionPromptOpen(false)
+    setSessionPromptBusy(false)
+    setSessionPromptError("")
     clearFileContext()
     setNotice("")
     if (id) {
@@ -1004,10 +1075,56 @@ export function ChatSurface(props: ChatSurfaceProps) {
       data-testid="chat-surface"
       data-theme={props.theme}
       ref={(element) => (surfaceRoot = element)}
+      onClick={handleSurfaceClick}
+      onKeyDown={(event) => { if (event.key === "Escape") handleSessionPromptEscape() }}
     >
-      <Show when={props.showHeader !== false && props.title}>
+      <Show when={props.showHeader !== false && (props.title || props.sessionID)}>
         <header class="nexum-chat-header">
-          <h2>{props.title}</h2>
+          <div class="nexum-chat-header-inner">
+            <h2>{props.title ?? copy("sessionPrompt")}</h2>
+            <Show when={props.sessionID}>
+              <div class="nexum-chat-session-prompt" data-session-prompt-editor>
+                <button
+                  type="button"
+                  class="nexum-chat-session-prompt-trigger"
+                  aria-expanded={sessionPromptOpen()}
+                  aria-controls="nexum-chat-session-prompt-panel"
+                  aria-label={copy("sessionPromptOpen")}
+                  disabled={sessionPromptBusy()}
+                  onClick={openSessionPromptEditor}
+                >
+                  <span class="nexum-chat-session-prompt-label">{copy("sessionPrompt")}</span>
+                  <span class="nexum-chat-session-prompt-value">{sessionPrompt() || copy("sessionPromptEmpty")}</span>
+                </button>
+                <Show when={sessionPromptOpen()}>
+                  <div id="nexum-chat-session-prompt-panel" class="nexum-chat-session-prompt-panel" role="dialog" aria-labelledby="nexum-chat-session-prompt-title" data-session-prompt-editor>
+                    <div class="nexum-chat-session-prompt-heading">
+                      <strong id="nexum-chat-session-prompt-title">{copy("sessionPromptTitle")}</strong>
+                      <span>{copy("sessionPromptCharacters", { value: sessionPromptDraft().length })}</span>
+                    </div>
+                    <textarea
+                      ref={(element) => (sessionPromptTextarea = element)}
+                      value={sessionPromptDraft()}
+                      placeholder={copy("sessionPromptPlaceholder")}
+                      aria-label={copy("sessionPromptTitle")}
+                      onInput={(event) => { setSessionPromptDraft(event.currentTarget.value); setSessionPromptError("") }}
+                    />
+                    <Show when={sessionPromptError()}>
+                      <p class="nexum-chat-session-prompt-error" role="alert">{sessionPromptError()}</p>
+                    </Show>
+                    <Show when={!adapter.updateSessionPrompt}>
+                      <p class="nexum-chat-session-prompt-hint">{copy("sessionPromptUpdateUnavailable")}</p>
+                    </Show>
+                    <div class="nexum-chat-session-prompt-actions">
+                      <button type="button" class="nexum-chat-button" onClick={closeSessionPromptEditor} disabled={sessionPromptBusy()}>{copy("sessionPromptCancel")}</button>
+                      <button type="button" class="nexum-chat-button" onClick={clearSessionPrompt} disabled={sessionPromptBusy() || !adapter.updateSessionPrompt || (!sessionPrompt() && !sessionPromptDraft())}>{copy("sessionPromptClear")}</button>
+                      <button type="button" class="nexum-chat-primary" onClick={() => void saveSessionPrompt()} disabled={sessionPromptBusy() || !adapter.updateSessionPrompt || !sessionPromptDirty()}>{sessionPromptBusy() ? copy("sessionPromptSaving") : copy("sessionPromptSave")}</button>
+                    </div>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+          </div>
         </header>
       </Show>
       <div class="nexum-chat-body-wrap">
