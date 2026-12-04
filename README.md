@@ -60,6 +60,107 @@ its CSS variables. The component uses its container size to arrange controls in
 one or two rows, so it can be embedded in a narrow panel without importing the
 internal Test Workbench.
 
+## Use global and Session prompts
+
+Nexum keeps two prompt layers separate:
+
+| Layer | Scope | How to configure it |
+| --- | --- | --- |
+| Global role prompt | Runtime-wide default behavior shared by model calls | `client.experimental.nexum.rolePrompt.update({ prompt })` |
+| Session prompt | Instructions for one selected Session only | The Chat Surface header, or `client.experimental.nexum.session.update({ sessionID, sessionPrompt })` |
+
+The global role prompt is the right place for stable defaults such as “answer
+in Chinese” or “act as a careful coding assistant”. A Session prompt is the
+right place for task-specific instructions such as “only summarize this
+repository” or “format the final answer as a table”. A Session prompt does not
+replace the global role prompt; it is an additional Session-scoped instruction.
+
+### Edit a Session prompt in Chat Surface
+
+Pass an existing Session ID to `ChatSurface` and keep its header visible:
+
+```tsx
+import { ChatSurface } from "nexum-ai/chat-surface"
+import "nexum-ai/chat-surface/styles.css"
+
+export function AgentPanel(props: { sessionID: string; serverUrl: string }) {
+  return (
+    <ChatSurface
+      sessionID={props.sessionID}
+      client={{ baseUrl: props.serverUrl }}
+      title="Project assistant"
+    />
+  )
+}
+```
+
+In the top-right Session prompt entry:
+
+1. Click the entry to see the prompt saved for the current Session.
+2. Enter or edit the instruction, then choose **Save**.
+3. Choose **Clear** or save an empty editor to remove the Session prompt.
+
+The editor disables duplicate saves while the request is pending, preserves
+the draft when saving fails, and does not silently discard unsaved changes when
+you press `Escape` or click outside the panel. `showHeader={false}` hides this
+entry; use the Client API below when the host supplies its own controls.
+
+### Create, update, or clear directly with Client
+
+`sessionPrompt` is optional when creating a Session. Later changes use the same
+Session update method; `null` clears the saved value:
+
+```ts
+import { Nexum } from "nexum-ai/client"
+
+const client = Nexum.make({ baseUrl: "http://127.0.0.1:4097" })
+const session = await client.experimental.nexum.session.create({
+  directory: "/workspace/demo",
+  name: "Project assistant",
+  sessionPrompt: "只输出结论，并列出可执行的下一步",
+})
+
+await client.experimental.nexum.session.update({
+  sessionID: session.id,
+  sessionPrompt: "先检查测试，再给出修复建议",
+})
+
+await client.experimental.nexum.session.update({
+  sessionID: session.id,
+  sessionPrompt: null,
+})
+```
+
+### Custom Surface Adapter
+
+The default `ChatProtocolAdapter` already maps the editor to the Session
+update API. A custom adapter may implement the optional capability explicitly:
+
+```ts
+import { ChatSurface } from "nexum-ai/chat-surface"
+import { Nexum } from "nexum-ai/client"
+import { createChatProtocolAdapter } from "nexum-ai/surface-adapter"
+
+export function AgentPanel(props: { sessionID: string; serverUrl: string }) {
+  const client = Nexum.make({ baseUrl: props.serverUrl })
+  const adapter = {
+    ...createChatProtocolAdapter({ baseUrl: props.serverUrl }),
+    updateSessionPrompt: async ({ sessionID, sessionPrompt }) => {
+      await client.experimental.nexum.session.update({ sessionID, sessionPrompt })
+    },
+  }
+
+  return <ChatSurface sessionID={props.sessionID} adapter={adapter} title="Project assistant" />
+}
+```
+
+If a custom adapter omits `updateSessionPrompt`, Chat Surface remains usable for
+reading the current value but presents the editor as read-only. See the
+[Chat Surface example](docs/examples/chat-surface.md),
+[Session guide](docs/capabilities/session.md), and
+[Surface Adapter API](docs/modules/nexum-surface-adapter.md) for the full
+integration boundary.
+
 ## Build your first complete Agent application
 
 If you are new to Nexum, start with [Build a complete Agent application](docs/examples/full-stack-chat.md).

@@ -51,6 +51,103 @@ ChatSurface 面向宿主适配设计：宿主可以传入 Server 地址或自定
 CSS 变量覆盖样式。组件会根据容器宽度自动调整操作区，在窄容器中允许分成
 两行，不需要引入内部 Test Workbench。
 
+## 全局角色提示词与 Session 提示词
+
+Nexum 将两层提示词分开管理：
+
+| 层级 | 作用范围 | 使用方式 |
+| --- | --- | --- |
+| 全局角色提示词 | Runtime 级默认行为，所有模型调用共享 | `client.experimental.nexum.rolePrompt.update({ prompt })` |
+| Session 提示词 | 只对当前选中的 Session 生效 | ChatSurface 顶部入口，或 `client.experimental.nexum.session.update({ sessionID, sessionPrompt })` |
+
+稳定的默认要求，例如“使用中文回答”或“作为谨慎的编码助手”，适合放在
+全局角色提示词中。只针对某个任务的要求，例如“只总结这个仓库”或“最终答案
+使用表格”，适合放在 Session 提示词中。Session 提示词不会覆盖全局角色提示词，
+而是作为额外的 Session 级指令参与模型上下文。
+
+### 在 ChatSurface 中编辑 Session 提示词
+
+将已有 Session 的 ID 传给 `ChatSurface`，并保留标题栏：
+
+```tsx
+import { ChatSurface } from "nexum-ai/chat-surface"
+import "nexum-ai/chat-surface/styles.css"
+
+export function AgentPanel(props: { sessionID: string; serverUrl: string }) {
+  return (
+    <ChatSurface
+      sessionID={props.sessionID}
+      client={{ baseUrl: props.serverUrl }}
+      title="项目助手"
+    />
+  )
+}
+```
+
+在顶部右侧的 Session 提示词入口中：
+
+1. 点击入口，查看当前 Session 已保存的提示词。
+2. 输入或修改提示词，然后点击“保存”。
+3. 点击“清除”，或清空编辑框后保存，即可移除 Session 提示词。
+
+保存请求进行期间会禁用重复操作；保存失败时会保留草稿并允许重试；按
+`Escape` 或点击面板外部不会静默丢弃未保存的修改。`showHeader={false}` 会隐藏
+这个入口；如果宿主提供自己的控制区，可以直接使用下面的 Client API。
+
+### 通过 Client 创建、更新和清除
+
+创建 Session 时可以传入可选的 `sessionPrompt`。后续通过同一个 Session 更新接口
+修改；传入 `null` 表示清除：
+
+```ts
+import { Nexum } from "nexum-ai/client"
+
+const client = Nexum.make({ baseUrl: "http://127.0.0.1:4097" })
+const session = await client.experimental.nexum.session.create({
+  directory: "/workspace/demo",
+  name: "项目助手",
+  sessionPrompt: "只输出结论，并列出可执行的下一步",
+})
+
+await client.experimental.nexum.session.update({
+  sessionID: session.id,
+  sessionPrompt: "先检查测试，再给出修复建议",
+})
+
+await client.experimental.nexum.session.update({
+  sessionID: session.id,
+  sessionPrompt: null,
+})
+```
+
+### 自定义 Surface Adapter
+
+默认的 `ChatProtocolAdapter` 已经把编辑器映射到 Session 更新接口。自定义 Adapter
+可以显式实现这个可选能力：
+
+```ts
+import { ChatSurface } from "nexum-ai/chat-surface"
+import { Nexum } from "nexum-ai/client"
+import { createChatProtocolAdapter } from "nexum-ai/surface-adapter"
+
+export function AgentPanel(props: { sessionID: string; serverUrl: string }) {
+  const client = Nexum.make({ baseUrl: props.serverUrl })
+  const adapter = {
+    ...createChatProtocolAdapter({ baseUrl: props.serverUrl }),
+    updateSessionPrompt: async ({ sessionID, sessionPrompt }) => {
+      await client.experimental.nexum.session.update({ sessionID, sessionPrompt })
+    },
+  }
+
+  return <ChatSurface sessionID={props.sessionID} adapter={adapter} title="项目助手" />
+}
+```
+
+如果自定义 Adapter 没有提供 `updateSessionPrompt`，ChatSurface 仍可读取当前值，
+但编辑器会显示为只读。完整接入边界见[Chat Surface 案例](docs/zh-CN/examples/chat-surface.md)、
+[Session 会话能力](docs/zh-CN/capabilities/session.md)和
+[Surface Adapter API](docs/zh-CN/modules/nexum-surface-adapter.md)。
+
 ## 手把手构建一个完整 Agent 应用
 
 如果你是第一次使用 Nexum，建议先完成这个案例：后端使用 SQLite 保存数据，Server 提供 HTTP/SSE，前端使用 Nexum 的 Client、Surface Adapter 和 Chat Surface 展示聊天界面。
