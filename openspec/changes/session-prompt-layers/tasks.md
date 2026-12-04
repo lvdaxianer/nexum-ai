@@ -20,7 +20,7 @@
 
 ## 5. 集成验证
 
-- [ ] 5.1 运行受影响包的测试、`bun run check` 和必要的 `typecheck:tsc`，完成 OpenSpec、API 文档、代码审查和最终端到端验收；验证所有计划任务、验收标准和兼容性证据齐全。
+- [x] 5.1 运行受影响包的测试、`bun run check` 和必要的 `typecheck:tsc`，完成 OpenSpec、API 文档、代码审查和最终端到端验收；验证所有计划任务、验收标准和兼容性证据齐全。
 
 ## Workflow follow-up
 

@@ -8,12 +8,12 @@
 
 ### Requirement: Caller can fork an existing Session
 
-The service SHALL provide an experimental Fork operation that creates a new Session from an existing Session and returns the new Session snapshot, including its new stable `id`.
+The service SHALL provide an experimental Fork operation that creates a new Session from an existing Session and returns the new Session snapshot, including its new stable `id` and copied `sessionPrompt`.
 
 #### Scenario: Fork preserves usable conversation context
 
 - **WHEN** the caller forks an existing Session
-- **THEN** the service returns a new Session with a different `id`, the same working directory, Agent mode, Prompt Profile, and an equivalent canonical message history
+- **THEN** the service returns a new Session with a different `id`, the same working directory, Agent mode, Prompt Profile, `sessionPrompt`, and an equivalent canonical message history
 - **AND** the new Session is `idle` and can accept a new prompt independently
 
 #### Scenario: Fork uses an optional name
@@ -24,13 +24,14 @@ The service SHALL provide an experimental Fork operation that creates a new Sess
 
 ### Requirement: Fork does not inherit active runtime state
 
-The service MUST NOT copy the source Session's event history, execution claim, pending Permission, pending Question, or source Session ID into the forked Session.
+The service MUST NOT copy the source Session's event history, execution claim, pending Permission, pending Question, source Session ID, or global prompt snapshot into the forked Session.
 
 #### Scenario: Fork starts with isolated runtime state
 
 - **WHEN** the source Session has events, execution records, or pending interactions
 - **THEN** the forked Session starts with no source events, execution records, or pending interactions
 - **AND** the forked Session receives its own event sequence when it later runs
+- **AND** its next model request reads the current global prompt
 
 ### Requirement: Fork failures leave no partial Session
 
