@@ -52,7 +52,8 @@ as ordered SSE frames.
 | `PUT` | `/api/experimental/nexum/models/{id}/default` | no body | Select the default task model |
 | `GET` / `PUT` / `DELETE` | `/api/nexum/role-prompt` | `{ "prompt": "..." }` for `PUT` | Read, update, or reset the Runtime role prompt |
 
-The role prompt is configured separately from a user's `session.prompt` text.
+The role prompt is configured separately from a Session's optional
+`sessionPrompt` and from each user's `session.prompt({ text })` message.
 Do not send credentials back to the browser; use the backend's credential
 reference/configuration boundary.
 
@@ -248,7 +249,9 @@ Example error (`409 Conflict`):
 Call `GET /api/nexum/session` for the sidebar. When a user selects an item,
 call `state` and `messages` for that ID, then subscribe to `events` using
 `state.lastSequence` as `afterSequence`. Chat Surface performs this sequence
-automatically when its `sessionID` changes.
+automatically when its `sessionID` changes. A Session snapshot includes the
+optional `sessionPrompt` only when a non-blank Session-level prompt is set;
+blank values are treated as unset.
 
 ### Rename and delete
 
@@ -551,7 +554,10 @@ not the same field as `session.prompt({ text })`.
 
 Returns `NexumSession[]`. Use it to render a sidebar. The response includes the
 stable `id`, display `name`, working `directory`, lifecycle `status`, persisted
-Agent `mode`, and other safe summary fields. It does not include the full message history.
+Agent `mode`, optional `sessionPrompt`, and other safe summary fields. It does
+not include the full message history. `sessionPrompt` is a string up to 32,000
+characters and is omitted when unset; it is distinct from the user's current
+prompt message and the global Runtime role prompt.
 
 ### `POST /api/nexum/session`
 
@@ -612,9 +618,9 @@ Request body:
 An empty body object is valid. If `name` is omitted, the server uses
 `<source name> (Fork)`. The response is the normal `NexumSession` envelope;
 the new Session ID is in `data.id`. The new resource preserves the source
-`directory`, `mode`, and `promptProfile`, starts `idle`, and contains a copy of
-canonical history. It does not inherit events, execution state, pending
-Permission/Question requests, or the source ID.
+`directory`, `mode`, `promptProfile`, and optional `sessionPrompt`, starts
+`idle`, and contains a copy of canonical history. It does not inherit events,
+execution state, pending Permission/Question requests, or the source ID.
 
 Each successful request creates a new Session and a new ID; the operation is
 not idempotent. If history copying fails, the server compensates by removing

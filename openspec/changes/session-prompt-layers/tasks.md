@@ -3,7 +3,7 @@
 ## 1. Session 契约与领域行为
 
 - [x] 1.1 在 Protocol 与 Core 中增加可选 `sessionPrompt` 字段，扩展 Session 创建/更新输入，并为创建、更新、清空和非法输入补充先失败的领域测试；验证 `packages/nexum-core` 与 `packages/nexum-protocol` 的聚焦测试先红后绿。
-- [ ] 1.2 更新 Session Service 的创建、读取、更新和 Fork 数据流，保证空白提示词按未设置处理、更新不改变其他 Session；验证 Session Service 测试覆盖持久化快照和 Fork 复制语义。
+- [x] 1.2 更新 Session Service 的创建、读取、更新和 Fork 数据流，保证空白提示词按未设置处理、更新不改变其他 Session；验证 Session Service 测试覆盖持久化快照和 Fork 复制语义。
 
 ## 2. 持久化兼容
 

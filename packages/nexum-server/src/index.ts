@@ -1497,6 +1497,7 @@ function toPublicSession(session: SessionRecord) {
     mode: session.mode ?? "build",
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
+    ...(session.sessionPrompt ? { sessionPrompt: session.sessionPrompt } : {}),
     ...(session.promptProfile ? { promptProfile: toPublicPromptProfile(session.promptProfile) } : {}),
   } as const
 }
@@ -2868,6 +2869,7 @@ async function forkSession(input: NexumSessionForkRequest): Promise<Response> {
       directory: source.directory,
       name: name ?? `${source.name} (Fork)`,
       ...(source.mode ? { mode: source.mode } : {}),
+      ...(source.sessionPrompt ? { sessionPrompt: source.sessionPrompt } : {}),
       ...(source.promptProfile ? { promptProfile: source.promptProfile } : {}),
     })
     await input.messageStore.save(forked.sessionID, history)
