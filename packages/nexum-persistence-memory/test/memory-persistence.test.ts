@@ -10,6 +10,7 @@ test("内存组合在实例之间保持隔离", async () => {
     directory: "/tmp/memory",
     status: "idle" as const,
     mode: "build" as const,
+    sessionPrompt: "内存提示词",
     createdAt: "2026-11-25T00:00:00.000Z",
     updatedAt: "2026-11-25T00:00:00.000Z",
   }

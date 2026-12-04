@@ -19,6 +19,7 @@ test("文件组合在重启后恢复 Session", async () => {
     directory: dataDirectory,
     status: "idle" as const,
     mode: "plan" as const,
+    sessionPrompt: "文件组合提示词",
     promptProfile: {
       version: "1" as const,
       locale: "en-US" as const,

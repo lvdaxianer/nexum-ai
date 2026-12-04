@@ -124,6 +124,7 @@ function migrateSession(value: unknown, fallbackTime: string): SessionRecord {
   const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : createdAt
   const status = value.status as SessionRecord["status"]
   const mode = value.mode === "plan" || value.mode === "build" ? value.mode : ("build" satisfies NexumAgentMode)
+  const sessionPrompt = typeof value.sessionPrompt === "string" && value.sessionPrompt.trim() ? value.sessionPrompt : undefined
   const promptProfile = migratePromptProfile(value.promptProfile)
   return {
     sessionID: value.sessionID,
@@ -131,6 +132,7 @@ function migrateSession(value: unknown, fallbackTime: string): SessionRecord {
     directory,
     status: status === "running" ? "idle" : status,
     mode,
+    ...(sessionPrompt ? { sessionPrompt } : {}),
     ...(promptProfile ? { promptProfile } : {}),
     createdAt,
     updatedAt,
