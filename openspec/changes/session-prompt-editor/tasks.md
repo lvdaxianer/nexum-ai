@@ -2,7 +2,7 @@
 
 ## 1. Surface Adapter 更新能力
 
-- [ ] 1.1 为默认 ChatProtocolAdapter 增加 `updateSessionPrompt` 可选能力，复用现有 Client Session update 请求，并用 Adapter 测试验证字符串保存与 `null` 清除的请求体。
+- [x] 1.1 为默认 ChatProtocolAdapter 增加 `updateSessionPrompt` 可选能力，复用现有 Client Session update 请求，并用 Adapter 测试验证字符串保存与 `null` 清除的请求体。
 
 ## 2. ChatSurface 编辑交互
 

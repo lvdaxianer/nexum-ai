@@ -29,6 +29,7 @@ export const CHAT_PROTOCOL_METHODS = [
   "cancelQuestion",
   "cancelRun",
   "continueRun",
+  "updateSessionPrompt",
 ] as const
 
 /** ChatSurface 协议适配器操作名。 */
@@ -121,6 +122,8 @@ export interface ChatProtocolAdapter {
   cancelRun(sessionID: ChatSessionID): Promise<void>
   /** 继续一个可继续的会话运行。 */
   continueRun(sessionID: ChatSessionID): Promise<void>
+  /** 更新或清除当前 Session 的提示词；缺少该能力时宿主仍可只读使用 ChatSurface。 */
+  updateSessionPrompt?(input: { readonly sessionID: ChatSessionID; readonly sessionPrompt: string | null }): Promise<void>
   /** 切换会话 Agent 模式；提供后输入栏内置 Plan/Build 开关，无需宿主注入。 */
   setMode?(input: { readonly sessionID: ChatSessionID; readonly mode: ChatAgentMode }): Promise<void>
   /** 读取全局权限模式；提供后输入栏内置权限 chip 与设置弹层。 */
@@ -186,6 +189,9 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     },
     continueRun: async (sessionID) => {
       await readData(client.experimental.nexum.session.continue({ sessionID }))
+    },
+    updateSessionPrompt: async (input) => {
+      await readData(client.experimental.nexum.session.update(input))
     },
     setMode: async (input) => {
       await readData(client.experimental.nexum.session.setMode(input))
