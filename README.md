@@ -12,6 +12,58 @@ Nexum is not a complete chat product tied to one UI, and it is not a giant
 letting you replace the model, storage, host, MCP connection, protocol client,
 or UI.
 
+![Nexum workbench: streaming answer with tool calls](docs/assets/readme/en-streaming.png)
+
+## Why Nexum
+
+Most agent frameworks hand you a chat loop and leave recovery, permissions,
+tools, and UI integration to you. Nexum ships those concerns as composable
+runtime semantics:
+
+### Composable by design
+
+- Five layers — Core, Persistence, Integrations, Application, and
+  Protocol/Surface — each behind a replaceable port
+- Protocol-first: versioned `nexum.runtime.v1` contracts; clients depend on
+  Protocol, never on Core or Server
+- One runtime serves Web, Desktop, TUI, CLI, or an internal application
+
+### Sessions that survive restarts
+
+- Durable prompt admission: input lands in a recoverable Session inbox before
+  execution starts
+- Ordered events with SSE cursors resume from `lastSequence` after a
+  disconnect or restart — a UI never reconstructs state from text
+- Context compaction produces recoverable summaries; Permission and Question
+  requests pause execution until a decision arrives
+
+![Permission approval in the workbench](docs/assets/readme/en-permission.png)
+
+### Tools loaded on demand
+
+- Skills declare the tools they need in frontmatter; host Providers stay lazy
+  until a Session resolves its tool catalog
+- The model only sees tools relevant to the current Session, and Skill changes
+  apply at the next model request
+- MCP, HTTP, and local JavaScript functions share one `NexumToolBinding`
+  contract and one permission, timeout, and cancellation boundary
+
+### Model freedom
+
+- Runtime model registry: hot-update models over HTTP, probe capabilities,
+  and rely on stable error codes with configurable retry and backoff
+- Two-stage multimodal pipeline: a vision model parses images before the task
+  model sees the prompt; DOCX, PDF, CSV, and XLSX are parsed locally
+- Global role prompt and per-Session prompt stay separate and composable
+
+### One package, every surface
+
+- `npm install nexum-ai` once and import only what you need through typed ESM
+  subpaths
+- Embeddable `ChatSurface` component: container-responsive, light/dark themes,
+  CSS-variable overrides, no fixed page layout
+- CLI, TUI, and an HTTP/SSE Server ship from the same runtime
+
 ## Why the name Nexum?
 
 `Nexum` means “connection” or “binding”. The runtime connects Agent semantics,

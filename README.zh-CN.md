@@ -6,6 +6,44 @@ Nexum 是一个 UI 无关、协议优先、可组合的 Agent Runtime。它把 A
 
 Nexum 不是绑定某个 UI 的完整聊天产品，也不是把所有能力塞进一个“大 Agent 类”。它提供可运行的默认组合，同时允许替换模型、存储、Host、MCP、协议客户端和 UI。
 
+![Nexum 工作台:流式输出与工具调用](docs/assets/readme/zh-streaming.png)
+
+## 为什么选择 Nexum
+
+大多数 Agent 框架只给你一个聊天循环,恢复、权限、工具和 UI 集成都要自己补。Nexum 把这些能力做成了可组合的运行时语义:
+
+### 为组合而生
+
+- Core、Persistence、Integrations、Application、Protocol/Surface 五层架构,每层都在可替换的端口后面
+- 协议优先:版本化的 `nexum.runtime.v1` 契约;Client 只依赖 Protocol,不依赖 Core 或 Server
+- 同一套 Runtime 可以支撑 Web、Desktop、TUI、CLI 或企业内部应用
+
+### 会话在重启后存活
+
+- durable prompt 准入:输入先落入可恢复的 Session 收件箱,再开始执行
+- 有序事件携带 SSE 游标,断线或重启后从 `lastSequence` 续传——UI 不需要从文本反推状态
+- 上下文压缩产出可恢复的摘要;Permission 和 Question 请求会暂停执行,直到收到决定
+
+![工作台中的权限审批](docs/assets/readme/zh-permission.png)
+
+### 工具按需加载
+
+- Skill 在 frontmatter 中声明所需工具;宿主注册的 Provider 保持懒加载,直到某个 Session 解析自己的工具目录
+- 模型只看到与当前 Session 相关的工具,Skill 声明变更在下一个模型请求即生效
+- MCP、HTTP 和本地 JavaScript 函数共用同一个 `NexumToolBinding` 契约,以及同一套权限、超时和取消边界
+
+### 模型自由
+
+- 运行时模型注册表:通过 HTTP 热更新模型、探测能力,稳定错误码配合可配置的重试与退避
+- 两段式多模态管线:视觉模型先解析图片,再交给任务模型;DOCX、PDF、CSV、XLSX 在本地解析
+- 全局角色提示词与 Session 级提示词分层管理、互不覆盖
+
+### 一个包,所有形态
+
+- 只需 `npm install nexum-ai`,通过带类型的 ESM subpath 按需导入
+- 可嵌入的 `ChatSurface` 组件:容器自适应、明暗主题、CSS 变量覆盖,不绑定固定页面布局
+- CLI、TUI 和 HTTP/SSE Server 由同一套 Runtime 支撑
+
 ## 为什么叫 Nexum
 
 `Nexum` 取自“连接、绑定”的含义：它连接 Agent 的运行语义、环境能力、协议和不同交互 Surface。名字只叫 Nexum，因为核心价值不是某一个 UI 或某一类 Agent，而是让这些模块可以被清晰组合、替换和复用。
