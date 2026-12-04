@@ -6,6 +6,7 @@ import {
   NexumModelError,
   type EventSink,
   type ModelToolDefinition,
+  type ModelMessage,
   type ModelPort,
   type NexumExecutionStore,
   type PermissionPort,
@@ -597,6 +598,63 @@ test("re-reads the latest role prompt for a later Session run", async () => {
   expect(prompts.map((input) => input.messages?.find((message) => message.role === "system")?.content)).toEqual([
     "第一版角色提示词",
     "第二版角色提示词",
+  ])
+})
+
+test("injects the Session prompt after the global role prompt without persisting either one", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-session-prompt-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory, sessionPrompt: "第一版会话提示词" })
+  const messageStore = createInMemoryMessageStore()
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const rolePrompt = {
+    async get() {
+      return { prompt: "全局角色提示词", source: "custom" as const }
+    },
+    async update(prompt: string) {
+      return { prompt, source: "custom" as const }
+    },
+    async reset() {
+      return { prompt: "默认角色提示词", source: "default" as const }
+    },
+  }
+  const model: ModelPort = {
+    async *prompt(input) {
+      prompts.push(input)
+      yield { type: "completed" }
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "unused" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    messageStore,
+    rolePrompt,
+  })
+
+  await loop.run({ sessionID: session.sessionID, text: "第一轮" })
+  await sessions.update(session.sessionID, { sessionPrompt: "第二版会话提示词" })
+  await loop.run({ sessionID: session.sessionID, text: "第二轮" })
+
+  expect(prompts.map((input) => input.messages
+    ?.filter((message): message is Extract<ModelMessage, { readonly role: "system" }> =>
+      message.role === "system" && (message.sourceID === "runtime:default-role" || message.sourceID === "session:prompt"))
+    .map((message) => ({ sourceID: message.sourceID, content: message.content })))).toEqual([
+    [
+      { sourceID: "runtime:default-role", content: "全局角色提示词" },
+      { sourceID: "session:prompt", content: "第一版会话提示词" },
+    ],
+    [
+      { sourceID: "runtime:default-role", content: "全局角色提示词" },
+      { sourceID: "session:prompt", content: "第二版会话提示词" },
+    ],
+  ])
+  expect(await messageStore.load(session.sessionID)).toEqual([
+    { role: "user", content: "第一轮" },
+    { role: "user", content: "第二轮" },
   ])
 })
 
@@ -1296,13 +1354,15 @@ test("compacts and resumes when the model reports context overflow", async () =>
   const directory = await mkdtemp(join(tmpdir(), "nexum-loop-overflow-"))
   temporaryDirectories.push(directory)
   const sessions = createNexumSessionService()
-  const session = await sessions.create({ directory })
+  const session = await sessions.create({ directory, sessionPrompt: "压缩期间保持不变的会话提示词" })
   let modelCalls = 0
   let compactCalls = 0
   const eventTypes: string[] = []
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
   const model: ModelPort = {
-    async *prompt() {
+    async *prompt(input) {
       modelCalls += 1
+      prompts.push(input)
       if (modelCalls === 1) throw new NexumModelError("context_overflow", "上下文长度超限")
       yield { type: "text", content: "压缩后继续完成" }
       yield { type: "completed" }
@@ -1331,6 +1391,10 @@ test("compacts and resumes when the model reports context overflow", async () =>
   expect(result.status).toBe("completed")
   expect(modelCalls).toBe(2)
   expect(compactCalls).toBe(1)
+  expect(prompts.map((input) => input.messages?.find((message) => message.role === "system" && "sourceID" in message && message.sourceID === "session:prompt"))).toEqual([
+    { role: "system", content: "压缩期间保持不变的会话提示词", sourceID: "session:prompt" },
+    { role: "system", content: "压缩期间保持不变的会话提示词", sourceID: "session:prompt" },
+  ])
   expect(eventTypes).toEqual([
     "model.attempt",
     "context.compaction.started",
