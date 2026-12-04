@@ -160,6 +160,60 @@ test("creates a Session with the requested Agent mode through Protocol", async (
   expect(await sessionService.get(body.data.id)).toMatchObject({ mode: "plan" })
 })
 
+test("creates, lists, updates, and clears a Session prompt through Protocol", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-session-prompt-"))
+  directories.push(directory)
+  const sessionService = createNexumSessionService()
+  const server = await startNexumServer({ port: 0, sessionService })
+  servers.push(server)
+  const headers = { "content-type": "application/json" }
+
+  const invalidCreate = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ directory, sessionPrompt: 42 }),
+  })
+  expect(invalidCreate.status).toBe(400)
+  expect(await invalidCreate.json()).toMatchObject({ errorCode: "NEXUM_INVALID_REQUEST" })
+
+  const created = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ directory, sessionPrompt: "只输出结论" }),
+  })
+  const createdBody = (await created.json()) as { data: { id: string; sessionPrompt?: string } }
+  expect(created.status).toBe(200)
+  expect(createdBody.data.sessionPrompt).toBe("只输出结论")
+
+  const listed = await fetch(new URL("/api/nexum/session", server.url))
+  const listedBody = (await listed.json()) as { data: readonly { id: string; sessionPrompt?: string }[] }
+  expect(listedBody.data).toContainEqual(expect.objectContaining({ id: createdBody.data.id, sessionPrompt: "只输出结论" }))
+
+  const updated = await fetch(new URL(`/api/nexum/session/${createdBody.data.id}`, server.url), {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ sessionPrompt: "使用表格输出" }),
+  })
+  expect(updated.status).toBe(200)
+  expect((await updated.json() as { data: { sessionPrompt?: string } }).data.sessionPrompt).toBe("使用表格输出")
+
+  const cleared = await fetch(new URL(`/api/nexum/session/${createdBody.data.id}`, server.url), {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ sessionPrompt: null }),
+  })
+  expect(cleared.status).toBe(200)
+  expect((await cleared.json() as { data: { sessionPrompt?: string } }).data).not.toHaveProperty("sessionPrompt")
+
+  const invalid = await fetch(new URL(`/api/nexum/session/${createdBody.data.id}`, server.url), {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ sessionPrompt: 42 }),
+  })
+  expect(invalid.status).toBe(400)
+  expect(await invalid.json()).toMatchObject({ errorCode: "NEXUM_INVALID_REQUEST" })
+})
+
 test("exposes and updates the Session Agent mode", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-mode-"))
   directories.push(directory)

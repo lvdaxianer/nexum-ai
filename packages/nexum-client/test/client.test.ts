@@ -285,6 +285,44 @@ test("creates a Session with an explicit Agent mode", async () => {
   expect(await requests[0]?.json()).toEqual({ directory: "/workspace/demo", mode: "plan" })
 })
 
+test("creates and updates a Session prompt through the stable client methods", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: {
+          id: "session_001",
+          name: "会话",
+          directory: "/workspace/demo",
+          status: "idle",
+          mode: "build",
+          sessionPrompt: "只输出结论",
+          createdAt: "2026-12-04T00:00:00.000Z",
+          updatedAt: "2026-12-04T00:00:00.000Z",
+        },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_session_prompt" },
+      })
+    },
+  })
+
+  const created = await client.experimental.nexum.session.create({
+    directory: "/workspace/demo",
+    sessionPrompt: "只输出结论",
+  })
+  const updated = await client.experimental.nexum.session.update({
+    sessionID: "session_001",
+    sessionPrompt: "使用表格输出",
+  })
+
+  expect(created.data.sessionPrompt).toBe("只输出结论")
+  expect(updated.data.sessionPrompt).toBe("只输出结论")
+  expect(await requests[0]?.json()).toEqual({ directory: "/workspace/demo", sessionPrompt: "只输出结论" })
+  expect(await requests[1]?.json()).toEqual({ sessionPrompt: "使用表格输出" })
+})
+
 test("forks a Session through the experimental endpoint", async () => {
   const requests: Request[] = []
   const client = Nexum.make({

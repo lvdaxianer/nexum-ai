@@ -291,6 +291,18 @@ export type NexumSessionModeInput = {
   readonly mode: NexumAgentMode
 }
 
+export type NexumSessionCreateInput = {
+  readonly directory: string
+  readonly name?: string
+  readonly mode?: NexumAgentMode
+  readonly sessionPrompt?: string | null
+}
+
+export type NexumSessionUpdateInput = {
+  readonly name?: string
+  readonly sessionPrompt?: string | null
+}
+
 export type NexumSessionForkInput = {
   readonly name?: string
 }

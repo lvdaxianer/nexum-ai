@@ -4,7 +4,6 @@ import {
   NEXUM_PROTOCOL_VERSION,
   type JsonObject,
   type NexumCapabilities,
-  type NexumAgentMode,
   type NexumEnvelope,
   type NexumErrorPayload,
   type NexumEvent,
@@ -27,12 +26,14 @@ import {
   type NexumRolePromptInput,
   type NexumResponse,
   type NexumSession,
+  type NexumSessionCreateInput,
   type NexumSessionModeInput,
   type NexumSessionDeleteResult,
   type NexumExecutionRecovery,
   type NexumSessionForkInput,
   type NexumSessionMessages,
   type NexumSessionPromptInput,
+  type NexumSessionUpdateInput,
   type NexumSessionState,
   type NexumSkillDeleteResult,
   type NexumSkillSourceDeleteResult,
@@ -50,12 +51,11 @@ import {
 } from "@nexum/protocol"
 
 export { NEXUM_DEFAULT_LOCALE, NEXUM_SUPPORTED_LOCALES } from "@nexum/protocol"
-export type { NexumLocale, NexumPromptProfile } from "@nexum/protocol"
+export type { NexumAgentMode, NexumLocale, NexumPromptProfile } from "@nexum/protocol"
 
 export type {
   JsonObject,
   NexumCapabilities,
-  NexumAgentMode,
   NexumEnvelope,
   NexumErrorPayload,
   NexumEvent,
@@ -83,12 +83,14 @@ export type {
   NexumRolePromptInput,
   NexumResponse,
   NexumSession,
+  NexumSessionCreateInput,
   NexumSessionModeInput,
   NexumSessionDeleteResult,
   NexumSessionForkInput,
   NexumExecutionRecovery,
   NexumSessionMessages,
   NexumSessionPromptInput,
+  NexumSessionUpdateInput,
   NexumSessionState,
   NexumWorkflowToolCatalog,
   NexumSkillMention,
@@ -201,7 +203,7 @@ export const Nexum = {
               }),
           },
           session: {
-            create: (input: { readonly directory: string; readonly name?: string; readonly mode?: NexumAgentMode }) =>
+            create: (input: NexumSessionCreateInput) =>
               request<NexumSession>("/session", { method: "POST", body: JSON.stringify(input) }),
             list: () => request<readonly NexumSession[]>("/session"),
             state: (input: { readonly sessionID: string }) => request<NexumSessionState>(`/session/${encodeURIComponent(input.sessionID)}/state`),
@@ -221,10 +223,13 @@ export const Nexum = {
                 `/session/${encodeURIComponent(input.sessionID)}/messages${suffix}`,
               )
             },
-            update: (input: { readonly sessionID: string; readonly name: string }) =>
+            update: (input: { readonly sessionID: string } & NexumSessionUpdateInput) =>
               request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}`, {
                 method: "PUT",
-                body: JSON.stringify({ name: input.name }),
+                body: JSON.stringify({
+                  ...(input.name !== undefined ? { name: input.name } : {}),
+                  ...(input.sessionPrompt !== undefined ? { sessionPrompt: input.sessionPrompt } : {}),
+                }),
               }),
             setMode: (input: { readonly sessionID: string } & NexumSessionModeInput) =>
               request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/mode`, {
