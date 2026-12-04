@@ -2741,9 +2741,10 @@ async function createSession(
     typeof payload.directory !== "string" ||
     payload.directory.trim() === "" ||
     (payload.name !== undefined && typeof payload.name !== "string") ||
-    (payload.mode !== undefined && payload.mode !== "plan" && payload.mode !== "build")
+    (payload.mode !== undefined && payload.mode !== "plan" && payload.mode !== "build") ||
+    (payload.sessionPrompt !== undefined && !isSessionPromptInput(payload.sessionPrompt))
   ) {
-    return errorResponse(400, "NEXUM_INVALID_REQUEST", "directory 必须是非空字符串，mode 必须是 plan 或 build", traceId)
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "directory 必须是非空字符串，mode 必须是 plan 或 build，sessionPrompt 必须是字符串或 null", traceId)
   }
 
   try {
@@ -2751,6 +2752,7 @@ async function createSession(
       directory: payload.directory,
       ...(payload.name !== undefined ? { name: payload.name } : {}),
       ...(payload.mode !== undefined ? { mode: payload.mode } : {}),
+      ...(payload.sessionPrompt !== undefined ? { sessionPrompt: payload.sessionPrompt } : {}),
     })
     return jsonResponse(
       {
@@ -2765,12 +2767,15 @@ async function createSession(
     if (error instanceof NexumSessionError && error.code === "invalid_mode") {
       return errorResponse(400, "NEXUM_INVALID_REQUEST", "mode 必须是 plan 或 build", traceId)
     }
+    if (error instanceof NexumSessionError && error.code === "invalid_prompt") {
+      return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 提示词不能为空或超过 32000 个字符", traceId)
+    }
     return errorResponse(500, "NEXUM_SESSION_CREATE_FAILED", "Session 创建失败", traceId)
   }
 }
 
 /**
- * 更新 Nexum Session 的展示名称。
+ * 更新 Nexum Session 的展示名称或会话提示词。
  *
  * @param request - 包含新名称的 JSON 请求
  * @param sessionID - 待更新的 Session ID
@@ -2785,12 +2790,20 @@ async function updateSession(
   traceId: string,
 ): Promise<Response> {
   const payload = await readJsonRequest(request)
-  if (!isRecord(payload) || typeof payload.name !== "string") {
-    return errorResponse(400, "NEXUM_INVALID_REQUEST", "name 必须是字符串", traceId)
+  if (
+    !isRecord(payload) ||
+    (payload.name === undefined && payload.sessionPrompt === undefined) ||
+    (payload.name !== undefined && typeof payload.name !== "string") ||
+    (payload.sessionPrompt !== undefined && !isSessionPromptInput(payload.sessionPrompt))
+  ) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "至少需要提供 name 或 sessionPrompt，sessionPrompt 必须是字符串或 null", traceId)
   }
 
   try {
-    const session = await sessionService.update(sessionID, { name: payload.name })
+    const session = await sessionService.update(sessionID, {
+      ...(payload.name !== undefined ? { name: payload.name } : {}),
+      ...(payload.sessionPrompt !== undefined ? { sessionPrompt: payload.sessionPrompt } : {}),
+    })
     return jsonResponse(
       {
         data: toPublicSession(session),
@@ -2803,6 +2816,12 @@ async function updateSession(
     }
     if (error instanceof NexumSessionError && error.code === "invalid_name") {
       return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 名称不能为空", traceId)
+    }
+    if (error instanceof NexumSessionError && error.code === "invalid_prompt") {
+      return errorResponse(400, "NEXUM_INVALID_REQUEST", "Session 提示词不能为空或超过 32000 个字符", traceId)
+    }
+    if (error instanceof NexumSessionError && error.code === "invalid_update") {
+      return errorResponse(400, "NEXUM_INVALID_REQUEST", "至少需要更新名称或 Session 提示词", traceId)
     }
     return errorResponse(500, "NEXUM_SESSION_UPDATE_FAILED", "Session 更新失败", traceId)
   }
@@ -3248,6 +3267,10 @@ async function resetRolePrompt(rolePromptStore: NexumRolePromptStore | undefined
 /** 判断 JSON payload 是否为非数组对象。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function isSessionPromptInput(value: unknown): value is string | null {
+  return value === null || typeof value === "string"
 }
 
 function isRecordOfStrings(value: unknown): value is Record<string, string> {
