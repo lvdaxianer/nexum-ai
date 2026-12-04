@@ -22,6 +22,7 @@ test("persists runtime records across database reopen", async () => {
     directory,
     status: "idle" as const,
     mode: "plan" as const,
+    sessionPrompt: "SQLite 提示词",
     promptProfile: {
       version: "1" as const,
       locale: "en-US" as const,
@@ -81,6 +82,36 @@ test("persists runtime records across database reopen", async () => {
   await expect(iterator.next()).resolves.toMatchObject({ value: { eventID: "evt_1" }, done: false })
   await iterator.return?.()
   second.close()
+})
+
+test("reads legacy SQLite sessions without a session prompt", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-sqlite-legacy-session-"))
+  directories.push(directory)
+  const databasePath = join(directory, "runtime.db")
+  const initial = await createSqlitePersistence({ databasePath })
+  initial.close()
+
+  const database = new Database(databasePath)
+  database.query("INSERT INTO nexum_record (namespace, record_key, payload) VALUES ('session', $key, $payload)").run({
+    $key: "legacy-session",
+    $payload: JSON.stringify({
+      sessionID: "legacy-session",
+      name: "Legacy",
+      directory,
+      status: "idle",
+      createdAt: "2026-11-25T00:00:00.000Z",
+      updatedAt: "2026-11-25T00:00:00.000Z",
+    }),
+  })
+  database.close()
+
+  const persistence = await createSqlitePersistence({ databasePath })
+  await expect(persistence.sessionStore.get("legacy-session")).resolves.toMatchObject({
+    sessionID: "legacy-session",
+    mode: "build",
+  })
+  expect((await persistence.sessionStore.get("legacy-session"))?.sessionPrompt).toBeUndefined()
+  persistence.close()
 })
 
 test("stores multiple SQLite models in the active v2 registry payload", async () => {

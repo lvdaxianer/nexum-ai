@@ -21,6 +21,7 @@ test("restores sessions after a new file store is created", async () => {
     directory: "/workspace/project",
     status: "idle" as const,
     mode: "build" as const,
+    sessionPrompt: "文件恢复提示词",
     createdAt: "2026-11-21T00:00:00.000Z",
     updatedAt: "2026-11-21T00:00:00.000Z",
   }
@@ -54,6 +55,7 @@ test("migrates legacy records without names or timestamps", async () => {
   })
   expect(session?.createdAt).toBeString()
   expect(session?.updatedAt).toBeString()
+  expect(session?.sessionPrompt).toBeUndefined()
 })
 
 test("persists an explicit plan mode in the file store", async () => {
