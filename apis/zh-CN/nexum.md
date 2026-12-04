@@ -112,6 +112,7 @@ JSON 请求体统一限制为 1 MiB。超过上限、格式无法解析或不是
 | `GET` / `PUT` / `DELETE`  | `/api/nexum/role-prompt`                              | 读取、保存和恢复默认角色提示词                              |
 | `GET` / `POST`            | `/api/nexum/session`                                  | 列出或创建 Session                                          |
 | `PUT` / `DELETE`          | `/api/nexum/session/:sessionID`                       | 更新或删除 Session                                          |
+| `POST`                    | `/api/experimental/nexum/session/:sessionID/fork`     | 复制 Session 提示词与 canonical 历史；实验性接口             |
 | `GET`                     | `/api/nexum/session/:sessionID/state`                 | 获取恢复状态                                                |
 | `GET`                     | `/api/experimental/nexum/session/:sessionID/messages` | 分页读取 canonical 对话历史；实验性接口                     |
 | `POST`                    | `/api/nexum/session/:sessionID/prompt`                | 提交长任务 Prompt                                           |
@@ -217,6 +218,11 @@ curl --request POST 'http://127.0.0.1:4097/api/nexum/model/probe' \
 
 ## Session 资源与状态
 
+Session 提示词与全局角色提示词分开管理。全局角色提示词作用于 Runtime；
+Session 的 `sessionPrompt` 只作用于当前 Session；用户通过 prompt 接口提交的
+文本是本轮输入。全局角色提示词先注入，Session 提示词随后注入，两者都不会
+写入 canonical message history。
+
 ### Collection：`GET` / `POST /api/nexum/session`
 
 #### `GET` 列出 Session
@@ -231,6 +237,8 @@ curl --request POST 'http://127.0.0.1:4097/api/nexum/model/probe' \
       "name": "project",
       "directory": "/absolute/project",
       "status": "idle",
+      "mode": "build",
+      "sessionPrompt": "只输出结论",
       "createdAt": "2026-11-24T00:00:00.000Z",
       "updatedAt": "2026-11-24T00:00:00.000Z"
     }
@@ -245,25 +253,53 @@ curl --request POST 'http://127.0.0.1:4097/api/nexum/model/probe' \
 
 请求体字段：
 
-| 字段        | 类型   | 必填 | 说明                                                          |
-| ----------- | ------ | ---- | ------------------------------------------------------------- |
-| `directory` | string | 是   | 非空绝对工作目录；由当前 Runtime 的目录校验器确认存在且可读写 |
-| `name`      | string | 否   | 展示名称；省略时使用目录名                                    |
+| 字段            | 类型              | 必填 | 说明                                                          |
+| --------------- | ----------------- | ---- | ------------------------------------------------------------- |
+| `directory`     | string            | 是   | 非空绝对工作目录；由当前 Runtime 的目录校验器确认存在且可读写 |
+| `name`          | string            | 否   | 展示名称；省略时使用目录名                                    |
+| `mode`          | `plan` \| `build` | 否   | Agent 模式；省略时为 `build`                                 |
+| `sessionPrompt` | string \| null    | 否   | Session 级模型提示词，最多 32,000 个字符                      |
 
-成功 `200` 返回新 Session，初始 `status` 为 `idle`。参数结构错误返回 `400 NEXUM_INVALID_REQUEST`；目录校验失败返回 `400 NEXUM_INVALID_DIRECTORY`；Store 失败返回 `500 NEXUM_SESSION_CREATE_FAILED`。
+成功 `200` 返回新 Session，初始 `status` 为 `idle`；未设置提示词时省略
+`sessionPrompt`。`null` 或空白字符串按未设置处理。参数类型错误或提示词超长
+返回 `400 NEXUM_INVALID_REQUEST`；目录校验失败返回 `400 NEXUM_INVALID_DIRECTORY`；
+Store 失败返回 `500 NEXUM_SESSION_CREATE_FAILED`。
 
 ```bash
 curl --request POST 'http://127.0.0.1:4097/api/nexum/session' \
   --header 'Content-Type: application/json' \
   --header 'X-Trace-Id: trace_create_001' \
-  --data '{"directory":"/absolute/project","name":"project"}'
+  --data '{"directory":"/absolute/project","name":"project","sessionPrompt":"只输出结论"}'
 ```
 
 ### Resource：`PUT` / `DELETE /api/nexum/session/{sessionID}`
 
-#### `PUT` 更新展示名称
+#### `PUT` 更新展示名称或 Session 提示词
 
-请求体只接受 `{ "name": "新名称" }`。成功 `200` 返回更新后的 Session；name 缺失或不是字符串、或为空字符串返回 `400 NEXUM_INVALID_REQUEST`；Session 不存在返回 `404 NEXUM_SESSION_NOT_FOUND`；保存失败返回 `500 NEXUM_SESSION_UPDATE_FAILED`。
+请求体至少提供一个字段，省略的字段保持不变：
+
+```json
+{ "name": "新名称", "sessionPrompt": "使用表格输出" }
+```
+
+`sessionPrompt: null` 清除提示词，空白字符串也按未设置处理。成功 `200`
+返回更新后的 Session；body 缺失、字段类型非法或提示词超过 32,000 个字符返回
+`400 NEXUM_INVALID_REQUEST`；Session 不存在返回 `404 NEXUM_SESSION_NOT_FOUND`；
+保存失败返回 `500 NEXUM_SESSION_UPDATE_FAILED`。
+
+清除示例：
+
+```json
+{ "sessionPrompt": null }
+```
+
+#### `POST /api/experimental/nexum/session/{sessionID}/fork`
+
+请求体可省略或为 `{ "name": "新的名称" }`。成功 `200` 返回新的 Session ID，
+并复制源 Session 的 `directory`、`mode`、`promptProfile`、可选
+`sessionPrompt` 以及 canonical message history；不复制事件、运行状态、待处理
+交互或源 Session ID。未提供名称时使用 `<源名称> (Fork)`。源 Session 不存在
+返回 `404 NEXUM_SESSION_NOT_FOUND`，名称非法返回 `400 NEXUM_INVALID_REQUEST`。
 
 #### `DELETE` 删除 Session
 

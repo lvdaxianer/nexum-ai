@@ -159,12 +159,14 @@ supported: create a new Session after changing the global locale.
 POST /api/nexum/session
 Content-Type: application/json
 
-{ "directory": "/workspace/demo", "name": "My Agent", "mode": "plan" }
+{ "directory": "/workspace/demo", "name": "My Agent", "mode": "plan", "sessionPrompt": "只输出结论，并使用简洁的项目符号。" }
 ```
 
 `directory` is an absolute path on the Server host. The response contains the
 stable `session.id`; use it for every later operation. `mode` is optional and
-defaults to `build`.
+defaults to `build`. `sessionPrompt` is optional, is scoped to this Session,
+and may contain up to 32,000 characters. It is injected after the global role
+prompt for model calls and is not written to canonical message history.
 
 For embedded Application callers, configure `defaultAgentMode` when creating
 the Runtime. A `mode` supplied in this Protocol request overrides that Runtime
@@ -568,6 +570,7 @@ Request body:
 | `directory` | `string` | yes | Absolute working directory on the Server host |
 | `name` | `string` | no | User-facing display label |
 | `mode` | `string` | no | `plan` or `build`; defaults to `build` |
+| `sessionPrompt` | `string \| null` | no | Session-specific model guidance; `null` or a blank string leaves it unset |
 
 The response contains the newly created stable `session.id`. With File or
 SQLite Persistence, the Session record is written to the backend store before
@@ -575,16 +578,30 @@ the response is returned. The browser must use the returned ID for later calls.
 
 ### `PUT /api/nexum/session/{sessionID}`
 
-Use this endpoint to change the display name:
+Use this endpoint to change the display name, update the Session prompt, or
+clear the Session prompt. At least one field is required; omitted fields keep
+their current values.
 
 ```json
 {
-  "name": "Renamed Agent"
+  "name": "Renamed Agent",
+  "sessionPrompt": "使用表格输出，并先给结论。"
 }
 ```
 
+To clear only the Session prompt, send `{ "sessionPrompt": null }`. A blank
+string is also treated as unset. The response is the updated Session snapshot;
+the prompt is never copied into the canonical user/assistant message history.
+
 This does not change the working directory, history, role prompt, or model.
 Refresh the list or replace the local sidebar snapshot after success.
+
+| HTTP status | `errorCode` | Meaning and caller action |
+| --- | --- | --- |
+| `200` | none | Session snapshot returned with the optional `sessionPrompt`. |
+| `400` | `NEXUM_INVALID_REQUEST` | Body is missing, contains neither `name` nor `sessionPrompt`, uses a non-string/non-null `sessionPrompt`, or exceeds 32,000 characters. Correct the request. |
+| `404` | `NEXUM_SESSION_NOT_FOUND` | Session does not exist; refresh the Session list. |
+| `500` | `NEXUM_SESSION_UPDATE_FAILED` | Server-side update failure; retain the current snapshot and report the `traceId`. |
 
 ### `PUT /api/nexum/session/{sessionID}/mode`
 
