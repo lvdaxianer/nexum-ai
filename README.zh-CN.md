@@ -12,6 +12,14 @@ Nexum 不是绑定某个 UI 的完整聊天产品，也不是把所有能力塞�
 
 大多数 Agent 框架只给你一个聊天循环,恢复、权限、工具和 UI 集成都要自己补。Nexum 把这些能力做成了可组合的运行时语义:
 
+| 关注点 | 常见 Agent 框架 | Nexum |
+| --- | --- | --- |
+| 任务中途崩溃或重启 | 内存态循环直接丢失 | durable 收件箱 + 有序事件日志,从 `lastSequence` 恢复 |
+| 危险工具调用 | 依赖提示词"自觉" | Core 强制的权限策略,可暂停/恢复的审批协议 |
+| 工具暴露 | 每次请求带上全部工具 | Session 级工具目录,Provider 懒加载 |
+| UI 集成 | 框架自带 UI | UI 无关协议,嵌入 `ChatSurface` 或自研 Surface |
+| 切换模型 | 改代码、重新部署 | 运行时模型注册表,HTTP 热更新 |
+
 ### 为组合而生
 
 - Core、Persistence、Integrations、Application、Protocol/Surface 五层架构,每层都在可替换的端口后面
@@ -32,11 +40,15 @@ Nexum 不是绑定某个 UI 的完整聊天产品，也不是把所有能力塞�
 - 模型只看到与当前 Session 相关的工具,Skill 声明变更在下一个模型请求即生效
 - MCP、HTTP 和本地 JavaScript 函数共用同一个 `NexumToolBinding` 契约,以及同一套权限、超时和取消边界
 
+![Skill 注册表:先注册校验,再进入模型上下文](docs/assets/readme/zh-skills.png)
+
 ### 模型自由
 
 - 运行时模型注册表:通过 HTTP 热更新模型、探测能力,稳定错误码配合可配置的重试与退避
 - 两段式多模态管线:视觉模型先解析图片,再交给任务模型;DOCX、PDF、CSV、XLSX 在本地解析
 - 全局角色提示词与 Session 级提示词分层管理、互不覆盖
+
+![运行时模型配置:任务模型与多模态解析模型](docs/assets/readme/zh-model.png)
 
 ### 一个包,所有形态
 

@@ -20,6 +20,14 @@ Most agent frameworks hand you a chat loop and leave recovery, permissions,
 tools, and UI integration to you. Nexum ships those concerns as composable
 runtime semantics:
 
+| Concern | Typical agent framework | Nexum |
+| --- | --- | --- |
+| Crash or restart mid-task | In-memory loop state is lost | Durable inbox and ordered event log resume from `lastSequence` |
+| Dangerous tool call | Prompt-level guardrails | Core-enforced permission policies with a pause/resume approval protocol |
+| Tool exposure | Every tool in every prompt | Session-scoped tool catalogs; Providers load lazily |
+| UI integration | Framework-owned UI | UI-agnostic protocol; embed `ChatSurface` or build your own Surface |
+| Switching models | Code changes and redeploy | Runtime model registry, hot-updated over HTTP |
+
 ### Composable by design
 
 - Five layers — Core, Persistence, Integrations, Application, and
@@ -48,6 +56,8 @@ runtime semantics:
 - MCP, HTTP, and local JavaScript functions share one `NexumToolBinding`
   contract and one permission, timeout, and cancellation boundary
 
+![Skill registry with validated Skills](docs/assets/readme/en-skills.png)
+
 ### Model freedom
 
 - Runtime model registry: hot-update models over HTTP, probe capabilities,
@@ -55,6 +65,8 @@ runtime semantics:
 - Two-stage multimodal pipeline: a vision model parses images before the task
   model sees the prompt; DOCX, PDF, CSV, and XLSX are parsed locally
 - Global role prompt and per-Session prompt stay separate and composable
+
+![Runtime model configuration with a multimodal parser](docs/assets/readme/en-model.png)
 
 ### One package, every surface
 
