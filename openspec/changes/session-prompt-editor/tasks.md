@@ -12,7 +12,7 @@
 
 ## 3. 集成验证
 
-- [ ] 3.1 完成代码审查、OpenSpec 严格校验、根目录 `bun run check` 和受影响包测试，确认 Session 提示词编辑器满足保存、清除、失败恢复和可访问性验收。
+- [x] 3.1 完成代码审查、OpenSpec 严格校验、根目录 `bun run check` 和受影响包测试，确认 Session 提示词编辑器满足保存、清除、失败恢复和可访问性验收。
 
 ## Workflow follow-up
 
