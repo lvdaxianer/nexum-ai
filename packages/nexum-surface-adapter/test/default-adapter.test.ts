@@ -8,7 +8,7 @@ test("default adapter maps Nexum HTTP and SSE operations to the ChatSurface cont
   const event = {
     eventID: "event_001",
     runID: "run_001",
-    type: "assistant.text",
+    type: "session.completed",
     sessionID: "session_001",
     sequence: 8,
     occurredAt: "2026-11-24T00:00:00.000Z",
