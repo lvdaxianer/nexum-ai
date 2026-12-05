@@ -14,6 +14,7 @@ import type {
   NexumPermissionPolicyStore,
   NexumRolePromptStore,
   NexumSkillRegistrationStore,
+  NexumSessionSkillBindingStore,
   NexumSessionToolBindingStore,
   SessionStore,
 } from "@nexum/core"
@@ -35,6 +36,7 @@ import { createFileSkillRegistrationStore, createInMemorySkillRegistrationStore 
 import { createNexumEventHub, type NexumEventHub } from "./events.ts"
 import { createFileExecutionStore, createInMemoryExecutionStore } from "./execution-store.ts"
 import { createFileSessionToolBindingStore, createInMemorySessionToolBindingStore } from "./session-tool-binding-store.ts"
+import { createFileSessionSkillBindingStore, createInMemorySessionSkillBindingStore } from "./session-skill-binding-store.ts"
 import { createFileLocaleStore, createInMemoryLocaleStore } from "./locale-store.ts"
 
 /** Runtime 需要的完整持久化能力组合。 */
@@ -50,6 +52,7 @@ export interface NexumPersistence {
   readonly memory: MemoryPort
   readonly skillRegistrationStore: NexumSkillRegistrationStore
   readonly sessionToolBindingStore: NexumSessionToolBindingStore
+  readonly sessionSkillBindingStore: NexumSessionSkillBindingStore
   readonly localeStore: NexumLocaleStore
   readonly mcpConfigStore: McpServerConfigStore
   readonly mcpCredentialStore: McpCredentialStore
@@ -72,6 +75,7 @@ export interface FilePersistenceOptions {
   readonly mcpCredentialFile?: string
   readonly executionFile?: string
   readonly sessionToolBindingFile?: string
+  readonly sessionSkillBindingFile?: string
   readonly localeFile?: string
   readonly locale?: NexumLocale
 }
@@ -103,6 +107,9 @@ export function createFilePersistence(options: FilePersistenceOptions = {}): Nex
     }),
     sessionToolBindingStore: createFileSessionToolBindingStore({
       filePath: options.sessionToolBindingFile ?? join(directory, "session-tool-bindings.json"),
+    }),
+    sessionSkillBindingStore: createFileSessionSkillBindingStore({
+      filePath: options.sessionSkillBindingFile ?? join(directory, "session-skill-bindings.json"),
     }),
     localeStore: createFileLocaleStore({
       filePath: options.localeFile ?? join(directory, "locale.json"),
@@ -136,6 +143,7 @@ export function createMemoryPersistence(options: { readonly locale?: NexumLocale
     memory: createInMemoryMemory(),
     skillRegistrationStore: createInMemorySkillRegistrationStore(),
     sessionToolBindingStore: createInMemorySessionToolBindingStore(),
+    sessionSkillBindingStore: createInMemorySessionSkillBindingStore(),
     localeStore: createInMemoryLocaleStore(options.locale),
     mcpConfigStore: createInMemoryMcpServerConfigStore(),
     mcpCredentialStore: createInMemoryMcpCredentialStore(),

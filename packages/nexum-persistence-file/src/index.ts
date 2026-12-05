@@ -32,5 +32,7 @@ export { createFileSkillRegistrationStore } from "@nexum/persistence/internal/sk
 export type { FileSkillRegistrationStoreOptions } from "@nexum/persistence/internal/skill-registration-store"
 export { createFileSessionToolBindingStore } from "@nexum/persistence/internal/session-tool-binding-store"
 export type { FileSessionToolBindingStoreOptions } from "@nexum/persistence/internal/session-tool-binding-store"
+export { createFileSessionSkillBindingStore } from "@nexum/persistence/internal/session-skill-binding-store"
+export type { FileSessionSkillBindingStoreOptions } from "@nexum/persistence/internal/session-skill-binding-store"
 export { createFileLocaleStore } from "@nexum/persistence/internal/locale-store"
 export type { FileLocaleStoreOptions } from "@nexum/persistence/internal/locale-store"
