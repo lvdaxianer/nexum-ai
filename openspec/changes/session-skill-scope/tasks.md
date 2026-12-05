@@ -18,7 +18,7 @@
 
 ## 4. Protocol and Controls
 
-- [ ] 4.1 扩展 Protocol 类型和 Server 路由，提供按 Session 查询、启用、禁用 Skill 的安全 API，并复用 `skill.use` 权限边界；验证 Server API tests 覆盖成功、未知 Skill、不可用 Skill、跨 Session 和删除清理。
+- [x] 4.1 扩展 Protocol 类型和 Server 路由，提供按 Session 查询、启用、禁用 Skill 的安全 API，并复用 `skill.use` 权限边界；验证 Server API tests 覆盖成功、未知 Skill、不可用 Skill、跨 Session 和删除清理。
 - [ ] 4.2 更新 Client、Chat Surface/宿主 Surface 的 Session Skill 状态展示与操作，保留全局 Skill 管理和显式 `@skill` 行为；验证 affected package tests/typechecks 与浏览器 smoke（如该 Surface 有现有测试入口）。
 
 ## 5. Documentation and Integration

@@ -5,7 +5,7 @@
  * @date 2026-11-19
  */
 
-import { createSqliteRuntime, type NexumDefaultRuntime, type NexumPersistence } from "@nexum/application"
+import { createSqliteRuntime, type NexumDefaultRuntime, type NexumPersistence, type NexumSessionSkillRuntime, type NexumSessionSkillState } from "@nexum/application"
 import {
   NexumModelConfigError,
   NexumPermissionError,
@@ -70,6 +70,8 @@ import {
   type NexumImageAttachment,
   type NexumSkillRegistryUpdateEventData,
   type NexumSkillReference,
+  type NexumSessionSkill,
+  type NexumSessionSkillDisableResult,
   type NexumSessionMessages,
   type NexumWorkflowToolCatalog,
 } from "@nexum/protocol"
@@ -117,7 +119,7 @@ const NEXUM_CAPABILITIES = [
     id: "skill",
     version: "1",
     status: "enabled",
-    operations: ["list", "detail", "register", "refresh", "validate", "unregister", "remove", "activate"],
+    operations: ["list", "detail", "register", "refresh", "validate", "unregister", "remove", "activate", "session_list", "session_enable", "session_disable"],
   },
   { id: "role_prompt", version: "1", status: "enabled", operations: ["get", "update", "reset"] },
   { id: "locale", version: "1", status: "enabled", operations: ["get", "update"] },
@@ -297,6 +299,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   await skillRegistry.refresh()
   await runtime.mcpReady
   const skillInvocation = runtime.skillInvocation
+  const sessionSkillRuntime = runtime.sessionSkillRuntime
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS
   const codingLoop = runtime.codingLoop
   const sessionTitleGenerator = options.sessionTitleGenerator ?? runtime.sessionTitleGenerator
@@ -341,6 +344,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   providerCatalog,
                   skillRegistry,
                   skillInvocation,
+                  sessionSkillRuntime,
                   mcp,
                   mcpOAuth,
                   mcpConfigStore,
@@ -473,6 +477,7 @@ async function handleRequest(
   providerCatalog?: NexumProviderCatalogPort,
   skillRegistry?: NexumSkillRegistry,
   skillInvocation?: NexumSkillInvocationPort,
+  sessionSkillRuntime?: NexumSessionSkillRuntime,
   mcp?: McpPort,
   mcpOAuth?: McpOAuthControlPort,
   mcpConfigStore?: McpServerConfigStore,
@@ -715,6 +720,16 @@ async function handleRequest(
     if (request.method === "GET") return detailSkill(skillID, skillRegistry, traceId)
     if (request.method === "DELETE") return unregisterSkill(skillID, skillRegistry, publishSkillUpdate, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 或 DELETE 请求", traceId)
+  }
+
+  const sessionSkillMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/skills(?:\/([^/]+))?$/)
+  if (sessionSkillMatch) {
+    const sessionID = decodeURIComponent(sessionSkillMatch[1]!)
+    const skillID = sessionSkillMatch[2] ? decodeURIComponent(sessionSkillMatch[2]) : undefined
+    if (!skillID && request.method === "GET") return listSessionSkills(sessionID, sessionService, sessionSkillRuntime, traceId)
+    if (skillID && request.method === "PUT") return enableSessionSkill(sessionID, skillID, sessionService, sessionSkillRuntime, traceId)
+    if (skillID && request.method === "DELETE") return disableSessionSkill(sessionID, skillID, sessionService, sessionSkillRuntime, traceId)
+    return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "Session Skill 路由只支持 GET、PUT 或 DELETE 请求", traceId)
   }
 
   const promptMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/prompt$/)
@@ -1073,6 +1088,69 @@ async function activateSkill(
     return jsonResponse({ data: prompt }, traceId)
   } catch (error) {
     return skillInvocationErrorResponse(error, traceId)
+  }
+}
+
+async function listSessionSkills(
+  sessionID: string,
+  sessionService: NexumSessionService,
+  sessionSkillRuntime: NexumSessionSkillRuntime | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!sessionSkillRuntime) return sessionSkillRuntimeUnavailable(traceId)
+  if (!(await sessionService.get(sessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+  try {
+    const data = (await sessionSkillRuntime.list(sessionID)).map(toSessionSkill)
+    return jsonResponse({ data }, traceId)
+  } catch {
+    return errorResponse(500, "NEXUM_SESSION_SKILL_STORAGE_FAILED", "Session Skill 状态读取失败", traceId)
+  }
+}
+
+async function enableSessionSkill(
+  sessionID: string,
+  skillID: string,
+  sessionService: NexumSessionService,
+  sessionSkillRuntime: NexumSessionSkillRuntime | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!sessionSkillRuntime) return sessionSkillRuntimeUnavailable(traceId)
+  if (!(await sessionService.get(sessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+  try {
+    await sessionSkillRuntime.enable(sessionID, skillID)
+    const state = (await sessionSkillRuntime.list(sessionID)).find((item) => item.skillID === skillID)
+    if (!state) return errorResponse(500, "NEXUM_SESSION_SKILL_STORAGE_FAILED", "Session Skill 状态读取失败", traceId)
+    return jsonResponse({ data: toSessionSkill(state) }, traceId)
+  } catch (error) {
+    return skillInvocationErrorResponse(error, traceId)
+  }
+}
+
+async function disableSessionSkill(
+  sessionID: string,
+  skillID: string,
+  sessionService: NexumSessionService,
+  sessionSkillRuntime: NexumSessionSkillRuntime | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!sessionSkillRuntime) return sessionSkillRuntimeUnavailable(traceId)
+  if (!(await sessionService.get(sessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+  try {
+    await sessionSkillRuntime.disable(sessionID, skillID)
+    const data: NexumSessionSkillDisableResult = { skillID, disabled: true }
+    return jsonResponse({ data }, traceId)
+  } catch {
+    return errorResponse(500, "NEXUM_SESSION_SKILL_STORAGE_FAILED", "Session Skill 状态写入失败", traceId)
+  }
+}
+
+function toSessionSkill(state: NexumSessionSkillState): NexumSessionSkill {
+  return {
+    skillID: state.skillID,
+    skillDigest: state.skillDigest,
+    status: state.status,
+    updatedAt: state.updatedAt,
+    ...(state.summary ? { skill: state.summary } : {}),
   }
 }
 
@@ -1480,6 +1558,10 @@ function mcpErrorResponse(error: unknown, traceId: string): Response {
  */
 function skillRegistryUnavailable(traceId: string): Response {
   return errorResponse(503, "NEXUM_SKILL_REGISTRY_NOT_CONFIGURED", "Nexum Skill Registry 尚未配置", traceId)
+}
+
+function sessionSkillRuntimeUnavailable(traceId: string): Response {
+  return errorResponse(503, "NEXUM_SESSION_SKILL_NOT_CONFIGURED", "Session Skill Runtime 尚未配置", traceId)
 }
 
 /** 返回所有可供页面恢复的 Nexum Session。 */
