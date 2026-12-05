@@ -2,9 +2,7 @@
 
 这是 Nexum 的 PostgreSQL Persistence 适配器，面向单个 Server 进程内多个并发 Session 的生产持久化场景。
 
-> 状态：实现中。本文档是最终运行方式和数据库边界的约定；当前仓库中的
-> `createPostgresPersistence` 仍处于包骨架阶段，连接池、migration、Store 和
-> Application Runtime 接入完成后，示例才可直接运行。
+> 状态：可用。Runtime 启动时会检查连接、执行幂等 migration，并组装全部 PostgreSQL Store。
 
 ## 快速结论
 
@@ -12,7 +10,7 @@
 - Nexum 表由适配器在 Runtime 启动时自动创建和迁移，用户不需要手工执行建表 SQL。
 - migration 必须幂等；已执行版本不会重复执行，数据库版本高于适配器支持版本时拒绝启动。
 - 连接池按 Runtime 创建，不按 Session 创建；50 个并发 Session 共享有界连接池。
-- Session Skill binding 使用独立的 `nexum_session_skill_binding` 表保存安全元数据；Session Tool binding 仍只保存工具元数据，不保存执行函数、连接对象或凭据。当前仓库的 PostgreSQL 适配器仍是 not-ready 骨架，但已公开该 Store Port 和 schema 契约，运行时调用会返回稳定的 `not_ready` 错误。
+- Session Skill binding 使用独立的 `nexum_session_skill_binding` 表保存安全元数据；Session Tool binding 只保存工具元数据，不保存执行函数、连接对象或凭据。
 
 ## 连接配置
 
@@ -36,7 +34,9 @@ const persistence = await createPostgresPersistence({
 
 `databaseUrl` 是适配器的唯一连接串入口。适配器不会从每个 Session 读取连接配置，也不会在连接失败时自动回退到 SQLite、File 或 Memory。
 
-实现阶段会把连接池和超时参数纳入适配器 options，最终默认值以实现导出的类型为准；第一版的最低约束是连接获取、查询、事务和关闭都必须有界。密码、完整连接串和驱动原始错误不得写入日志。
+连接池和超时参数可通过 `PostgresPersistenceOptions` 调整；连接获取、查询、事务和关闭都必须有界。密码、完整连接串和驱动原始错误不得写入日志。
+
+服务端设置 `NEXUM_POSTGRES_URL` 后会自动选择 PostgreSQL Runtime；也可以显式设置 `NEXUM_PERSISTENCE=postgres`。未设置时保持原有本地文件 Runtime 行为。
 
 ### 测试环境
 

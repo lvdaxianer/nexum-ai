@@ -6,7 +6,7 @@ describe("PostgreSQL persistence package", () => {
     expect(typeof createPostgresPersistence).toBe("function")
   })
 
-  test("exposes the Session Skill binding port while the adapter remains not ready", async () => {
+  test("keeps the no-database binding factory failure stable", async () => {
     const store = createPostgresSessionSkillBindingStore()
 
     await expect(store.list("session-postgres")).rejects.toMatchObject({

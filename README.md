@@ -401,7 +401,7 @@ The same map is available in the [Chinese README mirror](README.zh-CN.md).
 | [`nexum-ai/persistence/memory`](docs/modules/nexum-persistence-memory.md) | Persistence implementation | In-process stores without a file or database | Embedding and tests |
 | [`nexum-ai/persistence/file`](docs/modules/nexum-persistence-file.md) | Persistence implementation | Local JSON-file stores with atomic writes | CLI and local apps |
 | [`nexum-ai/persistence/sqlite`](docs/modules/nexum-persistence-sqlite.md) | Persistence implementation | SQLite schema, transactions, and restart recovery | Web/Server |
-| [`nexum-ai/persistence/postgres`](docs/modules/nexum-persistence-postgres.md) | Persistence implementation preview | PostgreSQL pool, startup migrations, and concurrent Session persistence | Production Server; not released yet |
+| [`nexum-ai/persistence/postgres`](docs/modules/nexum-persistence-postgres.md) | Persistence implementation | PostgreSQL pool, startup migrations, and concurrent Session persistence | Production Server |
 | [`nexum-ai/integrations`](docs/modules/nexum-integrations.md) | External integration | Model, Host, project context, Skill source, and MCP adapters | Replace providers or host capabilities |
 | [`nexum-ai/application`](docs/modules/nexum-application.md) | Application composition | Runtime Composer, registries, brokers, and configured loop | Create a complete Runtime |
 | [`nexum-ai/protocol`](docs/modules/nexum-protocol.md) | Protocol model | `nexum.runtime.v1`, envelopes, Session, interaction, and event models | Other languages/transports |

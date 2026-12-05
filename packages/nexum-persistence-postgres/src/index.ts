@@ -1,7 +1,7 @@
 /** Nexum PostgreSQL 存储适配器。 */
 
 export { createPostgresPersistence } from "./composition.ts"
-export type { PostgresPersistenceOptions } from "./composition.ts"
+export type { PostgresPersistence, PostgresPersistenceOptions } from "./composition.ts"
 export { createPostgresDatabase } from "./database.ts"
 export type { PostgresDatabase, PostgresDatabaseOptions, PostgresTransaction } from "./database.ts"
 export { migratePostgresDatabase, POSTGRES_SCHEMA_VERSION } from "./migrations.ts"

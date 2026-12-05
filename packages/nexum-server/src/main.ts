@@ -1,4 +1,4 @@
-import { createLocalRuntime } from "@nexum/application"
+import { createLocalRuntime, createPostgresRuntime } from "@nexum/application"
 import { resolve } from "node:path"
 import { startNexumServer } from "./index"
 
@@ -42,13 +42,17 @@ export function createNexumRuntimeOptions() {
  * @date 2026-11-19
  */
 async function main(): Promise<void> {
-  const runtime = createLocalRuntime(createNexumRuntimeOptions())
+  const options = createNexumRuntimeOptions()
+  const runtime = process.env.NEXUM_PERSISTENCE === "postgres" || process.env.NEXUM_POSTGRES_URL
+    ? await createPostgresRuntime({ ...options, databaseUrl: process.env.NEXUM_POSTGRES_URL })
+    : createLocalRuntime(options)
   await runtime.eventHub.ready?.()
   const server = await startNexumServer({ runtime })
   process.stdout.write(`Nexum Service listening at ${server.url}\n`)
 
   const shutdown = async (): Promise<void> => {
     await server.stop(true)
+    await runtime.close()
   }
 
   process.once("SIGINT", () => void shutdown())
