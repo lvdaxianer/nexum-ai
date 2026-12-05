@@ -9,13 +9,13 @@
 ## 2. 热路径 Store
 
 - [x] 2.1 实现 Session、Message、Interaction 和 Execution PostgreSQL Store；为状态转换、快照保存、重复 interaction、并发 execution claim/settle 和重启恢复添加真实数据库测试。
-- [ ] 2.2 实现 Session Tool binding PostgreSQL Store 和热路径索引/约束；验证 Session 隔离、replace 语义、revision、删除清理和不持久化执行函数/连接/凭据。
+- [x] 2.2 实现 Session Tool binding PostgreSQL Store 和热路径索引/约束；验证 Session 隔离、replace 语义、revision、删除清理和不持久化执行函数/连接/凭据。
 - [x] 2.3 更新 PostgreSQL 包文档，说明连接配置、数据边界、MessageStore 快照语义和测试数据库要求；验证文档示例与公开导出一致。
 
 ## 3. Event 与原子清理
 
-- [ ] 3.1 实现 PostgreSQL Event history、按 Session 原子 sequence 分配、游标 replay 和进程内订阅恢复；添加并发 sequence、重启 replay、event ID 去重和错误边界测试。
-- [ ] 3.2 实现 PostgreSQL persistence 的 atomicDelete，覆盖 Session、消息、交互、执行、事件、binding 和 record；验证任一删除步骤失败时事务回滚且其他 Session 不受影响。
+- [x] 3.1 实现 PostgreSQL Event history、按 Session 原子 sequence 分配、游标 replay 和进程内订阅恢复；添加并发 sequence、重启 replay、event ID 去重和错误边界测试。
+- [x] 3.2 实现 PostgreSQL persistence 的 atomicDelete，覆盖 Session、消息、交互、执行、事件、binding 和 record；验证任一删除步骤失败时事务回滚且其他 Session 不受影响。
 
 ## 4. Runtime 组合接入
 
