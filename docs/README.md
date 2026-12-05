@@ -63,6 +63,23 @@ values, and composition boundary:
 - [Server startup and routes](modules/nexum-server.md)
 - [Chat Surface parameters](modules/nexum-chat-surface.md)
 
+## Persistence adapter choices
+
+Nexum keeps the Persistence contract separate from its storage adapters. Choose
+the adapter at the Application Runtime boundary:
+
+| Adapter | Restart recovery | Concurrency and deployment | Creates storage | Recommended for |
+| --- | --- | --- | --- | --- |
+| [Memory](modules/nexum-persistence-memory.md) | No | Process-local | Nothing | Embedded calls and fast tests |
+| [File](modules/nexum-persistence-file.md) | Yes | Single process / local machine | JSON files on first write | CLI, desktop, and local tools |
+| [SQLite](modules/nexum-persistence-sqlite.md) | Yes | Single Server process with transactional local storage | Database file and schema on startup | Local Web/Server and restart recovery |
+| [PostgreSQL](modules/nexum-persistence-postgres.md) | Planned | Bounded pool for many concurrent Sessions | `nexum_*` tables through startup migrations | Production Server deployments; implementation preview |
+
+For PostgreSQL, the user creates the database, schema, and role; Nexum creates
+and upgrades its own tables during startup. The PostgreSQL adapter is not a
+released public subpath yet, so use the guide as the implementation contract
+until Runtime composition is complete.
+
 ## Protocols and UI
 
 If you build your own UI, do not copy the Core execution loop. Use these

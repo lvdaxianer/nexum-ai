@@ -336,6 +336,7 @@ Application 提供默认 Runtime Composer。不要从零开始拼接所有模块
 | [`nexum-ai/persistence/memory`](docs/zh-CN/modules/nexum-persistence-memory.md) | 持久化实现   | 进程内内存 Store，不创建文件或数据库                                                                | 嵌入式运行、快速测试           |
 | [`nexum-ai/persistence/file`](docs/zh-CN/modules/nexum-persistence-file.md)     | 持久化实现   | 本地 JSON 文件 Store，支持数据目录和原子写入                                                        | CLI、本地单机运行              |
 | [`nexum-ai/persistence/sqlite`](docs/zh-CN/modules/nexum-persistence-sqlite.md) | 持久化实现   | SQLite Store、Schema 初始化、事务和重启恢复                                                         | Web/Server、真实持久化测试     |
+| [`nexum-ai/persistence/postgres`](docs/zh-CN/modules/nexum-persistence-postgres.md) | 持久化实现预览 | PostgreSQL 连接池、启动 migration 和并发 Session 持久化                                         | 生产 Server，尚未发布         |
 | [`nexum-ai/integrations`](docs/zh-CN/modules/nexum-integrations.md)             | 外部集成     | OpenAI-compatible Model、本地 Host、目录校验、项目上下文、Skill 文件来源和 MCP                      | 替换模型、执行环境或 MCP SDK   |
 | [`nexum-ai/application`](docs/zh-CN/modules/nexum-application.md)               | 应用编排     | Skill Registry、Tool Registry、Question Broker、Configured Coding Loop 和 Runtime Composer          | 创建完整 Runtime               |
 | [`nexum-ai/protocol`](docs/zh-CN/modules/nexum-protocol.md)                     | 协议模型     | `nexum.runtime.v1`、JSON Envelope、能力、Session、交互和事件模型                                    | 实现其他语言或传输绑定         |
@@ -347,7 +348,7 @@ Application 提供默认 Runtime Composer。不要从零开始拼接所有模块
 | `nexum-ai/cli`                                                            | 终端 Surface | REPL、思考动画、交互问答和管理面命令                                                                | 终端 Agent                     |
 | 仓库内部验证组合                                                       | 验证组合     | Server、Runtime、Client 和 Surface 的跨层 POC 与持久化恢复验证                                      | Test Workbench，不作为生产依赖 |
 
-Persistence 实现的细节见 [`nexum-ai/persistence/memory`](docs/zh-CN/modules/nexum-persistence-memory.md)、[`nexum-ai/persistence/file`](docs/zh-CN/modules/nexum-persistence-file.md) 和 [`nexum-ai/persistence/sqlite`](docs/zh-CN/modules/nexum-persistence-sqlite.md)。每个主要模块的实现边界见[模块文档索引](docs/zh-CN/modules/README.md)。
+Persistence 实现的细节见 [`nexum-ai/persistence/memory`](docs/zh-CN/modules/nexum-persistence-memory.md)、[`nexum-ai/persistence/file`](docs/zh-CN/modules/nexum-persistence-file.md)、[`nexum-ai/persistence/sqlite`](docs/zh-CN/modules/nexum-persistence-sqlite.md) 和[PostgreSQL 实现预览](docs/zh-CN/modules/nexum-persistence-postgres.md)。每个主要模块的实现边界见[模块文档索引](docs/zh-CN/modules/README.md)。
 
 ### 依赖方向
 
