@@ -26,6 +26,14 @@
 | `nexum-chat-surface`       | `nexum-ai/chat-surface`、`nexum-ai/chat-surface/styles.css` | [`nexum-chat-surface.md`](./nexum-chat-surface.md)             |
 | `nexum-cli`                | `nexum` binary、`nexum-ai/cli`                           | [`nexum-cli.md`](./nexum-cli.md)                               |
 
+## 实现中的模块
+
+以下源码包正在实现中，尚未作为公共 subpath 发布：
+
+| 源码模块 | 当前源码入口 | 使用文档 |
+| --- | --- | --- |
+| `nexum-persistence-postgres` | `@nexum/persistence-postgres` | [`nexum-persistence-postgres.md`](./nexum-persistence-postgres.md) |
+
 ## 仓库内部测试模块
 
 | 源码模块         | 边界                     | 使用文档                                   |

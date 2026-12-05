@@ -10,7 +10,7 @@
 
 - [ ] 2.1 实现 Session、Message、Interaction 和 Execution PostgreSQL Store；为状态转换、快照保存、重复 interaction、并发 execution claim/settle 和重启恢复添加真实数据库测试。
 - [ ] 2.2 实现 Session Tool binding PostgreSQL Store 和热路径索引/约束；验证 Session 隔离、replace 语义、revision、删除清理和不持久化执行函数/连接/凭据。
-- [ ] 2.3 更新 PostgreSQL 包文档，说明连接配置、数据边界、MessageStore 快照语义和测试数据库要求；验证文档示例与公开导出一致。
+- [x] 2.3 更新 PostgreSQL 包文档，说明连接配置、数据边界、MessageStore 快照语义和测试数据库要求；验证文档示例与公开导出一致。
 
 ## 3. Event 与原子清理
 

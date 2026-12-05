@@ -24,6 +24,15 @@ separate packages users should install.
 | Chat Surface | `nexum-ai/chat-surface` | [Chat Surface](nexum-chat-surface.md) |
 | CLI | `nexum` binary and `nexum-ai/cli` | [CLI](nexum-cli.md) |
 
+## Implementation-preview modules
+
+These source packages are documented for the implementation in progress and
+are not released public subpaths yet:
+
+| Module | Source import | Guide |
+| --- | --- | --- |
+| PostgreSQL Persistence | `@nexum/persistence-postgres` | [PostgreSQL](nexum-persistence-postgres.md) |
+
 ## Internal test modules
 
 These pages document repository-only test validation modules:
