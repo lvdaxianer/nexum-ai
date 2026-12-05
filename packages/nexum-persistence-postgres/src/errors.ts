@@ -9,6 +9,9 @@ export type NexumPostgresPersistenceErrorCode =
   | "transaction_timeout"
   | "closed"
   | "close_failed"
+  | "schema_unsupported"
+  | "schema_checksum_mismatch"
+  | "migration_failed"
   | "not_ready"
 
 /**
