@@ -9,7 +9,7 @@
 
 - [x] 2.1 为 Memory 和 File Persistence 实现 Session Skill binding Store，接入统一 `NexumPersistence` 组合并补重启/隔离测试；验证 `packages/nexum-persistence` 与 `packages/nexum-persistence-memory`、`packages/nexum-persistence-file` tests 通过。
 - [x] 2.2 为 SQLite Persistence 实现 Session Skill binding Store、初始化/恢复和 Session 删除清理，补独立数据库测试；验证 `packages/nexum-persistence-sqlite` tests 与 typecheck 通过。
-- [ ] 2.3 为 PostgreSQL Persistence 的现有适配器边界补齐 Session Skill binding Store/schema 契约；若适配器仍处于 not-ready 骨架，至少保证组合类型和迁移文档不遗漏该 Port，并验证 package typecheck/test 不回归。
+- [x] 2.3 为 PostgreSQL Persistence 的现有适配器边界补齐 Session Skill binding Store/schema 契约；若适配器仍处于 not-ready 骨架，至少保证组合类型和迁移文档不遗漏该 Port，并验证 package typecheck/test 不回归。
 
 ## 3. Application Runtime
 
