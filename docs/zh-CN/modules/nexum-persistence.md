@@ -37,6 +37,17 @@
 
 具体 Runtime 组合优先使用 `nexum-ai/application` 的创建器；只有需要替换单个 Store 或实现自定义 Persistence 时，才直接调用这些 API。PostgreSQL 适配器正在实现中，连接配置、启动 migration 和表边界见 [`nexum-ai/persistence/postgres`](./nexum-persistence-postgres.md)。
 
+Session Skill 选择由 Core 的抽象 `NexumSessionSkillBindingStore` Port
+表示，最小契约是 `list(sessionID)`、`replace(sessionID, bindings)` 和
+`delete(sessionID)`。Port 只携带 `sessionID`、`skillID`、digest、状态和
+时间戳等 binding 元数据，不把数据库或具体文件格式暴露给 Application。
+
+每个 Persistence 适配器都必须实现这个 Port：Memory 只在进程内有效，File
+使用 `session-skill-bindings.json`，SQLite 在事务中保存并随 Session 删除清理，
+当前 PostgreSQL preview 已公开 schema/契约，但运行时稳定返回 `not_ready`。
+因此新增 Port 时必须同步更新每个适配器的组合，Application 只依赖抽象
+Port。
+
 ## 持久化与恢复
 
 `createLocalRuntime` 默认把数据写入 `.nexum`：
@@ -45,6 +56,7 @@
 sessions.json          messages.json          interactions.json
 model-config.json      role-prompt.json       skills.json
 permission-policies.json  events.json         memory.json
+session-skill-bindings.json
 ```
 
 文件路径可由 Application 的 `NexumRuntimeStorageOptions` 覆盖。Event Hub 保存事件序列并支持按游标重放；Interaction 恢复后可标记为 orphaned，旧请求 ID 不应继续回复。内存 Store 仅用于测试或显式嵌入场景。

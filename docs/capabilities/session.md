@@ -44,6 +44,21 @@ protocol version.
 | `cancel(input)` | `sessionID` | cancelled result | Cancel a run and pending interaction |
 | `events(input, options)` | `sessionID`; optional `afterSequence`, `signal` | `AsyncIterable<NexumEvent>` | Stream and resume events |
 
+Session Skill bindings use the same Session boundary but are separate from
+global Skill registration:
+
+| Method | Input | Result | Use |
+| --- | --- | --- | --- |
+| `skills.list({ sessionID })` | `sessionID` | `NexumSessionSkill[]` | Read binding status and safe Skill summaries |
+| `skills.enable({ sessionID, skillID })` | `sessionID`, `skillID` | `NexumSessionSkill` | Validate and enable a ready global Skill after `skill.use` permission |
+| `skills.disable({ sessionID, skillID })` | `sessionID`, `skillID` | `{ skillID, disabled: true }` | Remove only this Session's binding |
+
+An enabled binding is automatically reconciled before the next model request.
+It is not copied into canonical history, and its metadata never contains Skill
+source text, executable functions, connection objects, or credentials. A
+binding with a missing or non-ready global Skill is returned as `unavailable`
+and skipped for invocation; another Session is unaffected.
+
 The important parameters are `sessionID` (the ID returned by `create` or
 `list`), `directory` (an absolute path on the Server host), `name` (a user-facing
 label), `mode` (`plan` or `build`), `text` (the current task), `limit` (history page size), and

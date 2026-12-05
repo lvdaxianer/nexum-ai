@@ -66,6 +66,20 @@ await runtime.close()
 
 Runtime 创建后最常用的成员是 `sessionService`、`codingLoop`、`sessionToolRuntime`、`rolePrompt`、`permissionBroker`、`questionPort`、`eventHub` 和 `messageStore`。普通用户通常只需要选择一个 Runtime 创建器，再调用 `sessionService.create()` 和 `codingLoop.run()`。
 
+### Session Skill Runtime
+
+Runtime 还会使用 Core 的 `NexumSessionSkillBindingStore` Port、全局 Skill
+Registry 和 Permission Port 组合 `sessionSkillRuntime`。它提供 `list`、
+`enable`、`disable` 和 digest `reconcile`。`enable` 先确认全局 Skill 为
+`ready`，再在目标 Session 中执行 `skill.use` 权限判断；之后每次模型请求
+都会 reconcile 并自动注入已启用的 Session Skill。
+
+这个服务不认识任何具体持久层。`createEmbeddedRuntime` 使用内存 Port，
+`createLocalRuntime` 使用 File Port，`createSqliteRuntime` 使用 SQLite Port。
+PostgreSQL 包当前仍是 not-ready，但保持相同的组合契约。Session Skill 状态
+只属于 Session；全局 Skill 注册仍属于 Runtime，显式 `@skill` 仍只属于当前
+Prompt。
+
 ## Runtime 与端口映射
 
 | Application 组件                                   | 组合来源                        | 作用                       |
@@ -73,6 +87,7 @@ Runtime 创建后最常用的成员是 `sessionService`、`codingLoop`、`sessio
 | `sessionService`、`codingLoop`                     | Core + Store + Model/Host       | Session 生命周期和运行     |
 | `permissionBroker`、`questionPort`                 | Core + Interaction/Policy Store | 待处理交互和回复           |
 | `skillRegistry`、`skillInvocation`、`toolRegistry` | Core + Skill/Host               | Skill/工具发现、权限和执行 |
+| `sessionSkillRuntime`                          | Core binding Port + Skill Registry + Permission | Session Skill 选择、digest reconcile 和自动注入 |
 | `eventHub`、`messageStore`                         | Persistence                     | 事件投递和历史消息         |
 | `modelConfig`、`rolePrompt`、`modelProbe`          | Persistence + Integrations      | 模型配置、角色提示和探测   |
 | `memory`、`host`、`mcp`                            | Persistence/Integrations        | 上下文记忆、目录和外部能力 |

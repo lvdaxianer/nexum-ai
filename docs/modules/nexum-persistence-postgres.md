@@ -60,6 +60,7 @@ starting the application; startup still validates the resulting schema.
 | `nexum_event_sequence` | Per-Session event sequence allocation |
 | `nexum_event` | Durable event history and cursor replay |
 | `nexum_session_tool_binding` | Session Tool metadata and revisions |
+| `nexum_session_skill_binding` | Session Skill binding metadata: Session, Skill, digest, status, and update time |
 | `nexum_record` | Bounded JSONB records for low-frequency configuration and memory |
 
 `nexum_record` covers model configuration, role prompt, permission policy,
@@ -68,14 +69,18 @@ use `credentialRef` or an external credential port. MCP OAuth credentials are a
 separate security boundary and are not returned by normal configuration reads,
 events, HTTP responses, or logs.
 
-There is no new Session-level Skill table in this change. Existing Session Tool
-binding metadata remains the adapter-neutral boundary and never stores
-executable functions, connection objects, or credentials.
+The Session Skill table is an adapter-owned representation of the Core
+`NexumSessionSkillBindingStore` Port. It stores no Skill source text, executable
+functions, connection objects, or credentials. This package currently remains a
+not-ready skeleton: it publishes the schema and Port composition contract, but
+runtime calls return a stable `not_ready` error until the PostgreSQL adapter is
+implemented.
 
 ## Delete, backup, and migration boundaries
 
-Deleting a Session removes its related hot-path rows and records in one database
-transaction. PostgreSQL backups or PITR should include all `nexum_*` tables and
+Deleting a Session removes its related hot-path rows, including
+`nexum_session_skill_binding`, and records in one database transaction.
+PostgreSQL backups or PITR should include all `nexum_*` tables and
 `nexum_schema_migrations`. The adapter does not migrate an existing SQLite file
 automatically, and migrations must not be edited or manually downgraded.
 

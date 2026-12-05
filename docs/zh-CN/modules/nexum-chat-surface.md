@@ -77,11 +77,20 @@ updatedAt)` 同步宿主的会话列表。Web Component 对应派发
 
 会话列表和切换的完整示例见[手把手构建一个完整 Agent 应用](../examples/full-stack-chat.md#第-6-步查询和切换已有-session)。
 
+当 Adapter 提供 Session Skill 操作时，Chat Surface 会加载当前 Session 的
+binding，并在全局 Skill 列表旁显示启用/停用控制。这个控制只作用于当前
+Session，不替代全局 Skill 注册，也不影响显式 `@skill` 自动补全。状态为
+`unavailable` 的 binding 会显示状态，并在全局 Skill 恢复可用前由 Runtime
+安全跳过。
+
 ## 协议适配边界
 
 协议适配契约已迁至 [`@nexum/surface-adapter`](./nexum-surface-adapter.md)，本包 re-export `ChatProtocolAdapter`、`createChatProtocolAdapter`、`ChatProtocolError` 等符号保持兼容。`ChatProtocolAdapter` 是 UI 与传输之间的稳定边界：默认适配器使用 `@nexum/client`，宿主也可以注入自定义适配器。适配器必须覆盖：
 
 `loadHistory`、`loadState`、`subscribeEvents`、`listSkills`、`sendMessage`、`replyPermission`、`replyQuestion`、`cancelQuestion`、`cancelRun`、`continueRun`。
+
+`loadSessionSkills`、`enableSessionSkill` 和 `disableSessionSkill` 是可选的
+宿主操作；默认 Adapter 会把它们映射到 Session Skill HTTP 路由。
 
 组件以 `eventID` 去重，通过请求/工具 ID 归并交互卡片，并把 SSE 投影为可渲染的 ChatItem。事件顺序、终态和恢复语义见 [`docs/capabilities/events.md`](../capabilities/events.md)；Question/Permission 行为见 [`docs/ui/question.md`](../ui/question.md) 和 [`docs/ui/permission.md`](../ui/permission.md)。
 

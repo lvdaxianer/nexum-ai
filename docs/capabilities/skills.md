@@ -73,6 +73,30 @@ Registration records the source address and safe metadata. Nexum does not copy,
 move, or modify external source files; removing a built-in explicitly deletes
 its configured-root child directory.
 
+## Global Skills and Session Skills
+
+The global Skill registry is Runtime-scoped: it discovers, validates, and
+manages available Skill sources. A Session binding is a separate,
+Session-scoped selection of a ready global Skill. It stores only `sessionID`,
+`skillID`, the last known `skillDigest`, `status`, and `updatedAt`; it does not
+create a second Skill source or a project-wide scope.
+
+Use the Session control routes to inspect or change that selection:
+
+```http
+GET /api/nexum/session/{sessionID}/skills
+PUT /api/nexum/session/{sessionID}/skills/{skillID}
+DELETE /api/nexum/session/{sessionID}/skills/{skillID}
+```
+
+Enabling a Session Skill validates that the global summary is `ready` and
+evaluates `skill.use` for that Session. An enabled binding is restored for
+subsequent model requests and is automatically injected with source `session`;
+a missing, invalid, or conflicting global Skill is reported as `unavailable`
+and is skipped safely. Explicit `@skill` references remain prompt-scoped and
+keep their mention metadata; when both sources name the same Skill, the
+explicit reference wins without duplicating the activation.
+
 ## Explicit activation
 
 When a user writes `@<skill-id>` in a Prompt, the Runtime preserves mention
@@ -102,12 +126,13 @@ The declaration says what is needed; the host registers the implementation via
 loaded only when the Session catalog is resolved. Its `execute` function still
 uses the existing Permission, cancellation, timeout, and event boundaries.
 
-Session bindings persist only Skill/Provider/Tool names, digest, revision, and
-status metadata. Functions, connection objects, and credentials are never
-persisted. Before every model request, Runtime merges global Tools with the
-current Session Tools; global Tools win name conflicts. If a Skill changes from
-`A/B/C` to `A/D`, the next request immediately sees `A/D` without rewriting
-message history.
+Session Skill bindings and Session Tool bindings persist only safe metadata.
+Functions, Skill source text, connection objects, and credentials are never
+persisted. Before every model request, Runtime reconciles the current Session
+bindings against the global Registry, then merges valid Session Tools with
+global Tools; global Tools win name conflicts. If a Skill changes from `A/B/C`
+to `A/D`, the next request immediately sees `A/D` without rewriting message
+history.
 
 See the complete [Skill Session Tool example](../examples/session-tool-runtime.md)
 for local, MCP, and HTTP Provider shapes.

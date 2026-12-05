@@ -24,6 +24,19 @@ for its connection, migration, and table boundaries. Persistence stores data
 and replay facts; it does not decide Skills, Tools, Permissions, or runtime
 orchestration.
 
+Session Skill selection is represented by the Core
+`NexumSessionSkillBindingStore` Port. Its minimal contract is `list(sessionID)`,
+`replace(sessionID, bindings)`, and `delete(sessionID)`. The Port carries only
+binding metadata (`sessionID`, `skillID`, digest, status, and timestamp); it
+does not expose a database or a concrete file format to Application.
+
+Every Persistence adapter must provide that Port: Memory is process-local, File
+uses `session-skill-bindings.json`, SQLite stores records transactionally and
+cleans them up with Session deletion, and the current PostgreSQL preview exposes
+the schema/contract but returns a stable `not_ready` error at runtime. Adding a
+Port therefore requires updating every adapter composition; Application depends
+only on the Port.
+
 ## What is persisted?
 
 Concrete compositions can persist Sessions, messages, interactions, model
@@ -34,6 +47,7 @@ and Memory. A local layout is conceptually:
 sessions.json          messages.json          interactions.json
 model-config.json      role-prompt.json       skills.json
 permission-policies.json  events.json         memory.json
+session-skill-bindings.json
 ```
 
 `createLocalRuntime` chooses file stores under `.nexum`, while

@@ -51,6 +51,22 @@ The most common members are `sessionService`, `codingLoop`, `sessionToolRuntime`
 [Session guide](../capabilities/session.md) for the next call after creating a
 Runtime.
 
+### Session Skill runtime
+
+The Runtime also composes `sessionSkillRuntime` from the Core
+`NexumSessionSkillBindingStore` Port, the global Skill Registry, and the
+Permission Port. It provides `list`, `enable`, `disable`, and digest
+`reconcile` operations. `enable` validates a ready global Skill and evaluates
+`skill.use` in the target Session; every model request then reconciles and
+injects enabled Session Skills automatically.
+
+This service has no Persistence implementation knowledge. `createEmbeddedRuntime`
+can use the in-memory Port, `createLocalRuntime` uses the File Port, and
+`createSqliteRuntime` uses the SQLite Port. The PostgreSQL package is currently
+not-ready but keeps the same composition contract. Session Skill state is
+Session-scoped; global Skill registration remains Runtime-scoped, and explicit
+`@skill` references remain prompt-scoped.
+
 ## Runtime and port mapping
 
 | Application member | Composed from | Responsibility |
@@ -58,6 +74,7 @@ Runtime.
 | `sessionService`, `codingLoop` | Core + stores + Model/Host | Session lifecycle and execution |
 | `permissionBroker`, `questionPort` | Core + interaction/policy stores | Pending interactions and replies |
 | `skillRegistry`, `skillInvocation`, `toolRegistry` | Core + Skill/Host | Discovery, permission, and execution |
+| `sessionSkillRuntime` | Core binding Port + Skill Registry + Permission | Session Skill selection, digest reconciliation, and automatic invocation input |
 | `eventHub`, `messageStore` | Persistence | Event delivery and message history |
 | `modelConfig`, `rolePrompt`, `modelProbe` | Persistence + Integrations | Model setup, role prompt, and probing |
 | `memory`, `host`, `mcp` | Persistence/Integrations | Context memory, files, and external capabilities |

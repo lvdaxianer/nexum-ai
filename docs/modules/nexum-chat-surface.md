@@ -36,6 +36,13 @@ subscription, loads the new state and history, then resumes events from the
 new cursor. The host chooses or creates Sessions; Chat Surface does not create
 them. See [Session switching](../examples/full-stack-chat.md#step-7-switch-a-session-and-show-its-history).
 
+When the adapter exposes Session Skill operations, Chat Surface loads the
+selected Session's bindings and renders enable/disable controls beside the
+global Skill list. The control is Session-scoped: it does not replace global
+Skill registration or explicit `@skill` autocomplete. A binding marked
+`unavailable` is shown as status and is skipped by the runtime until its global
+Skill becomes usable again.
+
 ## Solid and Web Component forms
 
 The component is also available as a Light DOM custom element:
@@ -55,5 +62,8 @@ The default adapter uses Client. A host can inject another adapter when the
 transport is not HTTP/SSE, but it must provide `loadHistory`, `loadState`,
 `subscribeEvents`, `listSkills`, `sendMessage`, `replyPermission`,
 `replyQuestion`, `cancelQuestion`, `cancelRun`, and `continueRun`.
+`loadSessionSkills`, `enableSessionSkill`, and `disableSessionSkill` are
+optional host operations; the default adapter maps them to the Session Skill
+HTTP routes.
 Chat Surface deduplicates by `eventID` and associates cards by request and tool
 IDs; it does not implement Core execution or policy decisions.

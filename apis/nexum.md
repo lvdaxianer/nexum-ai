@@ -22,7 +22,7 @@ as ordered SSE frames.
 | Health and discovery | Health, capabilities, model, model registry, role prompt, experimental locale |
 | Session | List/create, update/delete, mode, state, prompt, cancel, events, messages, continue |
 | Human interaction | Permission requests, policy rules, Questions |
-| Skills | List, detail, register, refresh, validate, activate, unregister, remove source |
+| Skills | Global list, detail, register, refresh, validate, activate, unregister, remove source, and Session bindings |
 | MCP | Registration, connection control, catalogs, OAuth |
 
 ## Beginner request flow
@@ -150,6 +150,9 @@ supported: create a new Session after changing the global locale.
 | `PUT` | `/api/nexum/session/{sessionID}/mode` | Switch between Plan and Build Agent modes |
 | `DELETE` | `/api/nexum/session/{sessionID}` | Delete Session history and runtime records |
 | `GET` | `/api/nexum/session/{sessionID}/state` | Read status, pending interactions, and event cursor |
+| `GET` | `/api/nexum/session/{sessionID}/skills` | List this Session's Skill bindings |
+| `PUT` | `/api/nexum/session/{sessionID}/skills/{skillID}` | Enable a global Skill for this Session |
+| `DELETE` | `/api/nexum/session/{sessionID}/skills/{skillID}` | Disable this Session's Skill binding |
 | `GET` | `/api/experimental/nexum/session/{sessionID}/messages` | Read paginated canonical history |
 | `POST` | `/api/experimental/nexum/session/{sessionID}/fork` | Create an independent Session from canonical history |
 
@@ -362,6 +365,24 @@ validate, activate, unregister, and remove a built-in source directory. MCP life
 read tools/resources/prompts. OAuth uses an attempt ID with authorize, status,
 complete, and cancel operations.
 
+Global Skill management and Session Skill selection are separate. The global
+routes manage source registration and safe Skill summaries; the Session routes
+manage only the selected Session's bindings:
+
+```http
+GET /api/nexum/session/{sessionID}/skills
+PUT /api/nexum/session/{sessionID}/skills/{skillID}
+DELETE /api/nexum/session/{sessionID}/skills/{skillID}
+```
+
+The `PUT` route checks that the global Skill is `ready` and evaluates
+`skill.use` for the target Session. The response contains `skillID`, digest,
+`enabled`/`unavailable` status, update time, and an optional safe Skill summary;
+it never contains Skill source text or credentials. The binding is restored and
+reconciled before later model requests. Explicit `@skill` references remain
+prompt-scoped, and an explicit reference wins if it names an already enabled
+Session Skill.
+
 ## Errors and authentication
 
 Use the stable `errorCode` and optional `traceId` in the JSON envelope. Keep
@@ -404,10 +425,10 @@ Errors keep a stable `errorCode`, human-readable `message`, and optional
 | --- | --- | --- |
 | Health and discovery | `/health/live`, `/health/ready`, `/api/nexum/capabilities` | — |
 | Model and role | `/api/nexum/model`, `/api/nexum/model/probe`, `/api/nexum/role-prompt` | `/api/experimental/nexum/models...` |
-| Session | `/api/nexum/session`, `/api/nexum/session/{sessionID}`, `/api/nexum/session/{sessionID}/mode` | `messages`, `continue`, `fork` |
+| Session | `/api/nexum/session`, `/api/nexum/session/{sessionID}`, `/api/nexum/session/{sessionID}/mode`, `/api/nexum/session/{sessionID}/skills...` | `messages`, `continue`, `fork` |
 | Run and events | `prompt`, `cancel`, `events` | — |
 | Permission and Question | pending/list/reply/cancel routes | — |
-| Skills | list/detail/register/refresh/validate/activate/unregister/remove-source | — |
+| Skills | global list/detail/register/refresh/validate/activate/unregister/remove-source; Session list/enable/disable | — |
 | MCP | — | `/api/experimental/nexum/mcp/...` |
 
 Experimental routes may change without compatibility guarantees. Use the
@@ -434,6 +455,9 @@ must be encoded as path segments.
 | `PUT`, `DELETE` | `/api/nexum/session/{sessionID}` |
 | `PUT` | `/api/nexum/session/{sessionID}/mode` |
 | `GET` | `/api/nexum/session/{sessionID}/state` |
+| `GET` | `/api/nexum/session/{sessionID}/skills` |
+| `PUT` | `/api/nexum/session/{sessionID}/skills/{skillID}` |
+| `DELETE` | `/api/nexum/session/{sessionID}/skills/{skillID}` |
 | `POST` | `/api/nexum/session/{sessionID}/prompt` |
 | `POST` | `/api/nexum/session/{sessionID}/cancel` |
 | `GET` | `/api/nexum/session/{sessionID}/events` |
