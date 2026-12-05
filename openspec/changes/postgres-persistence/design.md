@@ -51,6 +51,8 @@
 
 每个 Runtime 创建一个连接池，默认最大连接数从 10 开始并允许配置；不按 Session 创建连接。连接获取、普通查询、事务和关闭都有独立的有界超时。初始化阶段完成连接检查和 migration，失败时显式返回稳定 Persistence 错误，不回退到 SQLite/File。
 
+生产连接通过 `NEXUM_POSTGRES_URL` 注入，再由 Runtime 显式传给 `createPostgresPersistence({ databaseUrl })`；连接串不写入仓库、不出现在日志或错误响应中。集成测试通过独立的 `NEXUM_TEST_POSTGRES_URL` 注入，不能指向生产库。用户负责准备数据库、schema 和账号，Nexum 负责在启动时创建和升级自己的 `nexum_*` 表。
+
 Runtime 停止后拒绝新的数据库工作，等待有限时间内的 in-flight 操作，再关闭池。连接池选项不包含凭据日志输出。
 
 ### 4. 事务和并发控制
@@ -66,6 +68,10 @@ Runtime 停止后拒绝新的数据库工作，等待有限时间内的 in-fligh
 ### 5. 迁移机制
 
 使用 `nexum_schema_migrations` 保存已完成 migration。每个 migration 有稳定版本和 checksum，在事务中执行；启动时按顺序补齐缺失版本。数据库版本高于适配器支持版本时 fail closed。首版 schema 使用显式列、JSONB payload、外键/唯一约束和高频查询索引。
+
+默认启动流程是连接检查、migration 锁、版本/checksum 校验、事务迁移、释放锁、组装 Store。用户不需要手工创建 Nexum 表，也不允许手工修改 migration 记录。若生产 Runtime 账号没有 DDL 权限，部署流程可以提前执行同一套 migration，但 Runtime 仍必须校验版本和 checksum。首次建表所需的 DDL 权限应与日常 Runtime 读写权限分离。
+
+首版表职责固定为：`nexum_schema_migrations`、`nexum_session`、`nexum_message_history`、`nexum_interaction`、`nexum_execution`、`nexum_event_sequence`、`nexum_event`、`nexum_session_tool_binding` 和 `nexum_record`。其中 `nexum_record` 只承载受控 namespace 的低频 JSONB 数据；模型和 MCP 凭据仍走独立凭据边界，不因使用 PostgreSQL 而允许普通配置读取明文凭据。
 
 ### 6. 测试与压测
 

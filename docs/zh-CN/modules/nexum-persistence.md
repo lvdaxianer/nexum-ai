@@ -35,7 +35,7 @@
 | `createNexumEventHub(options?)`   | `filePath?`、保留策略选项 | `NexumEventHub` | 发布、订阅和回放 Runtime 事件 |
 | `createInMemoryMemory(options?)`  | Memory 配置可选           | `MemoryPort`    | 创建进程内记忆实现            |
 
-具体 Runtime 组合优先使用 `nexum-ai/application` 的创建器；只有需要替换单个 Store 或实现自定义 Persistence 时，才直接调用这些 API。
+具体 Runtime 组合优先使用 `nexum-ai/application` 的创建器；只有需要替换单个 Store 或实现自定义 Persistence 时，才直接调用这些 API。PostgreSQL 适配器正在实现中，连接配置、启动 migration 和表边界见 [`nexum-ai/persistence/postgres`](./nexum-persistence-postgres.md)。
 
 ## 持久化与恢复
 
