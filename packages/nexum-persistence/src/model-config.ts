@@ -232,6 +232,11 @@ function createStoreOperations(
       const model = getStoredDefault(getState())
       return model ? toLegacyConfig(model) : undefined
     },
+    async getDefaultDefinition() {
+      await load()
+      const model = getStoredDefault(getState())
+      return model ? toSafeDefinition(model) : undefined
+    },
     async update(input) {
       await load()
       return apply((state) => {

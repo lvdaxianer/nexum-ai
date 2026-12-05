@@ -13,6 +13,7 @@ export const NEXUM_INVALID_LOCALE = "NEXUM_INVALID_LOCALE" as const
 export const NEXUM_IDEMPOTENCY_CONFLICT = "NEXUM_IDEMPOTENCY_CONFLICT" as const
 export const NEXUM_IDEMPOTENCY_IN_PROGRESS = "NEXUM_IDEMPOTENCY_IN_PROGRESS" as const
 export const NEXUM_EVENT_CURSOR_EXPIRED = "NEXUM_EVENT_CURSOR_EXPIRED" as const
+export const NEXUM_EVENT_GAP = "NEXUM_EVENT_GAP" as const
 export const NEXUM_INTERACTION_RECOVERY_REQUIRED = "NEXUM_INTERACTION_RECOVERY_REQUIRED" as const
 export const NEXUM_INTERACTION_EXPIRED = "NEXUM_INTERACTION_EXPIRED" as const
 export const NEXUM_MODEL_SNAPSHOT_UNAVAILABLE = "NEXUM_MODEL_SNAPSHOT_UNAVAILABLE" as const
@@ -27,6 +28,7 @@ export const NEXUM_ERROR_CODES = [
   NEXUM_IDEMPOTENCY_CONFLICT,
   NEXUM_IDEMPOTENCY_IN_PROGRESS,
   NEXUM_EVENT_CURSOR_EXPIRED,
+  NEXUM_EVENT_GAP,
   NEXUM_INTERACTION_RECOVERY_REQUIRED,
   NEXUM_INTERACTION_EXPIRED,
   NEXUM_MODEL_SNAPSHOT_UNAVAILABLE,
@@ -61,6 +63,7 @@ export const NEXUM_EVENT_TYPES = [
   "transport.disconnected",
   "session.started",
   "session.name.updated",
+  "session.model.changed",
   "run.started",
   "assistant.thinking",
   "assistant.reasoning",
@@ -335,6 +338,10 @@ export type NexumSessionModeInput = {
   readonly mode: NexumAgentMode
 }
 
+export type NexumSessionModelInput = {
+  readonly modelID: string
+}
+
 export type NexumSessionCreateInput = {
   readonly directory: string
   readonly name?: string
@@ -546,6 +553,14 @@ export type NexumQuestion = {
   }[]
 }
 
+export type NexumInteractionRecovery = {
+  readonly requestID: string
+  readonly sessionID: string
+  readonly kind: "permission" | "question"
+  readonly status: "recovery_required" | "orphaned" | "expired"
+  readonly updatedAt: string
+}
+
 export type NexumSkill = {
   readonly id: string
   readonly name: string
@@ -667,6 +682,8 @@ export type NexumSessionState = {
   readonly canCancel: boolean
   readonly pendingPermissions: readonly NexumPermission[]
   readonly pendingQuestions: readonly NexumQuestion[]
+  /** Older clients may omit this field; current Runtime always returns it. */
+  readonly recoveryRequired?: readonly NexumInteractionRecovery[]
   readonly lastSequence: number
 }
 

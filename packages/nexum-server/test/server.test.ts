@@ -243,6 +243,57 @@ test("creates and updates independently named sessions", async () => {
   expect(updateBody.data).toMatchObject({ id: first.data.id, name: "前端应用", directory: firstDirectory })
 })
 
+test("captures a Session model snapshot and keeps it across default model changes", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-model-snapshot-"))
+  temporaryDirectories.push(directory)
+  const modelConfigStore = createNexumModelConfigStore()
+  await modelConfigStore.upsert({
+    id: "model-a",
+    kind: "llm",
+    capabilities: ["text", "streaming"],
+    baseUrl: "https://model-a.example.com/v1",
+    model: "model-a-v1",
+    credential: "secret-a",
+  })
+  await modelConfigStore.upsert({
+    id: "model-b",
+    kind: "llm",
+    capabilities: ["text", "streaming"],
+    baseUrl: "https://model-b.example.com/v1",
+    model: "model-b-v1",
+    credential: "secret-b",
+  })
+  await modelConfigStore.setDefault("model-a")
+  const eventHub = createNexumEventHub()
+  const server = await startNexumServer({ port: 0, modelConfigStore, eventHub })
+  servers.push(server)
+
+  const createdResponse = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ directory, modelSnapshot: { modelID: "forged", configDigest: "forged" } }),
+  })
+  const created = (await createdResponse.json()) as { data: { id: string; modelSnapshot: { modelID: string; configDigest: string } } }
+  await modelConfigStore.setDefault("model-b")
+  const listed = (await (await fetch(new URL("/api/nexum/session", server.url))).json()) as {
+    data: Array<{ id: string; modelSnapshot: { modelID: string; configDigest: string } }>
+  }
+  const changedResponse = await fetch(new URL(`/api/nexum/session/${created.data.id}/model`, server.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ modelID: "model-b" }),
+  })
+  const changed = (await changedResponse.json()) as { data: { modelSnapshot: { modelID: string } } }
+
+  expect(createdResponse.status).toBe(200)
+  expect(created.data.modelSnapshot.modelID).toBe("model-a")
+  expect(created.data.modelSnapshot.configDigest).toStartWith("sha256:")
+  expect(listed.data.find((session) => session.id === created.data.id)?.modelSnapshot).toEqual(created.data.modelSnapshot)
+  expect(changedResponse.status).toBe(200)
+  expect(changed.data.modelSnapshot.modelID).toBe("model-b")
+  expect(eventHub.lastSequence(created.data.id)).toBe(1)
+})
+
 test("forks a session with independent identity and copied canonical history", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-fork-project-"))
   temporaryDirectories.push(directory)
@@ -363,6 +414,70 @@ test("cleans up the forked session when history copy fails", async () => {
   expect(response.status).toBe(500)
   expect(body.errorCode).toBe("NEXUM_SESSION_FORK_FAILED")
   expect(await sessionStore.list()).toEqual([source])
+})
+
+test("returns one independent Fork Session for concurrent retries", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-fork-idempotency-"))
+  temporaryDirectories.push(directory)
+  const persistence = createMemoryPersistence()
+  const sessionService = createNexumSessionService({ store: persistence.sessionStore })
+  const source = await sessionService.create({ directory, name: "可重试源" })
+  await persistence.messageStore.save(source.sessionID, [{ role: "user", content: "源历史" }])
+  const server = await startNexumServer({ port: 0, persistence, sessionService })
+  servers.push(server)
+
+  const request = () => fetch(new URL(`/api/experimental/nexum/session/${source.sessionID}/fork`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "唯一 Fork", idempotencyKey: "fork_retry_001" }),
+  })
+  const [first, duplicate] = await Promise.all([request(), request()])
+  const firstBody = (await first.json()) as { data: { id: string } }
+  const duplicateBody = (await duplicate.json()) as { data: { id: string; idempotent?: boolean } }
+
+  expect(first.status).toBe(200)
+  expect(duplicate.status).toBe(200)
+  expect(duplicateBody.data).toMatchObject({ id: firstBody.data.id, idempotent: true })
+  expect((await sessionService.list()).filter((session) => session.sessionID !== source.sessionID)).toHaveLength(1)
+  expect(await persistence.messageStore.load(firstBody.data.id)).toEqual([{ role: "user", content: "源历史" }])
+})
+
+test("replays a Fork after Runtime restart and rejects a fingerprint conflict", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-fork-restart-"))
+  temporaryDirectories.push(directory)
+  const persistence = createMemoryPersistence()
+  const sessionService = createNexumSessionService({ store: persistence.sessionStore })
+  const source = await sessionService.create({ directory, name: "重启源" })
+  const first = await startNexumServer({ port: 0, persistence, sessionService })
+  const firstResponse = await fetch(new URL(`/api/nexum/session/${source.sessionID}/fork`, first.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "重启 Fork", idempotencyKey: "fork_restart_001" }),
+  })
+  const firstBody = (await firstResponse.json()) as { data: { id: string } }
+  await first.stop(true)
+
+  const second = await startNexumServer({ port: 0, persistence, sessionService })
+  servers.push(second)
+  const replay = await fetch(new URL(`/api/nexum/session/${source.sessionID}/fork`, second.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "重启 Fork", idempotencyKey: "fork_restart_001" }),
+  })
+  const conflict = await fetch(new URL(`/api/nexum/session/${source.sessionID}/fork`, second.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "另一个 Fork", idempotencyKey: "fork_restart_001" }),
+  })
+  const replayBody = (await replay.json()) as { data: { id: string; idempotent?: boolean } }
+  const conflictBody = (await conflict.json()) as { errorCode: string }
+
+  expect(firstResponse.status).toBe(200)
+  expect(replay.status).toBe(200)
+  expect(replayBody.data).toMatchObject({ id: firstBody.data.id, idempotent: true })
+  expect(conflict.status).toBe(409)
+  expect(conflictBody.errorCode).toBe("NEXUM_IDEMPOTENCY_CONFLICT")
+  expect((await sessionService.list()).filter((session) => session.sessionID !== source.sessionID)).toHaveLength(1)
 })
 
 test("deletes one session and its durable history while preserving the work directory", async () => {
@@ -1357,6 +1472,55 @@ test("accepts an experimental continue request without appending a new prompt", 
   expect(continuations).toEqual([session.sessionID])
 })
 
+test("replays a Continue admission for the same idempotency key", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-continue-idempotency-"))
+  temporaryDirectories.push(directory)
+  const persistence = createMemoryPersistence()
+  const sessionService = createNexumSessionService({ store: persistence.sessionStore })
+  const session = await sessionService.create({ directory })
+  await persistence.messageStore.save(session.sessionID, [{ role: "user", content: "继续这项任务" }])
+  let starts = 0
+  let release!: () => void
+  const execution = new Promise<void>((resolve) => { release = resolve })
+  const server = await startNexumServer({
+    port: 0,
+    persistence,
+    sessionService,
+    codingLoop: {
+      async run(input) {
+        return (await sessionService.get(input.sessionID))!
+      },
+      async continueStart(sessionID) {
+        starts += 1
+        return {
+          accepted: true,
+          admission: sessionService.setStatus(sessionID, "running"),
+          promise: execution.then(() => sessionService.setStatus(sessionID, "completed")),
+        }
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+
+  const request = () => fetch(new URL(`/api/experimental/nexum/session/${session.sessionID}/continue`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ idempotencyKey: "continue_retry_001" }),
+  })
+  const [first, duplicate] = await Promise.all([request(), request()])
+  const firstBody = (await first.json()) as { data: { executionID: string } }
+  const duplicateBody = (await duplicate.json()) as { data: { executionID: string; idempotent?: boolean } }
+
+  expect(first.status).toBe(200)
+  expect(duplicate.status).toBe(200)
+  expect(duplicateBody.data).toMatchObject({ executionID: firstBody.data.executionID, idempotent: true })
+  expect(starts).toBe(1)
+  release()
+})
+
 test("rejects experimental continue admission failures before returning accepted", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-continue-admission-"))
   temporaryDirectories.push(directory)
@@ -1935,6 +2099,27 @@ async function readSseUntil(
   return text
 }
 
+test("rejects an SSE cursor that fell outside the retained event window", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-events-expired-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const eventHub = createNexumEventHub()
+  await Promise.all(Array.from({ length: 300 }, (_, index) => eventHub.publish({
+    type: "assistant.text",
+    sessionID: session.sessionID,
+    sequence: index + 1,
+    data: { index },
+  })))
+  const server = await startNexumServer({ port: 0, sessionService, eventHub })
+  servers.push(server)
+
+  const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/events?afterSequence=1`, server.url))
+
+  expect(response.status).toBe(410)
+  expect((await response.json()) as { errorCode: string }).toMatchObject({ errorCode: "NEXUM_EVENT_CURSOR_EXPIRED" })
+})
+
 test("replays persisted events from a fresh server and resumes after Last-Event-ID", async () => {
   const root = await mkdtemp(join(tmpdir(), "nexum-server-event-restart-"))
   temporaryDirectories.push(root)
@@ -2293,14 +2478,16 @@ test("nexum-server package stays independent from UI packages", async () => {
   expect(dependencies).not.toEqual(expect.arrayContaining(FORBIDDEN_SURFACE_PACKAGES))
 })
 
-test("recovers persisted interaction requests as orphaned and rejects their old reply IDs", async () => {
+test("recovers persisted interaction requests as recovery_required and rejects their old reply IDs", async () => {
   const root = await mkdtemp(join(tmpdir(), "nexum-server-interaction-recovery-"))
   const directory = await mkdtemp(join(tmpdir(), "nexum-server-interaction-project-"))
   temporaryDirectories.push(root, directory)
   const interactionStore = createFileInteractionStore({ filePath: join(root, "interactions.json") })
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
   await interactionStore.save({
     requestID: "orphaned-permission-001",
-    sessionID: "session-recovery",
+    sessionID: session.sessionID,
     status: "pending",
     createdAt: "2026-11-22T00:00:00.000Z",
     updatedAt: "2026-11-22T00:00:00.000Z",
@@ -2308,15 +2495,13 @@ test("recovers persisted interaction requests as orphaned and rejects their old 
     action: "shell",
     resource: "pwd",
   })
-  const sessionService = createNexumSessionService()
-  const session = await sessionService.create({ directory })
   const restartedInteractionStore = createFileInteractionStore({ filePath: join(root, "interactions.json") })
   const server = await startNexumServer({ port: 0, sessionService, interactionStore: restartedInteractionStore })
   servers.push(server)
 
   const state = await fetch(new URL(`/api/nexum/session/${session.sessionID}/state`, server.url))
-  expect((await state.json()) as { data: { pendingPermissions: unknown[] } }).toMatchObject({
-    data: { pendingPermissions: [] },
+  expect((await state.json()) as { data: { pendingPermissions: unknown[]; recoveryRequired: unknown[] } }).toMatchObject({
+    data: { pendingPermissions: [], recoveryRequired: [{ requestID: "orphaned-permission-001", status: "recovery_required" }] },
   })
 
   const reply = await fetch(
@@ -2327,6 +2512,7 @@ test("recovers persisted interaction requests as orphaned and rejects their old 
       body: JSON.stringify({ decision: "allow_once" }),
     },
   )
-  expect(reply.status).toBe(404)
-  expect(await restartedInteractionStore.get("orphaned-permission-001")).toMatchObject({ status: "orphaned" })
+  expect(reply.status).toBe(409)
+  expect((await reply.json()) as { errorCode: string }).toMatchObject({ errorCode: "NEXUM_INTERACTION_RECOVERY_REQUIRED" })
+  expect(await restartedInteractionStore.get("orphaned-permission-001")).toMatchObject({ status: "recovery_required" })
 })

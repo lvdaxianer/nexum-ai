@@ -6,7 +6,7 @@ import type { NexumQuestionItem } from "./context.js"
 export type NexumInteractionKind = "permission" | "question"
 
 /** 交互请求的生命周期状态。 */
-export type NexumInteractionStatus = "pending" | "orphaned"
+export type NexumInteractionStatus = "pending" | "recovery_required" | "orphaned"
 
 interface InteractionIdentity {
   readonly requestID: string

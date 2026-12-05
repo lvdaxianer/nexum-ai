@@ -2,6 +2,7 @@ import {
   NEXUM_API_PREFIX,
   NEXUM_EXPERIMENTAL_API_PREFIX,
   NEXUM_PROTOCOL_VERSION,
+  NEXUM_EVENT_GAP,
   type JsonObject,
   type NexumCapabilities,
   type NexumEnvelope,
@@ -27,7 +28,9 @@ import {
   type NexumResponse,
   type NexumSession,
   type NexumSessionCreateInput,
+  type NexumSessionContinueInput,
   type NexumSessionModeInput,
+  type NexumSessionModelInput,
   type NexumSessionDeleteResult,
   type NexumExecutionRecovery,
   type NexumSessionForkInput,
@@ -87,7 +90,9 @@ export type {
   NexumResponse,
   NexumSession,
   NexumSessionCreateInput,
+  NexumSessionContinueInput,
   NexumSessionModeInput,
+  NexumSessionModelInput,
   NexumSessionDeleteResult,
   NexumSessionForkInput,
   NexumExecutionRecovery,
@@ -116,6 +121,8 @@ export type {
   NexumMcpOAuthCompleteInput,
 } from "@nexum/protocol"
 
+export type { NexumInteractionRecovery } from "@nexum/protocol"
+
 export type NexumFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
 export type NexumClientOptions = {
@@ -131,6 +138,12 @@ export type NexumEventOptions = {
   readonly maxReconnectTimeMs?: number
   readonly reconnectBaseDelayMs?: number
   readonly reconnectMaxDelayMs?: number
+  /** 事件 gap 时由调用方通过 state/messages 重建，并返回已恢复的最后 sequence。 */
+  readonly onGap?: (input: {
+    readonly sessionID: string
+    readonly expectedSequence: number
+    readonly receivedSequence: number
+  }) => Promise<number | void>
 }
 
 export class NexumClientError extends Error {
@@ -164,10 +177,49 @@ export const Nexum = {
           ...(input.toolCatalog ? { toolCatalog: input.toolCatalog } : {}),
         }),
       })
+    const messagesSession = (input: {
+      readonly sessionID: string
+      readonly before?: number
+      readonly limit?: number
+      readonly snapshotID?: string
+    }) => {
+      const query = new URLSearchParams()
+      if (input.before !== undefined) query.set("before", String(input.before))
+      if (input.limit !== undefined) query.set("limit", String(input.limit))
+      if (input.snapshotID !== undefined) query.set("snapshot", input.snapshotID)
+      const suffix = query.size > 0 ? `?${query.toString()}` : ""
+      return request<NexumSessionMessages>(`/session/${encodeURIComponent(input.sessionID)}/messages${suffix}`)
+    }
+    const forkSession = (input: { readonly sessionID: string } & NexumSessionForkInput) =>
+      request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/fork`, {
+        method: "POST",
+        body: JSON.stringify({
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        }),
+      })
+    const continueSession = (input: { readonly sessionID: string } & NexumSessionContinueInput) =>
+      request<NexumSessionPromptResponse>(`/session/${encodeURIComponent(input.sessionID)}/continue`, {
+        method: "POST",
+        body: JSON.stringify({
+          ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        }),
+      })
 
     return {
       capabilities: () => request<NexumCapabilities>("/capabilities"),
-      session: { prompt: promptSession },
+      session: {
+        prompt: promptSession,
+        messages: messagesSession,
+        fork: forkSession,
+        continue: continueSession,
+        model: (input: { readonly sessionID: string } & NexumSessionModelInput) =>
+          request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/model`, {
+            method: "PUT",
+            body: JSON.stringify({ modelID: input.modelID }),
+          }),
+      },
       experimental: {
         nexum: {
           locale: {
@@ -223,7 +275,15 @@ export const Nexum = {
           },
           session: {
             create: (input: NexumSessionCreateInput) =>
-              request<NexumSession>("/session", { method: "POST", body: JSON.stringify(input) }),
+              request<NexumSession>("/session", {
+                method: "POST",
+                body: JSON.stringify({
+                  directory: input.directory,
+                  ...(input.name === undefined ? {} : { name: input.name }),
+                  ...(input.mode === undefined ? {} : { mode: input.mode }),
+                  ...(input.sessionPrompt === undefined ? {} : { sessionPrompt: input.sessionPrompt }),
+                }),
+              }),
             list: () => request<readonly NexumSession[]>("/session"),
             state: (input: { readonly sessionID: string }) => request<NexumSessionState>(`/session/${encodeURIComponent(input.sessionID)}/state`),
             recovery: (input: { readonly sessionID: string }) => request<readonly NexumExecutionRecovery[]>(`/session/${encodeURIComponent(input.sessionID)}/recovery`),
@@ -255,18 +315,29 @@ export const Nexum = {
                 method: "PUT",
                 body: JSON.stringify({ mode: input.mode }),
               }),
+            model: (input: { readonly sessionID: string } & NexumSessionModelInput) =>
+              request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/model`, {
+                method: "PUT",
+                body: JSON.stringify({ modelID: input.modelID }),
+              }),
             delete: (input: { readonly sessionID: string }) =>
               request<NexumSessionDeleteResult>(`/session/${encodeURIComponent(input.sessionID)}`, { method: "DELETE" }),
             fork: (input: { readonly sessionID: string } & NexumSessionForkInput) =>
               experimentalRequest<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/fork`, {
                 method: "POST",
-                body: JSON.stringify(input.name === undefined ? {} : { name: input.name }),
+                body: JSON.stringify({
+                  ...(input.name === undefined ? {} : { name: input.name }),
+                  ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+                }),
               }),
             prompt: promptSession,
-            continue: (input: { readonly sessionID: string; readonly workflowId?: string }) =>
-              experimentalRequest<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/continue`, {
+            continue: (input: { readonly sessionID: string } & NexumSessionContinueInput) =>
+              experimentalRequest<NexumSessionPromptResponse>(`/session/${encodeURIComponent(input.sessionID)}/continue`, {
                 method: "POST",
-                body: JSON.stringify(input.workflowId ? { workflowId: input.workflowId } : {}),
+                body: JSON.stringify({
+                  ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),
+                  ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+                }),
               }),
             cancel: (input: { readonly sessionID: string }) =>
               request<{ readonly status: "cancelled" }>(`/session/${encodeURIComponent(input.sessionID)}/cancel`, { method: "POST" }),
@@ -289,6 +360,7 @@ export const Nexum = {
                 fetcher,
                 eventStreamUrl(baseUrl, input.sessionID, eventOptions.afterSequence),
                 eventOptions,
+                input.sessionID,
               ),
             permission: {
               list: (input: { readonly sessionID: string }) =>
@@ -389,7 +461,7 @@ async function requestJson<T>(fetcher: NexumFetch, url: string, init?: RequestIn
   return payload as NexumResponse<T>
 }
 
-async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: NexumEventOptions): AsyncIterable<NexumEvent> {
+async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: NexumEventOptions, sessionID: string): AsyncIterable<NexumEvent> {
   const headers = new Headers()
   if (options.headers instanceof Headers) options.headers.forEach((value, key) => headers.set(key, value))
   else if (Array.isArray(options.headers)) {
@@ -423,6 +495,16 @@ async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: N
         const event = item.event
         const eventID = item.eventID
         if (event.sequence <= lastSequence) continue
+        if (event.sequence > lastSequence + 1 && event.sequence !== 0) {
+          const recoveredSequence = await options.onGap?.({ sessionID, expectedSequence: lastSequence + 1, receivedSequence: event.sequence })
+          if (recoveredSequence === undefined) {
+            throw new NexumClientError(0, NEXUM_EVENT_GAP, "Nexum 事件序号存在 gap，请通过 state/messages 重建 Session 状态")
+          }
+          if (!Number.isSafeInteger(recoveredSequence) || recoveredSequence < lastSequence) {
+            throw new NexumClientError(0, NEXUM_EVENT_GAP, "Nexum 事件 gap 恢复游标无效")
+          }
+          lastSequence = recoveredSequence
+        }
         lastSequence = event.sequence
         lastEventId = eventID ?? event.eventID
         if (isTerminalEvent(event.type)) terminal = true

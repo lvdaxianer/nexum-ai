@@ -52,6 +52,7 @@ export function createPostgresModelConfigStore(database: PostgresDatabase): Nexu
   const save = (state: NexumModelConfigState) => writeRecord(database, "model-config", "state", serializeNexumModelConfigState(state))
   return {
     async get() { const state = await load(); const model = state.defaultModelID === undefined ? state.models[0] : state.models.find((item) => item.id === state.defaultModelID); return model ? toLegacyConfig(model) : undefined },
+    async getDefaultDefinition() { const state = await load(); const model = state.defaultModelID === undefined ? state.models[0] : state.models.find((item) => item.id === state.defaultModelID); return model ? toSafeDefinition(model) : undefined },
     async update(input: NexumModelConfigInput) { const result = updateNexumModelConfig(await load(), input); await save(result.state); return result.config },
     async list() { return (await load()).models.map(toSafeDefinition) },
     async getById(id) { const model = (await load()).models.find((item) => item.id === id.trim()); return model ? toSafeDefinition(model) : undefined },

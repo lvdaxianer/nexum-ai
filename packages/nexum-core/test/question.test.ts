@@ -208,7 +208,7 @@ test("cancelling a pending question fails the run without executing a tool", asy
   })
 })
 
-test("persists pending Questions and recovers them as non-actionable orphaned records", async () => {
+test("persists pending Questions and recovers them as non-actionable recovery_required records", async () => {
   const root = await mkdtemp(join(tmpdir(), "nexum-question-recovery-"))
   temporaryDirectories.push(root)
   const filePath = join(root, "interactions.json")
@@ -224,7 +224,7 @@ test("persists pending Questions and recovers them as non-actionable orphaned re
   await Bun.sleep(10)
   expect((await store.list())[0]).toMatchObject({ requestID: "question_recovery_001", status: "pending" })
   const restarted = createFileInteractionStore({ filePath })
-  expect((await restarted.list())[0]).toMatchObject({ requestID: "question_recovery_001", status: "orphaned" })
+  expect((await restarted.list())[0]).toMatchObject({ requestID: "question_recovery_001", status: "recovery_required" })
   await expect(
     createNexumQuestionPort({ interactionStore: restarted }).reply("session-recovery", "question_recovery_001", [["是"]]),
   ).rejects.toMatchObject({ code: "not_found" })

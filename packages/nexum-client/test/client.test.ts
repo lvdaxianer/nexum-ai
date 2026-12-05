@@ -270,6 +270,22 @@ test("does not duplicate a completed Tool after SSE reconnect", async () => {
   expect(events.map((item) => item.sequence)).toEqual([1, 2])
 })
 
+test("stops SSE consumption when the event sequence has a gap", async () => {
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => new Response(
+      `data: ${JSON.stringify({ eventID: "event_3", runID: "run_001", type: "session.completed", sessionID: "session_001", sequence: 3 })}\n\n`,
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  })
+
+  const consume = async () => {
+    for await (const _event of client.experimental.nexum.session.events({ sessionID: "session_001" })) {}
+  }
+
+  await expect(consume()).rejects.toMatchObject({ code: "NEXUM_EVENT_GAP" } satisfies Partial<NexumClientError>)
+})
+
 test("returns a stable transport error after bounded SSE reconnects", async () => {
   const client = Nexum.make({
     baseUrl: "http://nexum.test",
@@ -400,6 +416,33 @@ test("forks a Session through the experimental endpoint", async () => {
   expect(requests[0]?.url).toBe("http://nexum.test/api/experimental/nexum/session/session%2F001/fork")
   expect(requests[0]?.method).toBe("POST")
   expect(await requests[0]?.json()).toEqual({ name: "Forked Session" })
+})
+
+test("uses stable Session messages, Continue, and Fork methods with idempotency keys", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: { status: "accepted", id: "session_forked", messages: [], nextBefore: null },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_stable_chat" },
+      })
+    },
+  })
+
+  await client.session.messages({ sessionID: "session_001", limit: 10 })
+  await client.session.continue({ sessionID: "session_001", idempotencyKey: "continue_001" })
+  await client.session.fork({ sessionID: "session_001", idempotencyKey: "fork_001" })
+
+  expect(requests.map((request) => request.url)).toEqual([
+    "http://nexum.test/api/nexum/session/session_001/messages?limit=10",
+    "http://nexum.test/api/nexum/session/session_001/continue",
+    "http://nexum.test/api/nexum/session/session_001/fork",
+  ])
+  expect(await requests[1]?.json()).toEqual({ idempotencyKey: "continue_001" })
+  expect(await requests[2]?.json()).toEqual({ idempotencyKey: "fork_001" })
 })
 
 test("switches a session Agent mode through the stable mode endpoint", async () => {

@@ -196,7 +196,7 @@ export function createSqliteMessageStore(database: Database): MessageStore {
 export function createSqliteInteractionStore(database: Database): NexumInteractionStore {
   for (const record of readRecords<NexumInteractionRecord>(database, "interaction")) {
     if (record.status === "pending") {
-      writeRecord(database, "interaction", record.requestID, { ...record, status: "orphaned", updatedAt: new Date().toISOString() })
+      writeRecord(database, "interaction", record.requestID, { ...record, status: "recovery_required", updatedAt: new Date().toISOString() })
     }
   }
   return {
@@ -227,6 +227,13 @@ export function createSqliteModelConfigStore(database: Database): NexumModelConf
         ? state.models[0]
         : state.models.find((item) => item.id === state.defaultModelID)
       return model ? toLegacyConfig(model) : undefined
+    },
+    async getDefaultDefinition() {
+      const state = readSqliteModelConfigState(database)
+      const model = state.defaultModelID === undefined
+        ? state.models[0]
+        : state.models.find((item) => item.id === state.defaultModelID)
+      return model ? toSafeDefinition(model) : undefined
     },
     async update(input) {
       const result = updateNexumModelConfig(readSqliteModelConfigState(database), input)

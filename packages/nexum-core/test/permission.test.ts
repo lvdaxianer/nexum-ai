@@ -208,7 +208,7 @@ test("redacts credential-shaped values from permission requests", async () => {
   expect(await evaluation).toBe("deny")
 })
 
-test("persists pending permissions and marks them orphaned after a new store is opened", async () => {
+test("persists pending permissions and marks them recovery_required after a new store is opened", async () => {
   const root = await mkdtemp(join(tmpdir(), "nexum-permission-recovery-"))
   const filePath = join(root, "interactions.json")
   const store = createFileInteractionStore({ filePath })
@@ -226,7 +226,7 @@ test("persists pending permissions and marks them orphaned after a new store is 
   expect((await store.list())[0]).toMatchObject({ requestID: pending.id, status: "pending" })
 
   const restarted = createFileInteractionStore({ filePath })
-  expect((await restarted.list())[0]).toMatchObject({ requestID: pending.id, status: "orphaned" })
+  expect((await restarted.list())[0]).toMatchObject({ requestID: pending.id, status: "recovery_required" })
   await expect(
     createNexumPermissionBroker({ interactionStore: restarted }).reply({
       sessionID: "session-recovery",

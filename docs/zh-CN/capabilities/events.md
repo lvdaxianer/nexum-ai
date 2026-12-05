@@ -50,7 +50,7 @@ Runtime 事件以 Session 为范围，由 Core 发布到 `EventSink`，Persisten
 | Context        | `context.compaction.started`、`context.compaction.completed`、`context.compaction.failed`、`context.project.loaded` |
 | Skill          | `skill.updated`、`skill.activated`、`skill.failed`                                                                  |
 | Model          | `model.attempt`、`model.retry`                                                                                      |
-| Session        | `session.name.updated`                                                                                              |
+| Session        | `session.name.updated`、`session.model.changed`                                                                      |
 | Runtime        | `coding-loop.limit.reached`                                                                                         |
 | 终态           | `session.completed`、`session.failed`、`session.cancelled`、`run.settled`                                           |
 
@@ -66,7 +66,7 @@ Runtime 事件以 Session 为范围，由 Core 发布到 `EventSink`，Persisten
 GET /api/nexum/session/{sessionID}/events
 ```
 
-响应使用 `text/event-stream; charset=utf-8`、`cache-control: no-store` 和长连接。连接建立后先发送注释帧：
+响应使用 `text/event-stream; charset=utf-8`、`cache-control: no-store` 和长连接。连接建立后先发送注释帧，并持续发送 heartbeat keep-alive：
 
 ```text
 : nexum-events-connected
@@ -88,7 +88,7 @@ data: {"eventID":"event-id","runID":"run-id","type":"assistant.text","sessionID"
 - `?after=<eventID>`：兼容查询参数。
 - `?afterSequence=<非负整数>`：按 Session sequence 恢复。
 
-同时提供 event ID 和 sequence 时，Server 使用二者中更靠后的游标，避免重连时重复回放。游标未命中且只提供 event ID 时，Event Hub 会从当前可用历史开始；因此客户端应优先同时保存 event ID 和 sequence，并在重连后以事件去重。
+同时提供 event ID 和 sequence 时，Server 使用二者中更靠后的游标，避免重连时重复回放。历史窗口默认保留每个 Session 最近 `256` 条事件；游标早于窗口时返回 `410 NEXUM_EVENT_CURSOR_EXPIRED`，客户端应通过 state/history 重建后再订阅。
 
 ## 4. 回放、持久化与淘汰
 
@@ -105,7 +105,7 @@ Event Hub 默认只保存在进程内；配置 `filePath` 后按 JSON 文件持�
 推荐投影策略：
 
 1. 以 `eventID` 去重，丢弃已经应用的事件。
-2. 对同一 Session 只接受比当前游标更大的 `sequence`；发现空洞时保留当前投影并执行 state/history 恢复。
+2. 对同一 Session 只接受比当前游标更大的 `sequence`；发现空洞时暂停增量消费并执行 state/history 恢复，Client 的 `events()` 通过 `onGap` 暴露该边界。
 3. `assistant.text`、`assistant.reasoning` 追加到当前 assistant 卡片；`tool.request` 与 `tool.result` 按 `toolCallID` 关联。
 4. `permission.requested` 与 `question.request` 创建 pending 卡片，result/cancelled 关闭对应卡片。
 5. `model.retry` 只更新重试提示，不把一次重试误显示为新的用户消息。

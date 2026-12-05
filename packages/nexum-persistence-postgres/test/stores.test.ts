@@ -60,7 +60,7 @@ describe("PostgreSQL core stores", () => {
 
       await interactionStore.save(interaction)
       const restartedInteractionStore = await createPostgresInteractionStore(database)
-      expect((await restartedInteractionStore.get(interaction.requestID))?.status).toBe("orphaned")
+      expect((await restartedInteractionStore.get(interaction.requestID))?.status).toBe("recovery_required")
       await restartedInteractionStore.save({ ...interaction, status: "orphaned", updatedAt: new Date().toISOString() })
       expect((await interactionStore.list()).filter((item) => item.requestID === interaction.requestID)).toHaveLength(1)
       expect((await interactionStore.get(interaction.requestID))?.status).toBe("orphaned")

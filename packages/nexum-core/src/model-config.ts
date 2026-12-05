@@ -54,6 +54,7 @@ export interface NexumModelDefinition {
 /** 模型配置存储端口。 */
 export interface NexumModelConfigStore {
   readonly get: () => Promise<NexumModelConfig | undefined>
+  readonly getDefaultDefinition?: () => Promise<NexumModelDefinition | undefined>
   readonly update: (input: NexumModelConfigInput) => Promise<NexumModelConfig>
   readonly list: () => Promise<readonly NexumModelDefinition[]>
   readonly getById: (id: string) => Promise<NexumModelDefinition | undefined>

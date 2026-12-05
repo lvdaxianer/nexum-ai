@@ -15,7 +15,7 @@ import { dirname } from "node:path"
 import type { NexumInteractionRecord, NexumInteractionStore, NexumQuestionItem, NexumInteractionStatus } from "@nexum/core"
 import { NexumInteractionStoreError, redactNexumSensitiveText } from "@nexum/core"
 
-const interactionStatuses = ["pending", "orphaned"] as const
+const interactionStatuses = ["pending", "recovery_required", "orphaned"] as const
 
 /** 文件交互 Store 配置。 */
 export interface FileInteractionStoreOptions {
@@ -80,7 +80,7 @@ export function createFileInteractionStore(options: FileInteractionStoreOptions)
   const load = async (): Promise<Map<string, NexumInteractionRecord>> => {
     if (!loaded) {
       loaded = readInteractions(options.filePath).then(async (result) => {
-        // 上一个进程留下的 pending 已经没有等待者，恢复为 orphaned 并立刻落盘。
+        // 上一个进程留下的 pending 已经没有等待者，标记为 recovery_required 并立刻落盘。
         if (result.orphaned > 0) await persistInteractions(options.filePath, result.records)
         return result.records
       })
@@ -218,10 +218,10 @@ function parseQuestionItem(value: unknown): NexumQuestionItem {
   }
 }
 
-/** 把重启后遗留的 pending 标记为 orphaned，保留原始请求时间戳。 */
+/** 把重启后遗留的 pending 标记为 recovery_required，保留原始请求时间戳。 */
 function recoverInteraction(record: NexumInteractionRecord, recoveredAt: string): NexumInteractionRecord {
   if (record.status !== "pending") return record
-  return { ...record, status: "orphaned", updatedAt: recoveredAt }
+  return { ...record, status: "recovery_required", updatedAt: recoveredAt }
 }
 
 /** 只保留当前环境已定义的字段，并在落盘前统一脱敏。 */

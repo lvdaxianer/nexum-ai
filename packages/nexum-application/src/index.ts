@@ -37,6 +37,7 @@ import {
   type NexumLocale,
   type NexumLocaleStore,
   type NexumModelProbePort,
+  type NexumModelSnapshotPort,
   type NexumProviderCatalogPort,
   type NexumPermissionBroker,
   type NexumPermissionPolicyStore,
@@ -50,6 +51,7 @@ import {
   type ContextCompactionPort,
   type SessionStore,
 } from "@nexum/core"
+import { createHash } from "node:crypto"
 import { createNexumQuestionPort } from "./context.ts"
 import { createNexumSkillRegistry } from "./skill-registry.ts"
 import { createNexumLocalFunctionRegistry, type NexumLocalFunctionRegistry } from "./local-functions.ts"
@@ -132,6 +134,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly compactionThreshold?: number
   readonly compactionKeepRecent?: number
   readonly modelConfig?: NexumModelConfigStore
+  readonly modelSnapshotPort?: NexumModelSnapshotPort
   readonly rolePrompt?: NexumRolePromptStore
   readonly sessions?: NexumSessionService
   readonly sessionStore?: SessionStore
@@ -189,6 +192,7 @@ export interface NexumDefaultRuntime extends NexumRuntime {
   readonly mcpReady?: Promise<void>
   readonly mcpConfigStore?: McpServerConfigStore
   readonly persistence: NexumPersistence
+  readonly modelSnapshotPort: NexumModelSnapshotPort
 }
 
 const MCP_OAUTH_REDIRECT_URL = "http://127.0.0.1/oauth/callback"
@@ -206,6 +210,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     ...(persistence.atomicDelete ? { atomicDelete: persistence.atomicDelete } : {}),
   })
   const modelConfig = options.modelConfig ?? persistence.modelConfig
+  const modelSnapshotPort = options.modelSnapshotPort ?? createNexumModelSnapshotPort(modelConfig)
   const rolePrompt = options.rolePrompt ?? (options.rolePromptFile
     ? createFileRolePromptStore({ filePath: options.rolePromptFile })
     : persistence.rolePrompt)
@@ -272,6 +277,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     question,
     skills: skillInvocation,
     rolePrompt,
+    modelSnapshotPort,
     ...(options.attachmentInterpreter ? { attachmentInterpreter: options.attachmentInterpreter } : {}),
     modelTimeoutMs: options.modelTimeoutMs,
     runTimeoutMs: options.runTimeoutMs,
@@ -327,6 +333,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     sessionToolRuntime,
     sessionSkillRuntime,
     persistence,
+    modelSnapshotPort,
     ...(mcpReady ? { mcpReady } : {}),
     ...(options.mcpConfigStore ? { mcpConfigStore: options.mcpConfigStore } : {}),
   })
@@ -409,6 +416,46 @@ export async function createPostgresRuntime(options: NexumRuntimeOptions = {}): 
       await persistence.close()
     },
   })
+}
+
+/** 为 Session 捕获不含凭据的模型配置身份，并在执行前验证其仍然可用。 */
+export function createNexumModelSnapshotPort(config: NexumModelConfigStore): NexumModelSnapshotPort {
+  return {
+    async capture(modelID) {
+      const definition = modelID
+        ? await config.getById(modelID)
+        : await config.getDefaultDefinition?.() ?? (await config.list())[0]
+      if (!definition) return undefined
+      return {
+        modelID: definition.id,
+        kind: definition.kind,
+        capabilities: [...definition.capabilities],
+        configDigest: modelConfigDigest(definition),
+      }
+    },
+    async resolve(snapshot) {
+      const definition = await config.getById(snapshot.modelID)
+      return {
+        available: definition !== undefined && definition.kind === snapshot.kind && modelConfigDigest(definition) === snapshot.configDigest,
+      }
+    },
+  }
+}
+
+function modelConfigDigest(definition: {
+  readonly id: string
+  readonly kind: string
+  readonly capabilities: readonly string[]
+  readonly baseUrl: string
+  readonly model: string
+}): string {
+  return `sha256:${createHash("sha256").update(JSON.stringify({
+    id: definition.id,
+    kind: definition.kind,
+    capabilities: [...definition.capabilities].sort(),
+    baseUrl: definition.baseUrl,
+    model: definition.model,
+  })).digest("hex")}`
 }
 
 function createLocalMcpRuntime(options: NexumRuntimeOptions): {

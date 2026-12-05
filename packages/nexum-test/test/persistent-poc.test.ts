@@ -64,7 +64,7 @@ test("runs the protocol path with SQLite persistence and restores the session", 
   expect(await restoredRuntime.modelConfig.get()).toMatchObject({ model: "poc-model", credentialConfigured: true })
   expect(await restoredRuntime.memory?.search({ text: "file-backed" })).toHaveLength(1)
   expect(await restoredRuntime.permissionBroker.policy.list()).toHaveLength(1)
-  expect(await restoredRuntime.interactionStore?.get("poc-interaction")).toMatchObject({ status: "orphaned" })
+  expect(await restoredRuntime.interactionStore?.get("poc-interaction")).toMatchObject({ status: "recovery_required" })
   await access(join(dataPath, "nexum.db"))
   await restoredRuntime.close()
 })

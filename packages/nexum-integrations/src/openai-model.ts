@@ -13,9 +13,11 @@ import type {
   ModelPrompt,
   ModelToolCall,
   NexumModelConfigStore,
+  NexumModelSnapshot,
   NexumModelErrorCode,
   NexumModelUsage,
 } from "@nexum/core"
+import { createHash } from "node:crypto"
 import { NexumModelError } from "@nexum/core"
 
 /** OpenAI-compatible ModelPort 配置。 */
@@ -53,10 +55,14 @@ export function createOpenAICompatibleModelPort(options: OpenAICompatibleModelPo
 
   return {
     async *prompt(input) {
-      const config = options.modelID ? await options.config.getById(options.modelID) : await options.config.get()
+      const modelID = options.modelID ?? input.modelSnapshot?.modelID
+      const config = modelID ? await options.config.getById(modelID) : await options.config.get()
       if (!config) throw new NexumModelError("not_configured", "模型尚未配置")
+      if (input.modelSnapshot && !matchesModelSnapshot(config, input.modelSnapshot)) {
+        throw new NexumModelError("not_configured", "Session 固定的模型配置当前不可用")
+      }
 
-      const credential = await options.config.resolveCredential(options.modelID)
+      const credential = await options.config.resolveCredential(modelID)
       const headers: Record<string, string> = {
         accept: "application/json",
         "content-type": "application/json",
@@ -115,6 +121,21 @@ export function createOpenAICompatibleModelPort(options: OpenAICompatibleModelPo
       }
     },
   }
+}
+
+function matchesModelSnapshot(
+  config: { readonly id?: string; readonly kind?: string; readonly capabilities?: readonly string[]; readonly baseUrl: string; readonly model: string },
+  snapshot: NexumModelSnapshot,
+): boolean {
+  if (config.id !== snapshot.modelID || config.kind !== snapshot.kind) return false
+  const digest = createHash("sha256").update(JSON.stringify({
+    id: config.id,
+    kind: config.kind,
+    capabilities: [...(config.capabilities ?? [])].sort(),
+    baseUrl: config.baseUrl,
+    model: config.model,
+  })).digest("hex")
+  return `sha256:${digest}` === snapshot.configDigest
 }
 
 interface ResponseError {

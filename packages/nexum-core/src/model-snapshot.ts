@@ -12,6 +12,6 @@ export interface NexumModelSnapshot {
 
 /** 模型快照解析端口；执行阶段必须按快照解析，不得静默回退到新默认模型。 */
 export interface NexumModelSnapshotPort {
-  readonly capture: (modelID?: string) => Promise<NexumModelSnapshot>
+  readonly capture: (modelID?: string) => Promise<NexumModelSnapshot | undefined>
   readonly resolve: (snapshot: NexumModelSnapshot) => Promise<{ readonly available: boolean; readonly credential?: string }>
 }

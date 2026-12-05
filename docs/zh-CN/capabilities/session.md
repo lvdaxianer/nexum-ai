@@ -56,7 +56,8 @@ for await (const event of client.experimental.nexum.session.events({
 
 ## 3. Session API 查询
 
-下面的 Client 方法都位于 `client.experimental.nexum.session`。HTTP/SSE 调用方可以在 [Nexum Runtime API](../../../apis/zh-CN/nexum.md) 中查询对应的 URL、请求体、响应和错误码。
+当前会话和聊天 Client 方法位于 `client.nexum.session`。旧的
+`client.experimental.nexum.session` 仍为 messages、continue、fork 保留兼容别名；新集成应使用 stable 命名空间。HTTP/SSE 调用方可以在 [Nexum Runtime API](../../../apis/zh-CN/nexum.md) 中查询对应的 URL、请求体、响应和错误码。
 
 如果页面需要显示会话列表，先调用 `list()`；用户点击某个会话后，把返回的 `id` 保存为当前 `sessionID`，再交给 [ChatSurface](../modules/nexum-chat-surface.md) 或自定义聊天页面。不要把 `name` 当作唯一标识，切换和后续请求都使用 `id`。
 
@@ -64,15 +65,16 @@ for await (const event of client.experimental.nexum.session.events({
 | ------------------------ | ------------------------------------------------------ | --------------------------- | ------------------------------------------------- |
 | `create(input)`          | `directory` 必填；`name`、`mode` 可选                  | `NexumSession`              | 创建一个绑定工作目录和 Agent 模式的会话            |
 | `list()`                 | 无                                                     | `NexumSession[]`            | 查询当前 Runtime 的会话列表                       |
-| `fork(input)`            | `sessionID` 必填；`name` 可选                         | `NexumSession`              | 复制元数据和 canonical 历史，创建新的 Session      |
+| `fork(input)`            | `sessionID` 必填；`name`、`idempotencyKey` 可选       | `NexumSession`              | 复制元数据和 canonical 历史，创建新的 Session      |
 | `state(input)`           | `sessionID` 必填                                       | `NexumSessionState`         | 查询状态、待处理权限/反问和事件游标               |
-| `messages(input)`        | `sessionID` 必填；`before`、`limit`、`snapshotID` 可选 | `NexumSessionMessages`      | 分页读取消息历史；当前为实验性接口                |
+| `messages(input)`        | `sessionID` 必填；`before`、`limit`、`snapshotID` 可选 | `NexumSessionMessages`      | 分页读取消息历史                                  |
 | `update(input)`          | `sessionID`、`name` 必填                               | `NexumSession`              | 修改会话展示名称                                  |
 | `setMode(input)`         | `sessionID`、`mode` 必填                               | `NexumSession`              | 在空闲时切换 Plan / Build 模式                    |
 | `delete(input)`          | `sessionID` 必填                                       | `{ id, deleted: true }`     | 删除会话及其历史、交互和事件                      |
-| `prompt(input)`          | `sessionID`、`text` 必填                               | `{ status: "accepted" }`    | 提交用户任务并异步启动运行                        |
-| `continue(input)`        | `sessionID` 必填                                       | `{ status: "accepted" }`    | 从可恢复的 User/Tool 上下文继续；当前为实验性接口 |
+| `prompt(input)`          | `sessionID`、`text` 必填；`idempotencyKey` 可选         | `{ status: "accepted" }`    | 提交用户任务并异步启动运行                        |
+| `continue(input)`        | `sessionID` 必填；`idempotencyKey` 可选                 | `{ status: "accepted" }`    | 从可恢复的 User/Tool 上下文继续                  |
 | `cancel(input)`          | `sessionID` 必填                                       | `{ status: "cancelled" }`   | 取消当前运行和待处理交互                          |
+| `model(input)`           | `sessionID`、模型选择必填                              | `NexumSession`              | 空闲时更换固定的 Session 模型快照                 |
 | `events(input, options)` | `sessionID` 必填；`afterSequence`、`signal` 可选       | `AsyncIterable<NexumEvent>` | 订阅实时事件，并支持断线续订                      |
 
 ### Session Skill binding
@@ -93,7 +95,7 @@ canonical history，元数据也不包含 Skill 原文、可执行函数、连�
 调用 `fork()` 会从源 Session 创建新的独立会话。返回值中的 `data.id`
 （或 Client 解包后的 `id`）就是新会话 ID；后续使用该 ID 调用
 `state`、`messages`、`events` 和 `prompt`。每次成功调用都会生成
-新的 ID，不提供幂等语义。
+新的 ID。提供 `idempotencyKey` 时，重复请求返回同一个目标 Session；相同 key 携带不同参数会返回 `NEXUM_IDEMPOTENCY_CONFLICT`。
 
 ### 参数怎么理解
 
@@ -111,6 +113,18 @@ canonical history，元数据也不包含 Skill 原文、可执行函数、连�
 
 嵌入式调用方可以在实例化 Application Runtime 时配置 `defaultAgentMode`。
 `session.create()` 显式传入的 `mode` 优先于 Runtime 默认值；两者都未指定时由 Core 使用 `build`。
+
+### Prompt 幂等和模型快照
+
+Prompt 在执行前先持久化 admission。对可能重试的提交，调用方应发送稳定的
+`idempotencyKey`（或 `Idempotency-Key` Header）。同一 Session、同一操作和同一
+payload 的重复请求会复用原结果，不会追加重复的 canonical user message；不同
+payload 返回 `409 NEXUM_IDEMPOTENCY_CONFLICT`。Continue 和 Fork 遵循相同规则。
+
+Session 创建时由 Server 固定当前模型配置快照；Runtime 默认模型后续变化不会影响
+已有 Session。`model()` 只能在空闲时更新快照，并发布不含凭据的
+`session.model.changed` 审计事件。模型不可用时返回
+`NEXUM_MODEL_SNAPSHOT_UNAVAILABLE`，不会破坏既有历史。
 
 ### Session 和 Prompt 的关系
 
@@ -172,7 +186,7 @@ Skill 管理调用，因此不能通过自定义客户端、提示词或已有�
 
 运行时只把 canonical history 作为恢复基础。角色 Prompt、Skill 内容和项目上下文是本轮模型请求的临时注入；上下文压缩生成的 canonical summary 才会写回历史。
 
-历史读取使用实验性端点 `GET /api/experimental/nexum/session/{sessionID}/messages`，返回 `index`、`message`、`total`、`hasMore`、`nextBefore` 和 `snapshotID`。分页读取使用 `before`，默认 `limit=50`，最大 `100`；当客户端携带的 `snapshot` 已失效时，服务返回 `NEXUM_HISTORY_SNAPSHOT_EXPIRED`，客户端应丢弃旧游标并从新快照重新分页。
+历史读取使用 stable 端点 `GET /api/nexum/session/{sessionID}/messages`，返回 `index`、`message`、`total`、`hasMore`、`nextBefore` 和 `snapshotID`。分页读取使用 `before`，默认 `limit=50`，最大 `100`；当客户端携带的 `snapshot` 已失效时，服务返回 `NEXUM_HISTORY_SNAPSHOT_EXPIRED`，客户端应丢弃旧游标并从新快照重新分页。
 
 Session 删除是组合清理：先拒绝正在运行的 Session，再删除消息历史、pending Interaction、事件历史和 Session 索引。删除不存在的 Session 返回 `NEXUM_SESSION_NOT_FOUND`；删除失败不得只从 UI 列表移除而不提示调用方。
 
@@ -208,7 +222,7 @@ ChatSurface(sessionID={selectedSessionID})
 ## 8. Continue、Cancel 与失败处理
 
 - `canContinue` 只有在最后一条 canonical 消息是非空 `user` 或 `tool` 消息时才为真。
-- Continue 是实验性操作；Session 正在运行时返回 `NEXUM_SESSION_RUN_CONFLICT`，没有可恢复上下文时返回 `NEXUM_SESSION_NOT_CONTINUABLE`。
+- Continue 是 stable 操作；Session 正在运行时返回 `NEXUM_SESSION_RUN_CONFLICT`，没有可恢复上下文时返回 `NEXUM_SESSION_NOT_CONTINUABLE`。
 - Cancel 会中止活动 Coding Loop、取消待处理权限，并将仍处于 `idle` 或 `running` 的 Session 置为 `cancelled`。
 - 已完成或已失败的 Session 不会因为普通 Cancel 被伪造为取消；调用方应以最终状态和事件为准。
 - 重启后文件 Store 会把遗留的 `running` Session 恢复为 `idle`，避免把进程死亡误认为仍有活动运行；事件和 canonical history 仍可按各自 Store 的持久化能力恢复。

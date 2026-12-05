@@ -26,22 +26,24 @@ await client.experimental.nexum.session.prompt({
 
 ## Session API
 
-All methods are under `client.experimental.nexum.session` in the current
-protocol version.
+Session lifecycle and chat methods are under `client.nexum.session` in the
+current protocol version. The previous `client.experimental.nexum.session`
+paths remain compatibility aliases for messages, continue, and fork.
 
 | Method | Required input | Result | Use |
 | --- | --- | --- | --- |
 | `create(input)` | `directory`; optional `name`, `mode` | `NexumSession` | Create a Session with Plan/Build mode |
 | `list()` | none | `NexumSession[]` | Load the Session picker |
-| `fork(input)` | `sessionID`; optional `name` | `NexumSession` | Clone metadata and canonical history into a new Session |
+| `fork(input)` | `sessionID`; optional `name`, `idempotencyKey` | `NexumSession` | Clone metadata and canonical history into a new Session |
 | `state(input)` | `sessionID` | `NexumSessionState` | Restore status, pending interactions, and `lastSequence` |
 | `messages(input)` | `sessionID`; optional `before`, `limit`, `snapshotID` | `NexumSessionMessages` | Page through history |
 | `update(input)` | `sessionID`, `name` | `NexumSession` | Rename a Session |
 | `setMode(input)` | `sessionID`, `mode` (`plan` or `build`) | `NexumSession` | Switch Agent mode when idle |
 | `delete(input)` | `sessionID` | `{ id, deleted: true }` | Delete the Session and its history |
-| `prompt(input)` | `sessionID`, `text` | accepted result | Queue new user input |
-| `continue(input)` | `sessionID` | accepted result | Continue recoverable work |
+| `prompt(input)` | `sessionID`, `text`; optional `idempotencyKey` | accepted result | Queue new user input |
+| `continue(input)` | `sessionID`; optional `idempotencyKey` | accepted result | Continue recoverable work |
 | `cancel(input)` | `sessionID` | cancelled result | Cancel a run and pending interaction |
+| `model(input)` | `sessionID`, model selection | `NexumSession` | Change the fixed model snapshot while idle |
 | `events(input, options)` | `sessionID`; optional `afterSequence`, `signal` | `AsyncIterable<NexumEvent>` | Stream and resume events |
 
 Session Skill bindings use the same Session boundary but are separate from
@@ -118,10 +120,11 @@ confirms removal.
 | `cancel()` | Stop the active run or pending interaction | `sessionID` |
 | `events()` | Receive and resume live events | `sessionID`, optional `afterSequence`, `signal` |
 
-The API entry point is always `client.experimental.nexum.session`. The
-browser stores the returned `id`; it never invents an ID or reads the SQLite
-file. The `name` is only a display label. The `directory` is validated on the
-Server host and is not a browser-local file path.
+The API entry point is `client.nexum.session`; the experimental namespace is
+kept only as a compatibility alias. The browser stores the returned `id`; it
+never invents an ID or reads the SQLite file. The `name` is only a display
+label. The `directory` is validated on the Server host and is not a
+browser-local file path.
 
 ## Create, list, and switch
 
@@ -155,10 +158,32 @@ const forked = await client.experimental.nexum.session.fork({
 // Use forked.id for state, messages, events, and later prompts.
 ```
 
-Fork is not idempotent: every successful call creates another independent
-Session. It can read a source that is running, using the persisted history
-snapshot at the time of the request; it does not interrupt or take over the
-source run.
+Fork is idempotent when the caller supplies an `idempotencyKey`: retrying the
+same key and payload returns the same target Session, while a different
+payload returns `NEXUM_IDEMPOTENCY_CONFLICT`. Without a key, every successful
+call creates another independent Session. It can read a source that is
+running, using the persisted history snapshot at the time of the request; it
+does not interrupt or take over the source run.
+
+## Prompt admission and model snapshots
+
+Prompt admission is persisted before execution. Callers should send a stable
+`idempotencyKey` (or the equivalent `Idempotency-Key` header) for every
+retryable user submission. The first payload wins; a same-key retry replays
+the accepted or terminal result and never appends another canonical user
+message. Continue and fork use the same rule. A conflicting payload returns
+`409 NEXUM_IDEMPOTENCY_CONFLICT`.
+
+At creation, the Server captures the configured model as a Session snapshot.
+Later Runtime default changes do not affect that Session. `model()` changes
+the snapshot only while idle and emits `session.model.changed` without
+credentials. If the snapshot cannot be resolved, the request fails with
+`NEXUM_MODEL_SNAPSHOT_UNAVAILABLE`; the existing history is preserved.
+
+After a restart, `state()` exposes `recoveryRequired` for Permission or
+Question records whose in-process waiter cannot be restored. The caller must
+reload state/history and use `continue()` or a new prompt; replying to an
+expired interaction is rejected safely.
 
 ## Rename and delete
 

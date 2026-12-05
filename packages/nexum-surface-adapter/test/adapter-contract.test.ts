@@ -33,6 +33,7 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
       },
       pendingPermissions: [],
       pendingQuestions: [],
+      recoveryRequired: [],
       canContinue: false,
       canCancel: false,
       lastSequence: 0,

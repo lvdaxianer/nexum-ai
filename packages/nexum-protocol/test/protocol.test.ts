@@ -142,6 +142,7 @@ test("publishes typed reasoning events in the protocol contract", () => {
     "transport.disconnected",
     "session.started",
     "session.name.updated",
+    "session.model.changed",
     "run.started",
     "assistant.thinking",
     "assistant.reasoning",

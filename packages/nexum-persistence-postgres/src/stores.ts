@@ -44,9 +44,9 @@ export function createPostgresMessageStore(database: PostgresDatabase): MessageS
   }
 }
 
-/** 创建启动时孤儿化 pending 交互的 PostgreSQL Interaction Store。 */
+/** 创建启动时标记 recovery_required 的 PostgreSQL Interaction Store。 */
 export async function createPostgresInteractionStore(database: PostgresDatabase): Promise<NexumInteractionStore> {
-  await database.query((sql) => sql`update nexum_interaction set status = 'orphaned', updated_at = now(), payload = jsonb_set(jsonb_set(case when jsonb_typeof(payload) = 'object' then payload else '{}'::jsonb end, '{status}', to_jsonb('orphaned'::text)), '{updatedAt}', to_jsonb(now()::text)) where status = 'pending'`)
+  await database.query((sql) => sql`update nexum_interaction set status = 'recovery_required', updated_at = now(), payload = jsonb_set(jsonb_set(case when jsonb_typeof(payload) = 'object' then payload else '{}'::jsonb end, '{status}', to_jsonb('recovery_required'::text)), '{updatedAt}', to_jsonb(now()::text)) where status = 'pending'`)
   return {
     list: () => listPayloads<NexumInteractionRecord>(database, "nexum_interaction", "updated_at desc, request_id"),
     get: (requestID) => getPayload<NexumInteractionRecord>(database, "nexum_interaction", "request_id", requestID),

@@ -45,7 +45,7 @@ test("rejects corrupt interaction files without replacing them", async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-test("marks only pending records as orphaned when reopened", async () => {
+test("marks only pending records as recovery_required when reopened", async () => {
   const root = await mkdtemp(join(tmpdir(), "nexum-interaction-store-recovery-"))
   const filePath = join(root, "interactions.json")
   const store = createFileInteractionStore({ filePath })
@@ -75,7 +75,7 @@ test("marks only pending records as orphaned when reopened", async () => {
 
   const reopened = createFileInteractionStore({ filePath })
   expect(await reopened.list()).toEqual([
-    expect.objectContaining({ requestID: "pending", status: "orphaned" }),
+    expect.objectContaining({ requestID: "pending", status: "recovery_required" }),
     expect.objectContaining({ requestID: "orphaned", status: "orphaned" }),
   ])
   await rm(root, { recursive: true, force: true })

@@ -14,27 +14,27 @@
 
 ## 3. Fork and Continue idempotency
 
-- [ ] 3.1 为 Fork 和 Continue 添加重复请求、并发请求、重启后重试和 fingerprint 冲突测试；验证测试覆盖“只创建一个 Fork Session”和“不追加重复 Prompt”。
-- [ ] 3.2 修改 Fork reservation 和 Continue admission，使其使用持久化幂等身份、预分配目标/执行 ID，并返回稳定冲突错误；验证 `packages/nexum-server/test/server.test.ts`、`packages/nexum-core/test/run-lifecycle.test.ts` 通过。
-- [ ] 3.3 将 messages/continue/fork 接入版本化 stable Client API，同时保留 experimental 兼容别名；运行 `bun run generate`（`packages/client`，如公共 Protocol/Server HttpApi 发生变化）并验证生成 Client 测试通过。
+- [x] 3.1 为 Fork 和 Continue 添加重复请求、并发请求、重启后重试和 fingerprint 冲突测试；验证测试覆盖“只创建一个 Fork Session”和“不追加重复 Prompt”。
+- [x] 3.2 修改 Fork reservation 和 Continue admission，使其使用持久化幂等身份、预分配目标/执行 ID，并返回稳定冲突错误；验证 `packages/nexum-server/test/server.test.ts`、`packages/nexum-core/test/run-lifecycle.test.ts` 通过。
+- [x] 3.3 将 messages/continue/fork 接入版本化 stable Client API，同时保留 experimental 兼容别名；运行 `bun run generate`（`packages/client`，如公共 Protocol/Server HttpApi 发生变化）并验证生成 Client 测试通过。
 
 ## 4. Session model snapshot
 
-- [ ] 4.1 为模型快照添加模型配置变化、默认模型变化和 Session 重启恢复的失败测试；验证模型变化前后测试能区分当前默认配置与 Session 固定快照。
-- [ ] 4.2 在 `packages/nexum-core`、`packages/nexum-application` 和 persistence adapters 中持久化并解析 Session model snapshot；验证 Prompt、Continue、Recovery 使用相同模型且不可用时不 fallback。
-- [ ] 4.3 添加 stable Session model change API 和安全审计事件，限制 running Session 修改模型；验证状态冲突、审计事件、敏感凭据脱敏测试通过。
+- [x] 4.1 为模型快照添加模型配置变化、默认模型变化和 Session 重启恢复的失败测试；验证模型变化前后测试能区分当前默认配置与 Session 固定快照。
+- [x] 4.2 在 `packages/nexum-core`、`packages/nexum-application` 和 persistence adapters 中持久化并解析 Session model snapshot；验证 Prompt、Continue、Recovery 使用相同模型且不可用时不 fallback。
+- [x] 4.3 添加 stable Session model change API 和安全审计事件，限制 running Session 修改模型；验证状态冲突、审计事件、敏感凭据脱敏测试通过。
 
 ## 5. Permission and Question recovery
 
-- [ ] 5.1 为 Permission/Question 增加重启期间 pending、可恢复、不可恢复、重复 reply 和跨 Session reply 的失败测试；验证旧的 orphaned 行为被稳定状态替代。
-- [ ] 5.2 修改 `packages/nexum-core/src/permission.ts`、`packages/nexum-application/src/context.ts` 和 interaction stores，使 durable record 与进程内 waiter 分离，并在启动时恢复或标记 `recovery_required/expired`；验证重启后 Session state 和 reply API 行为一致。
-- [ ] 5.3 更新 Server/Client 的 Permission/Question stable contract 和 caller-safe 错误映射；验证 `packages/nexum-server` 全部交互测试及跨 Session 隔离测试通过。
+- [x] 5.1 为 Permission/Question 增加重启期间 pending、可恢复、不可恢复、重复 reply 和跨 Session reply 的失败测试；验证旧的 orphaned 行为被稳定状态替代。
+- [x] 5.2 修改 `packages/nexum-core/src/permission.ts`、`packages/nexum-application/src/context.ts` 和 interaction stores，使 durable record 与进程内 waiter 分离，并在启动时恢复或标记 `recovery_required/expired`；验证重启后 Session state 和 reply API 行为一致。
+- [x] 5.3 更新 Server/Client 的 Permission/Question stable contract 和 caller-safe 错误映射；验证 `packages/nexum-server` 全部交互测试及跨 Session 隔离测试通过。
 
 ## 6. Event cursor and gap recovery
 
-- [ ] 6.1 为 File/SQLite/PostgreSQL Event Hub 添加 oldest/latest sequence、cursor expired 和 gap 的失败测试；验证历史窗口外的 cursor 不会静默返回不完整事件。
-- [ ] 6.2 修改 `packages/nexum-persistence*/src/events.ts` 和 `packages/nexum-server/src/index.ts`，提供稳定 cursor 过期错误、恢复边界和 retention 元数据；验证 SSE heartbeat、Last-Event-ID、afterSequence 和过期 cursor 测试通过。
-- [ ] 6.3 修改 `packages/nexum-client/src/index.ts`，检测 sequence gap 后暂停增量消费并通过 state/history 重建；验证重连不重复工具调用且 gap 可恢复。
+- [x] 6.1 为 File/SQLite/PostgreSQL Event Hub 添加 oldest/latest sequence、cursor expired 和 gap 的失败测试；验证历史窗口外的 cursor 不会静默返回不完整事件。
+- [x] 6.2 修改 `packages/nexum-persistence*/src/events.ts` 和 `packages/nexum-server/src/index.ts`，提供稳定 cursor 过期错误、恢复边界和 retention 元数据；验证 SSE heartbeat、Last-Event-ID、afterSequence 和过期 cursor 测试通过。
+- [x] 6.3 修改 `packages/nexum-client/src/index.ts`，检测 sequence gap 后暂停增量消费并通过 state/history 重建；验证重连不重复工具调用且 gap 可恢复。
 
 ## 7. PostgreSQL and runtime boundary hardening
 
@@ -44,9 +44,9 @@
 
 ## 8. Integration verification and release contract
 
-- [ ] 8.1 更新 Runtime API 文档，列出 stable/experimental、幂等字段、错误码、cursor retention、模型快照和交互恢复语义；验证文档示例与实际 HTTP 测试一致。
-- [ ] 8.2 运行各 package focused tests、PostgreSQL integration tests（若环境可用）和根目录 `bun run check`；记录 pass/fail 及未覆盖的外部环境依赖。
-- [ ] 8.3 执行 OpenSpec change 验证、计划一致性审计、backend reliability/code review gates，并确认没有实现 Craft Bridge 或业务归档职责。
+- [x] 8.1 更新 Runtime API 文档，列出 stable/experimental、幂等字段、错误码、cursor retention、模型快照和交互恢复语义；验证文档示例与实际 HTTP 测试一致。
+- [x] 8.2 运行各 package focused tests、PostgreSQL integration tests（若环境可用）和根目录 `bun run check`；记录 pass/fail 及未覆盖的外部环境依赖。
+- [x] 8.3 执行 OpenSpec change 验证、计划一致性审计、backend reliability/code review gates，并确认没有实现 Craft Bridge 或业务归档职责。
 
 ## Workflow follow-up
 

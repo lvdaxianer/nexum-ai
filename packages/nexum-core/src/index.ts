@@ -75,6 +75,7 @@ import type {
 } from "./attachment-interpreter.js"
 import { NexumAttachmentInterpretationError } from "./attachment-interpreter.js"
 import { NexumModelResolutionError } from "./model-resolver.js"
+import type { NexumModelSnapshot, NexumModelSnapshotPort } from "./model-snapshot.js"
 export type { NexumModelSnapshot, NexumModelSnapshotPort } from "./model-snapshot.js"
 export type {
   NexumInteractionRecoveryPort,
@@ -153,6 +154,8 @@ export type ModelMessage =
 export interface ModelPrompt {
   readonly sessionID: string
   readonly text: string
+  /** 固定在 Session 上的模型配置身份；适配器不得静默切换到新默认模型。 */
+  readonly modelSnapshot?: NexumModelSnapshot
   readonly attachments?: readonly ModelImageAttachment[]
   readonly toolResults?: readonly ToolResult[]
   readonly messages?: readonly ModelMessage[]
@@ -292,6 +295,8 @@ export interface SessionRecord {
   readonly promptProfile?: NexumPromptProfile
   /** 可选的 Session 级用户提示词；空值表示未设置。 */
   readonly sessionPrompt?: string
+  /** 创建时捕获的模型配置快照，不包含凭据。 */
+  readonly modelSnapshot?: NexumModelSnapshot
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -371,11 +376,14 @@ export type NexumSessionErrorCode =
 
 /** Nexum Session 创建请求。 */
 export interface NexumSessionCreateInput {
+  /** 仅供已完成幂等预留的 Runtime 内部创建使用。 */
+  readonly sessionID?: string
   readonly directory: string
   readonly name?: string
   readonly mode?: NexumAgentMode
   readonly promptProfile?: NexumPromptProfile
   readonly sessionPrompt?: string | null
+  readonly modelSnapshot?: NexumModelSnapshot
 }
 
 /** Nexum Session 的可变展示元数据。 */
@@ -396,6 +404,7 @@ export interface NexumSessionService {
   readonly get: (sessionID: string) => Promise<SessionRecord | undefined>
   readonly update: (sessionID: string, input: NexumSessionUpdateInput) => Promise<SessionRecord>
   readonly updateGeneratedName?: (sessionID: string, name: string) => Promise<SessionRecord | undefined>
+  readonly setModelSnapshot?: (sessionID: string, modelSnapshot: NexumModelSnapshot) => Promise<SessionRecord>
   readonly setMode: (sessionID: string, mode: NexumAgentMode) => Promise<SessionRecord>
   readonly setStatus: (sessionID: string, status: NexumSessionStatus) => Promise<SessionRecord>
   readonly delete: (sessionID: string, beforeDelete?: () => Promise<void>) => Promise<void>
@@ -503,7 +512,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       const promptProfile: NexumPromptProfile = { ...profile }
       const timestamp = new Date().toISOString()
       const session: SessionRecord = {
-        sessionID: crypto.randomUUID(),
+        sessionID: input.sessionID ?? crypto.randomUUID(),
         name,
         nameSource,
         directory,
@@ -511,6 +520,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         mode,
         promptProfile,
         ...(sessionPrompt ? { sessionPrompt } : {}),
+        ...(input.modelSnapshot ? { modelSnapshot: { ...input.modelSnapshot, capabilities: [...input.modelSnapshot.capabilities] } } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
       }
@@ -560,6 +570,20 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         const name = requireSessionName(nameInput)
         const mode: NexumAgentMode = current.mode === "plan" ? "plan" : "build"
         const next = { ...current, name, nameSource: "generated" as const, mode, updatedAt: nextSessionTimestamp(current.updatedAt) }
+        await store.save(next)
+        return next
+      })
+    },
+    setModelSnapshot(sessionID, modelSnapshot) {
+      return enqueueSessionOperation(sessionID, async () => {
+        const current = await store.get(sessionID)
+        if (!current) throw new NexumSessionError("session_not_found", "Session 不存在", sessionID)
+        if (current.status === "running") throw new NexumSessionError("session_busy", "Session 当前正在运行，不能切换模型", sessionID)
+        const next = {
+          ...current,
+          modelSnapshot: { ...modelSnapshot, capabilities: [...modelSnapshot.capabilities] },
+          updatedAt: nextSessionTimestamp(current.updatedAt),
+        }
         await store.save(next)
         return next
       })
@@ -700,6 +724,7 @@ export interface NexumExecutionContext {
   readonly requestId?: string
   readonly traceId?: string
   readonly workflowId?: string
+  readonly executionID?: string
 }
 
 /** Coding Loop 的一次 Prompt 输入。 */
@@ -747,6 +772,8 @@ export interface NexumCodingLoopOptions {
   readonly skills?: NexumSkillInvocationPort
   /** 每次模型调用前临时注入的默认角色提示词，不写入 Session 历史。 */
   readonly rolePrompt?: NexumRolePromptStore
+  /** 可选的模型快照可用性校验；快照不可用时禁止 fallback。 */
+  readonly modelSnapshotPort?: NexumModelSnapshotPort
   readonly compactionThreshold?: number
   readonly compactionKeepRecent?: number
   readonly maxSteps?: number
@@ -852,6 +879,12 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     if (!session) {
       if (activeRuns.get(input.sessionID) === runState) activeRuns.delete(input.sessionID)
       throw new NexumSessionError("session_not_found", "Session 不存在", input.sessionID)
+    }
+    if (session.modelSnapshot && options.modelSnapshotPort) {
+      const resolved = await options.modelSnapshotPort.resolve(session.modelSnapshot)
+      if (!resolved.available) {
+        throw new NexumModelResolutionError("model_unavailable", "Session 固定的模型配置当前不可用")
+      }
     }
     const agentMode = session.mode === "plan" ? "plan" : "build"
     let toolDefinitions: readonly ModelToolDefinition[] | undefined
@@ -1080,6 +1113,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         sessionID: input.sessionID,
         text: promptText,
         messages: modelMessages,
+        ...(session.modelSnapshot ? { modelSnapshot: session.modelSnapshot } : {}),
         ...(toolDefinitions ? { tools: toolDefinitions } : {}),
       }
       let step = 0
@@ -1495,7 +1529,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       continuationAdmissions.add(sessionID)
       try {
         if (!(await canContinue(sessionID))) return { accepted: false, reason: "not_continuable" }
-        const started = start({ sessionID, mode: "continue", executionID: crypto.randomUUID(), ...context })
+        const started = start({ sessionID, mode: "continue", executionID: context?.executionID ?? crypto.randomUUID(), ...context })
         if (!started.accepted) return { accepted: false, reason: "session_busy" }
         return started
       } finally {

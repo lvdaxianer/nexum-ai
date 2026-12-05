@@ -14,6 +14,7 @@ import type { EventSink, RuntimeEvent } from "@nexum/core"
 export interface NexumEventHub extends EventSink {
   readonly subscribe: (sessionID: string, options?: NexumEventSubscriptionOptions) => AsyncIterable<RuntimeEvent>
   readonly lastSequence: (sessionID: string) => number
+  readonly oldestSequence?: (sessionID: string) => Promise<number | undefined>
   readonly nextSequence: (sessionID: string) => Promise<number>
   readonly delete: (sessionID: string) => Promise<void>
   /** 等待持久化事件文件首次加载完成；坏文件会以稳定错误拒绝。 */
@@ -122,6 +123,10 @@ export function createNexumEventHub(options: NexumEventHubOptions = {}): NexumEv
     },
     lastSequence(sessionID) {
       return history.get(sessionID)?.at(-1)?.sequence ?? 0
+    },
+    async oldestSequence(sessionID) {
+      await load()
+      return history.get(sessionID)?.at(0)?.sequence
     },
     async nextSequence(sessionID) {
       await load()

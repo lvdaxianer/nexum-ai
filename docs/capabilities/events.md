@@ -31,9 +31,9 @@ matching Session list item by ID and must not render this event as chat content.
 ## Subscribe and resume
 
 ```ts
-const state = await client.experimental.nexum.session.state({ sessionID })
+const state = await client.nexum.session.state({ sessionID })
 
-for await (const event of client.experimental.nexum.session.events(
+for await (const event of client.nexum.session.events(
   { sessionID },
   { afterSequence: state.lastSequence },
 )) {
@@ -64,17 +64,20 @@ The stream is opened at:
 GET /api/nexum/session/{sessionID}/events
 ```
 
-The response is `text/event-stream; charset=utf-8` with no-store caching. A
-client can resume with `Last-Event-ID`, `after`, or `afterSequence`. Store both
-the event ID and sequence when possible. If a retained event is no longer
-available, rebuild the projection from canonical history and the current
-Session state instead of treating the missing middle event as a server failure.
+The response is `text/event-stream; charset=utf-8` with no-store caching and a
+heartbeat comment frame. A client can resume with `Last-Event-ID`, `after`, or
+`afterSequence`. Store both the event ID and sequence when possible. The
+default in-memory/file history retains the latest 256 events per Session. If
+the cursor is older than retained history, the Server returns `410
+NEXUM_EVENT_CURSOR_EXPIRED`; rebuild the projection from canonical history and
+the current Session state before reconnecting.
 
 ## Projection rules
 
 1. Deduplicate events by `eventID`.
-2. Accept only a newer `sequence` for the selected Session; recover state when a
-   gap is detected.
+2. Accept only a newer `sequence` for the selected Session; when a gap is
+   detected, pause incremental consumption and recover state/history before
+   resuming. The Client `events()` API exposes this through `onGap`.
 3. Append `assistant.text` and `assistant.reasoning` to the current message.
 4. Associate `tool.request` and `tool.result` by `toolCallID`.
 5. Create pending cards for Permission and Question requests and close them on
