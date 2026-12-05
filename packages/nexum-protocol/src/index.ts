@@ -503,6 +503,21 @@ export type NexumSkill = {
   readonly updatedAt?: string
 }
 
+export type NexumSessionSkillStatus = "enabled" | "unavailable"
+
+export type NexumSessionSkill = {
+  readonly skillID: string
+  readonly skillDigest: string
+  readonly status: NexumSessionSkillStatus
+  readonly updatedAt: string
+  readonly skill?: NexumSkill
+}
+
+export type NexumSessionSkillDisableResult = {
+  readonly skillID: string
+  readonly disabled: true
+}
+
 export type NexumMcpServer = {
   readonly id: string
   readonly name: string

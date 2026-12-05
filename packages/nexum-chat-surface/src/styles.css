@@ -267,6 +267,41 @@
   justify-content: flex-end;
 }
 
+.nexum-chat-session-skills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 1240px;
+  margin: 10px auto 0;
+  overflow-x: auto;
+}
+
+.nexum-chat-session-skills-label {
+  flex: 0 0 auto;
+  color: var(--nexum-chat-muted);
+  font-size: var(--nexum-chat-fs-meta);
+  font-weight: 600;
+}
+
+.nexum-chat-session-skills-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nexum-chat-session-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.nexum-chat-session-skill-status {
+  color: var(--nexum-chat-danger);
+  font-size: var(--nexum-chat-fs-meta);
+}
+
 /* ===== 状态徽章与底栏 ===== */
 
 .nexum-chat-footer,

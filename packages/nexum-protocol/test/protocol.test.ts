@@ -26,6 +26,7 @@ import type {
   NexumSessionMessages,
   NexumSession,
   NexumSessionPromptInput,
+  NexumSessionSkill,
   NexumTextEventData,
   NexumThinkingEventData,
 } from "../src/index.ts"
@@ -37,6 +38,28 @@ test("uses Nexum protocol identity and API boundary", () => {
   expect(NEXUM_DEFAULT_LOCALE).toBe("zh-CN")
   expect(NEXUM_SUPPORTED_LOCALES).toEqual(["zh-CN", "en-US", "ja-JP"])
   expect(NEXUM_INVALID_LOCALE).toBe("NEXUM_INVALID_LOCALE")
+})
+
+test("exposes Session Skill binding metadata without Skill source content", () => {
+  const skill: NexumSessionSkill = {
+    skillID: "review",
+    skillDigest: "digest-review",
+    status: "enabled",
+    updatedAt: "2026-12-05T00:00:00.000Z",
+    skill: {
+      id: "review",
+      name: "review",
+      description: "Review",
+      digest: "digest-review",
+      fileCount: 1,
+      files: ["SKILL.md"],
+      status: "ready",
+      diagnostics: [],
+    },
+  }
+
+  expect(skill).not.toHaveProperty("text")
+  expect(skill.skill).not.toHaveProperty("read")
 })
 
 test("exposes locale and prompt profile metadata without the runtime prompt", () => {

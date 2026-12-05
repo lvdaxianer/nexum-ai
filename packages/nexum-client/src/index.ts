@@ -40,6 +40,8 @@ import {
   type NexumSkillRegisterInput,
   type NexumSkillRefreshInput,
   type NexumSkill,
+  type NexumSessionSkill,
+  type NexumSessionSkillDisableResult,
   type NexumMcpServer,
   type NexumMcpServerInput,
   type NexumMcpTool,
@@ -100,6 +102,8 @@ export type {
   NexumSkillRegisterInput,
   NexumSkillRefreshInput,
   NexumSkill,
+  NexumSessionSkill,
+  NexumSessionSkillDisableResult,
   NexumMcpServer,
   NexumMcpServerInput,
   NexumMcpTool,
@@ -261,6 +265,20 @@ export const Nexum = {
               }),
             cancel: (input: { readonly sessionID: string }) =>
               request<{ readonly status: "cancelled" }>(`/session/${encodeURIComponent(input.sessionID)}/cancel`, { method: "POST" }),
+            skills: {
+              list: (input: { readonly sessionID: string }) =>
+                request<readonly NexumSessionSkill[]>(`/session/${encodeURIComponent(input.sessionID)}/skills`),
+              enable: (input: { readonly sessionID: string; readonly skillID: string }) =>
+                request<NexumSessionSkill>(
+                  `/session/${encodeURIComponent(input.sessionID)}/skills/${encodeURIComponent(input.skillID)}`,
+                  { method: "PUT", body: "{}" },
+                ),
+              disable: (input: { readonly sessionID: string; readonly skillID: string }) =>
+                request<NexumSessionSkillDisableResult>(
+                  `/session/${encodeURIComponent(input.sessionID)}/skills/${encodeURIComponent(input.skillID)}`,
+                  { method: "DELETE" },
+                ),
+            },
             events: (input: { readonly sessionID: string }, eventOptions: NexumEventOptions = {}) =>
               requestEvents(
                 fetcher,

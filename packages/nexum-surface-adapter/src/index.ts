@@ -11,9 +11,11 @@ import type {
   NexumSkillReference,
   NexumSessionState,
   NexumSkill,
+  NexumSessionSkill,
 } from "@nexum/client"
 
 export type { NexumImageAttachment } from "@nexum/client"
+export type { NexumSessionSkill } from "@nexum/client"
 export type { NexumLocale, NexumLocaleResponse } from "@nexum/client"
 export { NEXUM_DEFAULT_LOCALE, NEXUM_SUPPORTED_LOCALES } from "@nexum/client"
 
@@ -23,6 +25,9 @@ export const CHAT_PROTOCOL_METHODS = [
   "loadState",
   "subscribeEvents",
   "listSkills",
+  "loadSessionSkills",
+  "enableSessionSkill",
+  "disableSessionSkill",
   "sendMessage",
   "replyPermission",
   "replyQuestion",
@@ -110,6 +115,12 @@ export interface ChatProtocolAdapter {
   subscribeEvents(input: ChatEventSubscription): AsyncIterable<NexumEvent>
   /** 查询可用于 @skill 自动补全的技能列表。 */
   listSkills(): Promise<readonly NexumSkill[]>
+  /** 查询当前 Session 的 Skill binding 状态。 */
+  loadSessionSkills?(sessionID: ChatSessionID): Promise<readonly NexumSessionSkill[]>
+  /** 启用当前 Session 的 Skill。 */
+  enableSessionSkill?(input: { readonly sessionID: ChatSessionID; readonly skillID: string }): Promise<NexumSessionSkill>
+  /** 停用当前 Session 的 Skill。 */
+  disableSessionSkill?(input: { readonly sessionID: ChatSessionID; readonly skillID: string }): Promise<void>
   /** 向会话发送用户消息。 */
   sendMessage(input: ChatMessageInput): Promise<void>
   /** 回复一个权限请求。 */
@@ -172,6 +183,11 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     loadState: (sessionID) => readData(client.experimental.nexum.session.state({ sessionID })),
     subscribeEvents: (input) => subscribeEvents(client, input),
     listSkills: () => readData(client.experimental.nexum.skill.list()),
+    loadSessionSkills: (sessionID) => readData(client.experimental.nexum.session.skills.list({ sessionID })),
+    enableSessionSkill: (input) => readData(client.experimental.nexum.session.skills.enable(input)),
+    disableSessionSkill: async (input) => {
+      await readData(client.experimental.nexum.session.skills.disable(input))
+    },
     sendMessage: async (input) => {
       await readData(client.experimental.nexum.session.prompt(input))
     },
