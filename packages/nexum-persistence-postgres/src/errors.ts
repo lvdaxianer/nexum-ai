@@ -1,6 +1,15 @@
 /** PostgreSQL Persistence 的稳定错误。 */
 
-export type NexumPostgresPersistenceErrorCode = "not_ready"
+export type NexumPostgresPersistenceErrorCode =
+  | "invalid_config"
+  | "connection_failed"
+  | "query_failed"
+  | "query_timeout"
+  | "transaction_failed"
+  | "transaction_timeout"
+  | "closed"
+  | "close_failed"
+  | "not_ready"
 
 /**
  * PostgreSQL Persistence 的稳定边界错误。
@@ -12,8 +21,9 @@ export class NexumPostgresPersistenceError extends Error {
   constructor(
     readonly code: NexumPostgresPersistenceErrorCode,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message)
+    super(message, options)
     this.name = "NexumPostgresPersistenceError"
   }
 }
