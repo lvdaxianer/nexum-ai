@@ -706,6 +706,8 @@ export interface NexumExecutionContext {
 export interface NexumCodingLoopInput extends NexumExecutionContext {
   readonly sessionID: string
   readonly text: string
+  /** HTTP admission 预分配的稳定执行身份；缺省时由 Coding Loop 生成。 */
+  readonly executionID?: string
   readonly skills?: readonly NexumSkillReference[]
   readonly attachments?: readonly ModelImageAttachment[]
   readonly toolCatalog?: NexumToolCatalog

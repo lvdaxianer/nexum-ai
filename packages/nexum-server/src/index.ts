@@ -49,6 +49,8 @@ import {
   type MessageStore,
   type ModelMessage,
   type ModelImageAttachment,
+  type NexumIdempotencyStore,
+  type NexumIdempotencyRecord,
   type NexumInteractionStore,
   type McpPort,
   type McpOAuthControlPort,
@@ -86,6 +88,7 @@ const DEFAULT_PORT = 4097
 const DEFAULT_CORS_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"] as const
 const TRACE_ID_HEADER = "x-trace-id"
 const REQUEST_ID_HEADER = "x-request-id"
+const IDEMPOTENCY_KEY_HEADER = "idempotency-key"
 const TRACE_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/
 const MODEL_PROBE_TIMEOUT_MS = 30_000
 const NEXUM_PROTOCOL_VERSION = "nexum.runtime.v1"
@@ -94,6 +97,7 @@ const NEXUM_FEATURES = [
   "provider_catalog",
   "session",
   "prompt",
+  "prompt_idempotency",
   "permission",
   "permission_policy",
   "question",
@@ -107,6 +111,7 @@ const NEXUM_FEATURES = [
 const NEXUM_CAPABILITIES = [
   { id: "model", version: "1", status: "enabled", operations: ["prompt", "catalog"] },
   { id: "tool", version: "1", status: "enabled", operations: ["execute"] },
+  { id: "idempotency", version: "1", status: "enabled", operations: ["prompt.claim", "prompt.replay", "prompt.conflict"] },
   { id: "permission", version: "1", status: "enabled", operations: ["evaluate"] },
   { id: "interaction", version: "1", status: "enabled", operations: ["request", "reply"] },
   {
@@ -338,6 +343,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   codingLoop,
                   sessionTitleGenerator,
                   runtime.executionStore,
+                  runtime.persistence.idempotencyStore,
                   permissionBroker,
                   questionPort,
                   modelConfigStore,
@@ -404,7 +410,7 @@ function withCorsHeaders(response: Response, request: Request, origins: readonly
   if (origin && isAllowedOrigin(origin, origins)) {
     headers.set("access-control-allow-origin", origin)
     headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS")
-    headers.set("access-control-allow-headers", "authorization, content-type, x-trace-id, x-request-id, last-event-id")
+    headers.set("access-control-allow-headers", "authorization, content-type, x-trace-id, x-request-id, idempotency-key, last-event-id")
     headers.set("access-control-max-age", "300")
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
@@ -472,6 +478,7 @@ async function handleRequest(
   codingLoop?: NexumCodingLoop,
   sessionTitleGenerator?: NexumSessionTitleGenerator,
   executionStore?: NexumExecutionStore,
+  idempotencyStore?: NexumIdempotencyStore,
   permissionBroker?: NexumPermissionBroker,
   questionPort?: NexumQuestionPort,
   modelConfigStore?: NexumModelConfigStore,
@@ -741,7 +748,7 @@ async function handleRequest(
     if (request.method !== "POST") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
-    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, messageStore, eventHub, sessionTitleGenerator, codingLoop, traceId, requestId, logger)
+    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, messageStore, eventHub, sessionTitleGenerator, codingLoop, idempotencyStore, traceId, requestId, logger)
   }
 
   const stateMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/state$/)
@@ -1792,6 +1799,7 @@ async function createPrompt(
   eventHub: NexumEventHub,
   sessionTitleGenerator: NexumSessionTitleGenerator | undefined,
   codingLoop: NexumCodingLoop | undefined,
+  idempotencyStore: NexumIdempotencyStore | undefined,
   traceId: string,
   requestId?: string,
   logger?: NexumLogger,
@@ -1799,9 +1807,6 @@ async function createPrompt(
   const session = await sessionService.get(sessionID)
   if (!session) {
     return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
-  }
-  if (session.status === "running") {
-    return errorResponse(409, "NEXUM_SESSION_RUN_CONFLICT", "Session 当前正在运行，请等待本轮完成后再提交", traceId)
   }
   if (!codingLoop) {
     return errorResponse(503, "NEXUM_RUNTIME_NOT_CONFIGURED", "Nexum Runtime 尚未配置", traceId)
@@ -1823,13 +1828,37 @@ async function createPrompt(
     return errorResponse(400, "NEXUM_INVALID_REQUEST", "workflowId 无效", traceId)
   }
 
+  const idempotencyKey = parsePromptIdempotencyKey(request, payload, traceId)
+  if (idempotencyKey instanceof Response) return idempotencyKey
+  const idempotency = idempotencyKey
+    ? await claimPromptIdempotency({
+        idempotencyStore,
+        sessionID,
+        key: idempotencyKey,
+        requestHash: promptRequestHash({ sessionID, text: payload.text, skills, attachments, workflowId, toolCatalog }),
+      }, traceId)
+    : undefined
+  if (idempotency instanceof Response) return idempotency
+  if (idempotency && "replayed" in idempotency) return replayPromptIdempotency(idempotency.record, traceId)
+
+  const latestSession = await sessionService.get(sessionID)
+  if (!latestSession) {
+    if (idempotency) await settlePromptIdempotency(idempotency, "failed", undefined, "NEXUM_SESSION_NOT_FOUND")
+    return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+  }
+  if (latestSession.status === "running") {
+    if (idempotency) await settlePromptIdempotency(idempotency, "failed", undefined, "NEXUM_SESSION_RUN_CONFLICT")
+    return errorResponse(409, "NEXUM_SESSION_RUN_CONFLICT", "Session 当前正在运行，请等待本轮完成后再提交", traceId)
+  }
+
   const shouldGenerateTitle = sessionTitleGenerator && sessionService.updateGeneratedName
-    ? await canGenerateSessionTitle(session, messageStore)
+    ? await canGenerateSessionTitle(latestSession, messageStore)
     : false
 
   const input = {
     sessionID,
     text: payload.text,
+    ...(idempotency ? { executionID: idempotency.executionID } : {}),
     ...(skills ? { skills } : {}),
     ...(attachments ? { attachments } : {}),
     ...(requestId ? { requestId } : {}),
@@ -1840,9 +1869,11 @@ async function createPrompt(
   const started = codingLoop.start?.(input)
   if (started) {
     if (!started.accepted) {
+      if (idempotency) await settlePromptIdempotency(idempotency, "failed", undefined, "NEXUM_SESSION_RUN_CONFLICT")
       return errorResponse(409, "NEXUM_SESSION_RUN_CONFLICT", "Session 当前正在运行，请等待本轮完成后再提交", traceId)
     }
     if (!started.admission) {
+      if (idempotency) await settlePromptIdempotency(idempotency, "failed", undefined, "NEXUM_INTERNAL_ERROR")
       return errorResponse(500, "NEXUM_INTERNAL_ERROR", "Nexum Service 暂时不可用", traceId)
     }
     try {
@@ -1850,9 +1881,15 @@ async function createPrompt(
     } catch (error) {
       void started.promise.catch(() => undefined)
       if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
+      if (idempotency) await settlePromptIdempotency(idempotency, "failed", undefined, promptErrorCode(error))
       return promptAdmissionError(error, traceId)
     }
     if (shouldGenerateTitle) startSessionTitleGeneration({ sessionID, text: payload.text, sessionService, eventHub, sessionTitleGenerator, logger })
+    if (idempotency) {
+      await settlePromptIdempotency(idempotency, "accepted", { status: "accepted", executionID: idempotency.executionID })
+      observePromptExecution(started.promise, idempotency)
+      return jsonResponse({ data: { status: "accepted", executionID: idempotency.executionID } }, traceId)
+    }
     void started.promise.catch(() => undefined)
     return jsonResponse({ data: { status: "accepted" } }, traceId)
   }
@@ -1861,13 +1898,126 @@ async function createPrompt(
     await sessionService.setStatus(sessionID, "running")
   } catch (error) {
     if (!(error instanceof NexumSessionError)) logRequestFailure(logger, request, requestId ?? requestIdFrom(request.headers.get(REQUEST_ID_HEADER)), traceId, error)
+    if (idempotency) await settlePromptIdempotency(idempotency, "failed", undefined, promptErrorCode(error))
     return promptAdmissionError(error, traceId)
   }
   if (shouldGenerateTitle) startSessionTitleGeneration({ sessionID, text: payload.text, sessionService, eventHub, sessionTitleGenerator, logger })
-  void codingLoop.run(input).catch(() => {
+  const promise = codingLoop.run(input)
+  if (idempotency) {
+    await settlePromptIdempotency(idempotency, "accepted", { status: "accepted", executionID: idempotency.executionID })
+    observePromptExecution(promise, idempotency)
+    return jsonResponse({ data: { status: "accepted", executionID: idempotency.executionID } }, traceId)
+  }
+  void promise.catch(() => {
     void sessionService.setStatus(sessionID, "failed").catch(() => undefined)
   })
   return jsonResponse({ data: { status: "accepted" } }, traceId)
+}
+
+type PromptIdempotency = {
+  readonly idempotencyStore: NexumIdempotencyStore
+  readonly sessionID: string
+  readonly key: string
+  readonly requestHash: string
+  readonly executionID: string
+}
+
+async function claimPromptIdempotency(
+  input: {
+    readonly idempotencyStore: NexumIdempotencyStore | undefined
+    readonly sessionID: string
+    readonly key: string
+    readonly requestHash: string
+  },
+  traceId: string,
+): Promise<PromptIdempotency | { readonly replayed: true; readonly record: NexumIdempotencyRecord } | Response | undefined> {
+  if (!input.idempotencyStore) return errorResponse(503, "NEXUM_IDEMPOTENCY_NOT_CONFIGURED", "Prompt 幂等能力尚未配置", traceId)
+  const executionID = randomUUID()
+  const claim = await input.idempotencyStore.claim({
+    operation: "prompt",
+    scope: `session:${input.sessionID}`,
+    key: input.key,
+    requestHash: input.requestHash,
+    executionID,
+  })
+  if ("conflict" in claim && claim.conflict) return errorResponse(409, "NEXUM_IDEMPOTENCY_CONFLICT", "幂等键已被不同 Prompt 使用", traceId)
+  if (!claim.created) return { replayed: true, record: claim.record }
+  return { idempotencyStore: input.idempotencyStore, sessionID: input.sessionID, key: input.key, requestHash: input.requestHash, executionID }
+}
+
+async function settlePromptIdempotency(
+  input: PromptIdempotency,
+  status: "accepted" | "completed" | "failed" | "cancelled",
+  response?: Record<string, unknown>,
+  errorCode?: string,
+): Promise<void> {
+  await input.idempotencyStore.settle({
+    operation: "prompt",
+    scope: `session:${input.sessionID}`,
+    key: input.key,
+    requestHash: input.requestHash,
+    executionID: input.executionID,
+    status,
+    ...(response ? { response } : {}),
+    ...(errorCode ? { errorCode } : {}),
+  }).catch(() => undefined)
+}
+
+function observePromptExecution(promise: Promise<SessionRecord>, input: PromptIdempotency): void {
+  void promise.then(
+    (session) => settlePromptIdempotency(
+      input,
+      session.status === "cancelled" ? "cancelled" : session.status === "failed" ? "failed" : "completed",
+      { status: session.status === "cancelled" ? "cancelled" : session.status === "failed" ? "failed" : "completed", executionID: input.executionID },
+      session.status === "failed" ? "NEXUM_PROMPT_FAILED" : undefined,
+    ),
+    (error) => settlePromptIdempotency(input, "failed", { status: "failed", executionID: input.executionID }, promptErrorCode(error)),
+  )
+}
+
+function replayPromptIdempotency(record: NexumIdempotencyRecord, traceId: string): Response {
+  if (record.status === "failed") return errorResponse(503, record.errorCode ?? "NEXUM_PROMPT_FAILED", "Prompt 执行失败", traceId)
+  if (record.status === "cancelled") return errorResponse(409, "NEXUM_RUN_CANCELLED", "Prompt 已取消", traceId)
+  return jsonResponse({ data: { ...(record.response ?? { status: "accepted", executionID: record.executionID }), idempotent: true } }, traceId)
+}
+
+function promptErrorCode(error: unknown): string {
+  if (error instanceof NexumRunError) {
+    if (error.code === "timeout") return "NEXUM_RUN_TIMEOUT"
+    if (error.code === "cancelled") return "NEXUM_RUN_CANCELLED"
+    if (error.code === "not_continuable") return "NEXUM_SESSION_NOT_CONTINUABLE"
+  }
+  if (error instanceof NexumSessionError) return `NEXUM_SESSION_${error.code.toUpperCase()}`
+  return "NEXUM_PROMPT_FAILED"
+}
+
+function parsePromptIdempotencyKey(request: Request, payload: Record<string, unknown>, traceId: string): string | Response | undefined {
+  const bodyKey = payload.idempotencyKey === undefined ? undefined : parseCorrelationValue(payload.idempotencyKey)
+  if (payload.idempotencyKey !== undefined && !bodyKey) return errorResponse(400, "NEXUM_INVALID_REQUEST", "idempotencyKey 无效", traceId)
+  const headerValue = request.headers.get(IDEMPOTENCY_KEY_HEADER)
+  const headerKey = headerValue === null ? undefined : parseCorrelationValue(headerValue)
+  if (headerValue !== null && !headerKey) return errorResponse(400, "NEXUM_INVALID_REQUEST", "Idempotency-Key 无效", traceId)
+  if (bodyKey && headerKey && bodyKey !== headerKey) return errorResponse(400, "NEXUM_INVALID_REQUEST", "请求体和 Header 的幂等键不一致", traceId)
+  return bodyKey ?? headerKey
+}
+
+function promptRequestHash(input: {
+  readonly sessionID: string
+  readonly text: string
+  readonly skills: readonly NexumSkillReference[] | undefined
+  readonly attachments: readonly ModelImageAttachment[] | undefined
+  readonly workflowId: string | undefined
+  readonly toolCatalog: NexumWorkflowToolCatalog | undefined
+}): string {
+  return `sha256:${createHash("sha256").update(stableJson(input)).digest("hex")}`
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
+  if (typeof value === "object" && value !== null) {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`).join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
 }
 
 /**

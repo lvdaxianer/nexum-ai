@@ -152,6 +152,30 @@ test("sends structured Skill references without inferring them from text", async
   expect(await requests[0]?.json()).toEqual({ text: "这里的 @known-skill 只是说明文字", skills: [] })
 })
 
+test("sends the Prompt idempotency key and exposes the execution identity", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: { status: "accepted", executionID: "run_001" },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_prompt_idempotency" },
+      })
+    },
+  })
+
+  const result = await client.session.prompt({
+    sessionID: "session_001",
+    text: "可重试 Prompt",
+    idempotencyKey: "prompt_001",
+  })
+
+  expect(result.data).toEqual({ status: "accepted", executionID: "run_001" })
+  expect(await requests[0]?.json()).toMatchObject({ text: "可重试 Prompt", idempotencyKey: "prompt_001" })
+})
+
 test("manages Session Skill bindings through the session client namespace", async () => {
   const requests: Request[] = []
   const client = Nexum.make({

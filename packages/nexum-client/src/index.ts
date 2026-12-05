@@ -33,6 +33,7 @@ import {
   type NexumSessionForkInput,
   type NexumSessionMessages,
   type NexumSessionPromptInput,
+  type NexumSessionPromptResponse,
   type NexumSessionUpdateInput,
   type NexumSessionState,
   type NexumSkillDeleteResult,
@@ -92,6 +93,7 @@ export type {
   NexumExecutionRecovery,
   NexumSessionMessages,
   NexumSessionPromptInput,
+  NexumSessionPromptResponse,
   NexumSessionUpdateInput,
   NexumSessionState,
   NexumWorkflowToolCatalog,
@@ -150,9 +152,22 @@ export const Nexum = {
     const request = <T>(path: string, init?: RequestInit) => requestJson<T>(fetcher, `${baseUrl}${NEXUM_API_PREFIX}${path}`, init)
     const experimentalRequest = <T>(path: string, init?: RequestInit) =>
       requestJson<T>(fetcher, `${baseUrl}${NEXUM_EXPERIMENTAL_API_PREFIX}${path}`, init)
+    const promptSession = (input: { readonly sessionID: string } & NexumSessionPromptInput) =>
+      request<NexumSessionPromptResponse>(`/session/${encodeURIComponent(input.sessionID)}/prompt`, {
+        method: "POST",
+        body: JSON.stringify({
+          text: input.text,
+          ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
+          ...(input.skills ? { skills: input.skills } : {}),
+          ...(input.attachments ? { attachments: input.attachments } : {}),
+          ...(input.workflowId ? { workflowId: input.workflowId } : {}),
+          ...(input.toolCatalog ? { toolCatalog: input.toolCatalog } : {}),
+        }),
+      })
 
     return {
       capabilities: () => request<NexumCapabilities>("/capabilities"),
+      session: { prompt: promptSession },
       experimental: {
         nexum: {
           locale: {
@@ -247,17 +262,7 @@ export const Nexum = {
                 method: "POST",
                 body: JSON.stringify(input.name === undefined ? {} : { name: input.name }),
               }),
-            prompt: (input: { readonly sessionID: string } & NexumSessionPromptInput) =>
-              request<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/prompt`, {
-                method: "POST",
-                body: JSON.stringify({
-                  text: input.text,
-                  ...(input.skills ? { skills: input.skills } : {}),
-                  ...(input.attachments ? { attachments: input.attachments } : {}),
-                  ...(input.workflowId ? { workflowId: input.workflowId } : {}),
-                  ...(input.toolCatalog ? { toolCatalog: input.toolCatalog } : {}),
-                }),
-              }),
+            prompt: promptSession,
             continue: (input: { readonly sessionID: string; readonly workflowId?: string }) =>
               experimentalRequest<{ readonly status: "accepted" }>(`/session/${encodeURIComponent(input.sessionID)}/continue`, {
                 method: "POST",

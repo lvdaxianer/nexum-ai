@@ -441,6 +441,12 @@ export type NexumSessionPromptInput = {
   readonly toolCatalog?: NexumWorkflowToolCatalog
 }
 
+export type NexumSessionPromptResponse = {
+  readonly status: "accepted" | "completed" | "failed" | "cancelled"
+  readonly executionID?: string
+  readonly idempotent?: boolean
+}
+
 export type NexumSessionContinueInput = {
   readonly idempotencyKey?: string
   readonly workflowId?: string

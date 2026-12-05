@@ -8,9 +8,9 @@
 
 ## 2. Prompt idempotency
 
-- [ ] 2.1 在 `packages/nexum-server/test/server.test.ts` 和 `packages/nexum-core/test` 先添加 Prompt 响应丢失重试、相同 key 并发、相同 key 不同 payload、Runtime 重启后的失败测试；验证新测试在实现前按预期失败。
-- [ ] 2.2 修改 `packages/nexum-server/src/index.ts` 和 `packages/nexum-core/src/index.ts`，让 Prompt 在 admission 前 claim 幂等记录、预分配 execution ID，并在重复请求时返回原受理/终态结果；验证上述 Prompt 测试通过且不会追加重复 canonical user message。
-- [ ] 2.3 在 `packages/nexum-client/src/index.ts` 暴露 stable Prompt 幂等字段和执行身份，并更新客户端测试；验证 `packages/nexum-client` 的 SSE/Prompt/错误测试通过。
+- [x] 2.1 在 `packages/nexum-server/test/server.test.ts` 和 `packages/nexum-core/test` 先添加 Prompt 响应丢失重试、相同 key 并发、相同 key 不同 payload、Runtime 重启后的失败测试；验证新测试在实现前按预期失败。
+- [x] 2.2 修改 `packages/nexum-server/src/index.ts` 和 `packages/nexum-core/src/index.ts`，让 Prompt 在 admission 前 claim 幂等记录、预分配 execution ID，并在重复请求时返回原受理/终态结果；验证上述 Prompt 测试通过且不会追加重复 canonical user message。
+- [x] 2.3 在 `packages/nexum-client/src/index.ts` 暴露 stable Prompt 幂等字段和执行身份，并更新客户端测试；验证 `packages/nexum-client` 的 SSE/Prompt/错误测试通过。
 
 ## 3. Fork and Continue idempotency
 

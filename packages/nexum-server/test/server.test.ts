@@ -19,6 +19,7 @@ import {
 } from "@nexum/core"
 import { createNexumCodingLoop, createNexumPermissionBroker, createNexumSessionService } from "./test-ports.ts"
 import {
+  createFilePersistence,
   createFileInteractionStore,
   createFileSessionStore,
 } from "@nexum/persistence-file"
@@ -979,6 +980,165 @@ test("accepts repeated cancellation after the session reaches a terminal status"
   expect(response.status).toBe(200)
   expect(body.data).toEqual({ status: "cancelled", idempotent: true })
   expect(cancelled).toBe(false)
+})
+
+test("replays a Prompt admission for the same idempotency key", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-prompt-idempotency-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const persistence = createMemoryPersistence()
+  let starts = 0
+  let release!: () => void
+  const execution = new Promise<void>((resolve) => { release = resolve })
+  const server = await startNexumServer({
+    port: 0,
+    persistence,
+    sessionService,
+    codingLoop: {
+      start(input) {
+        starts += 1
+        return {
+          accepted: true,
+          admission: sessionService
+            .setStatus(input.sessionID, "running")
+            .then(() => persistence.messageStore.save(input.sessionID, [{ role: "user", content: input.text }]).then(() => sessionService.get(input.sessionID)))
+            .then((value) => value!),
+          promise: execution.then(() => sessionService.setStatus(input.sessionID, "completed")),
+        }
+      },
+      async run(input) {
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+
+  const request = () => fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "重复提交", idempotencyKey: "prompt_retry_001" }),
+  })
+  const [first, duplicate] = await Promise.all([request(), request()])
+  const firstBody = (await first.json()) as { data: { status: string; executionID: string } }
+  const duplicateBody = (await duplicate.json()) as { data: { status: string; executionID: string; idempotent?: boolean } }
+
+  expect(first.status).toBe(200)
+  expect(duplicate.status).toBe(200)
+  expect(firstBody.data.status).toBe("accepted")
+  expect(duplicateBody.data).toMatchObject({ status: "accepted", idempotent: true, executionID: firstBody.data.executionID })
+  expect(starts).toBe(1)
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await expect(persistence.messageStore.load(session.sessionID)).resolves.toEqual([{ role: "user", content: "重复提交" }])
+  await expect(persistence.idempotencyStore.get({ operation: "prompt", scope: `session:${session.sessionID}`, key: "prompt_retry_001" })).resolves.toMatchObject({ status: "completed" })
+})
+
+test("rejects a Prompt idempotency key reused with a different payload", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-prompt-idempotency-conflict-"))
+  temporaryDirectories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const server = await startNexumServer({
+    port: 0,
+    persistence: createMemoryPersistence(),
+    sessionService,
+    codingLoop: {
+      async run(input) {
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(server)
+
+  const send = (text: string) => fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text, idempotencyKey: "prompt_conflict_001" }),
+  })
+  expect((await send("第一份内容")).status).toBe(200)
+  const conflict = await send("第二份内容")
+
+  expect(conflict.status).toBe(409)
+  expect(await conflict.json()).toMatchObject({ errorCode: "NEXUM_IDEMPOTENCY_CONFLICT" })
+})
+
+test("replays a persisted Prompt idempotency record after Runtime restart", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "nexum-server-prompt-restart-workspace-"))
+  const dataDirectory = await mkdtemp(join(tmpdir(), "nexum-server-prompt-restart-data-"))
+  temporaryDirectories.push(workspace, dataDirectory)
+  const persistence = createFilePersistence({ dataDirectory })
+  const sessionService = createNexumSessionService({ store: persistence.sessionStore })
+  const session = await sessionService.create({ directory: workspace })
+  let firstStarts = 0
+  const firstServer = await startNexumServer({
+    port: 0,
+    persistence,
+    sessionService,
+    sessionTitleGenerator: { async generate() { return undefined } },
+    codingLoop: {
+      start(input) {
+        firstStarts += 1
+        return {
+          accepted: true,
+          admission: sessionService.setStatus(input.sessionID, "running"),
+          promise: new Promise<SessionRecord>(() => undefined),
+        }
+      },
+      async run(input) {
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  const firstResponse = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, firstServer.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "Runtime 崩溃前已受理", idempotencyKey: "prompt_restart_001" }),
+  })
+  const firstBody = (await firstResponse.json()) as { data: { executionID: string } }
+  await firstServer.stop(true)
+
+  let secondStarts = 0
+  const secondServer = await startNexumServer({
+    port: 0,
+    persistence,
+    sessionService,
+    sessionTitleGenerator: { async generate() { return undefined } },
+    codingLoop: {
+      start() {
+        secondStarts += 1
+        throw new Error("duplicate execution")
+      },
+      async run(input) {
+        return sessionService.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) {
+        return sessionService.setStatus(sessionID, "cancelled")
+      },
+    },
+  })
+  servers.push(secondServer)
+  const retry = await fetch(new URL(`/api/nexum/session/${session.sessionID}/prompt`, secondServer.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "Runtime 崩溃前已受理", idempotencyKey: "prompt_restart_001" }),
+  })
+  const retryBody = (await retry.json()) as { data: { executionID: string; idempotent: boolean } }
+
+  expect(firstResponse.status).toBe(200)
+  expect(firstStarts).toBe(1)
+  expect(retry.status).toBe(200)
+  expect(retryBody.data).toMatchObject({ executionID: firstBody.data.executionID, idempotent: true })
+  expect(secondStarts).toBe(0)
 })
 
 test("rejects a JSON prompt above the multimodal body limit before starting the coding loop", async () => {
