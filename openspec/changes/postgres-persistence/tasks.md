@@ -24,8 +24,8 @@
 
 ## 5. 并发验收与全量验证
 
-- [ ] 5.1 添加真实 PostgreSQL 50 Session 并发写入压测，覆盖 Session、消息、Execution、Interaction、Event 和 binding；验证无丢失、重复、跨 Session 污染、死锁或连接泄漏，并记录 P50/P95/P99 和连接池占用基线。
-- [ ] 5.2 运行 PostgreSQL 包 focused tests、相关 Application/Core tests、文档检查和仓库级 `bun run check`；完成 plan-implementation consistency、backend reliability、code-review-spec 和 per-task audit 证据。
+- [x] 5.1 添加真实 PostgreSQL 50 Session 并发写入压测，覆盖 Session、消息、Execution、Interaction、Event 和 binding；验证无丢失、重复、跨 Session 污染、死锁或连接泄漏，并记录 P50/P95/P99 和连接池占用基线。
+- [x] 5.2 运行 PostgreSQL 包 focused tests、相关 Application/Core tests、文档检查和仓库级 `bun run check`；完成 plan-implementation consistency、backend reliability、code-review-spec 和 per-task audit 证据。
 
 ## Workflow follow-up
 
