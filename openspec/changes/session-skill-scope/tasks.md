@@ -13,7 +13,7 @@
 
 ## 3. Application Runtime
 
-- [ ] 3.1 在 Application Runtime 注入 Session Skill binding Store，提供启用、禁用、列表和 digest reconcile 服务；验证两个 Session 的绑定互不影响，重启后下一次模型请求可恢复 Skill。
+- [x] 3.1 在 Application Runtime 注入 Session Skill binding Store，提供启用、禁用、列表和 digest reconcile 服务；验证两个 Session 的绑定互不影响，重启后下一次模型请求可恢复 Skill。
 - [ ] 3.2 将全局 Skill、Session Skill 和显式 Skill 合并到 Coding Loop，保持 Skill 正文不写入 canonical history，并让 Session Tool catalog 使用同一组有效 Skill；验证 Application integration tests 覆盖变更、失效和 Tool catalog。
 
 ## 4. Protocol and Controls

@@ -56,8 +56,11 @@ import { createNexumToolRegistry } from "./local-tools.ts"
 import { createNexumConfiguredAttachmentInterpreter, createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 import { createNexumSessionTitleGenerator } from "./session-title.ts"
 import { createNexumSessionToolRuntime, type NexumSessionToolRuntime } from "./session-tool-runtime.ts"
+import { createNexumSessionSkillRuntime, type NexumSessionSkillRuntime } from "./session-skill-runtime.ts"
 export { createNexumSessionToolRuntime } from "./session-tool-runtime.ts"
 export type { NexumSessionToolCatalog, NexumSessionToolRuntime, NexumSessionToolRuntimeOptions } from "./session-tool-runtime.ts"
+export { createNexumSessionSkillRuntime } from "./session-skill-runtime.ts"
+export type { NexumSessionSkillRuntime, NexumSessionSkillRuntimeOptions, NexumSessionSkillState } from "./session-skill-runtime.ts"
 import {
   createFilePersistence,
   createFilePermissionPolicyStore,
@@ -133,6 +136,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly skillInvocation?: NexumSkillInvocationPort
   readonly skillToolProviders?: readonly NexumSkillToolProvider[]
   readonly sessionToolRuntime?: NexumSessionToolRuntime
+  readonly sessionSkillRuntime?: NexumSessionSkillRuntime
   readonly host?: HostPort
   readonly sandbox?: NexumSandboxOptions
   readonly memory?: MemoryPort
@@ -169,6 +173,7 @@ export interface NexumDefaultRuntime extends NexumRuntime {
   readonly executionStore: NexumExecutionStore
   readonly localFunctions: NexumLocalFunctionRegistry
   readonly sessionToolRuntime: NexumSessionToolRuntime
+  readonly sessionSkillRuntime: NexumSessionSkillRuntime
   readonly mcpReady?: Promise<void>
   readonly mcpConfigStore?: McpServerConfigStore
   readonly persistence: NexumPersistence
@@ -230,6 +235,11 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     providers: options.skillToolProviders,
     globalTool: tools.port,
     events: eventHub,
+  })
+  const sessionSkillRuntime = options.sessionSkillRuntime ?? createNexumSessionSkillRuntime({
+    registry: skills,
+    store: persistence.sessionSkillBindingStore,
+    permission,
   })
   const sessionToolCatalog: NexumToolCatalogResolver = {
     resolve: async (input) => (await sessionToolRuntime.resolveCatalog(input)).definitions,
@@ -297,6 +307,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     executionStore,
     localFunctions,
     sessionToolRuntime,
+    sessionSkillRuntime,
     persistence,
     ...(mcpReady ? { mcpReady } : {}),
     ...(options.mcpConfigStore ? { mcpConfigStore: options.mcpConfigStore } : {}),
