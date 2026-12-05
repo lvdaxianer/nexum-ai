@@ -82,6 +82,7 @@ test("uses an injected persistence composition for embedded runtime stores", asy
   expect(runtime.interactionStore).toBe(persistence.interactionStore)
   expect(runtime.eventHub).toBe(persistence.eventHub)
   expect(runtime.modelConfig).toBe(persistence.modelConfig)
+  expect(runtime.sessionSkillRuntime).toBeDefined()
   await runtime.close()
 })
 
