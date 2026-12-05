@@ -9,3 +9,5 @@ export { createFileExecutionStore, createInMemoryExecutionStore, NexumExecutionS
 export type { FileExecutionStoreOptions } from "./execution-store.ts"
 export { createFileSessionToolBindingStore, createInMemorySessionToolBindingStore } from "./session-tool-binding-store.ts"
 export type { FileSessionToolBindingStoreOptions } from "./session-tool-binding-store.ts"
+export { createFileSessionSkillBindingStore, createInMemorySessionSkillBindingStore } from "./session-skill-binding-store.ts"
+export type { FileSessionSkillBindingStoreOptions } from "./session-skill-binding-store.ts"
