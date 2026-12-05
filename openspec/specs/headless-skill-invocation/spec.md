@@ -23,13 +23,6 @@ The Session prompt pipeline SHALL resolve ready Skills explicitly supplied by th
 - **THEN** the user message contains one Skill attachment with the matching ID and mention range
 - **AND** the model context contains the Skill instructions and the prompt text
 
-#### Scenario: Plain text does not activate a skill
-
-- **GIVEN** the prompt text contains `@metric-view-lifecycle` but the structured Skill list is empty
-- **WHEN** the prompt is admitted to a Session
-- **THEN** no Skill attachment or Skill activation event is produced
-- **AND** the model receives the text as ordinary user content
-
 #### Scenario: Session-enabled skill is attached
 
 - **GIVEN** `review` is enabled for Session A and the prompt contains no explicit Skill record
@@ -44,17 +37,24 @@ The Session prompt pipeline SHALL resolve ready Skills explicitly supplied by th
 - **THEN** the Skill instructions are injected once
 - **AND** the explicit mention metadata remains attached to the user message
 
-#### Scenario: Unknown selected skill is safe
+#### Scenario: Plain text does not activate a skill
 
-- **GIVEN** the structured Skill list contains `missing-skill`
+- **GIVEN** the prompt text contains `@metric-view-lifecycle` but the Skill is neither explicitly selected nor enabled for the Session
 - **WHEN** the prompt is admitted to a Session
-- **THEN** the request returns a stable not-found diagnostic
-- **AND** the coding loop does not execute tools for that request
+- **THEN** no Skill attachment or Skill activation event is produced
+- **AND** the model receives the text as ordinary user content
 
 #### Scenario: Unknown mention is safe
 
 - **GIVEN** the structured Skill list contains `missing-skill`
 - **WHEN** the prompt is admitted
+- **THEN** the request returns a stable not-found diagnostic
+- **AND** the coding loop does not execute tools for that request
+
+#### Scenario: Unknown selected skill is safe
+
+- **GIVEN** the structured Skill list contains `missing-skill`
+- **WHEN** the prompt is admitted to a Session
 - **THEN** the request returns a stable not-found diagnostic
 - **AND** the coding loop does not execute tools for that request
 
@@ -118,17 +118,17 @@ When a Skill is explicitly activated or resolved from the owning Session's enabl
 - **THEN** Session A records the Skill digest, Provider ID, and declared Tool names
 - **AND** the model catalog for Session A can resolve those Tools on demand
 
-#### Scenario: Activation does not eagerly load an unused provider
-
-- **GIVEN** a selected Skill declares a Provider with lazy loading
-- **WHEN** the Skill activation only injects Skill instructions
-- **THEN** the Provider loader is not called until the Session Tool is resolved
-
 #### Scenario: Enabled Skill restores declared tools
 
 - **GIVEN** Session A has a persisted enabled binding for a Skill declaring `dx_create_dip`
 - **WHEN** Session A starts its next model request
 - **THEN** the Session Tool catalog can resolve `dx_create_dip` without requiring a new explicit mention
+
+#### Scenario: Activation does not eagerly load an unused provider
+
+- **GIVEN** a selected Skill declares a Provider with lazy loading
+- **WHEN** the Skill activation only injects Skill instructions
+- **THEN** the Provider loader is not called until the Session Tool is resolved
 
 #### Scenario: Provider failure does not bypass Skill controls
 

@@ -35,15 +35,15 @@
 - **WHEN** Web/Server 创建本地 Runtime 且未显式传入自定义 Store
 - **THEN** 所有 Skill 注册和 Session Skill/Tool binding 状态使用同一个 SQLite 数据库文件
 
-#### Scenario: Runtime can use memory persistence
-
-- **WHEN** 调用方显式选择内存 Runtime
-- **THEN** 所有被 Runtime 使用的持久化能力在进程内可用，且不读写本地持久化文件或 SQLite 数据库
-
 #### Scenario: Web can replace persistence as a whole
 
 - **WHEN** Web Runtime 注入另一个实现完整 Persistence 组合的适配器
-- **THEN** 应用层只依赖持久化端口，不需要替换或修改 Core 的业务流程
+- **THEN** Application 只依赖持久化端口，不需要替换或修改 Core 的业务流程
+
+#### Scenario: Runtime can use memory persistence
+
+- **WHEN** 调用方显式选择内存 Runtime
+- **THEN** 所有被 Runtime 使用的 Skill 注册、Session Skill binding 和 Session Tool binding 能力在进程内可用，且不读写本地持久化文件或 SQLite 数据库
 
 ### Requirement: Session Skill binding persistence SHALL be adapter-neutral
 
@@ -129,15 +129,15 @@ Session Tool binding persistence SHALL be exposed as an abstract Port. Every ada
 
 SQLite 适配器 MUST 在数据库首次使用时初始化 Session Skill binding 所需结构，并在进程重启后从同一数据库文件恢复已提交的 binding 状态。
 
-#### Scenario: First use initializes the database
-
-- **WHEN** SQLite Runtime 使用一个不存在或尚未初始化的数据库文件启动
-- **THEN** 适配器创建所需结构并完成 Runtime 初始化，不要求用户手工执行数据库脚本
-
 #### Scenario: SQLite first use initializes Session Skill state
 
 - **WHEN** SQLite Runtime 使用一个不存在或尚未初始化的数据库文件启动
 - **THEN** Session Skill binding 能够写入和读取，不要求用户手工执行数据库脚本
+
+#### Scenario: First use initializes the database
+
+- **WHEN** SQLite Runtime 使用一个不存在或尚未初始化的数据库文件启动
+- **THEN** 适配器创建所需结构并完成 Runtime 初始化，不要求用户手工执行数据库脚本
 
 #### Scenario: SQLite restart recovers Session Skill state
 
