@@ -33,7 +33,11 @@ export {
   type NexumSessionToolBinding,
   type NexumSessionToolBindingStatus,
   type NexumSessionToolBindingStore,
+  type NexumSessionSkillBinding,
+  type NexumSessionSkillBindingStatus,
+  type NexumSessionSkillBindingStore,
 } from "./skill-registry.js"
+export { NEXUM_SESSION_SKILL_BINDING_STATUSES } from "./skill-registry.js"
 export { NexumSkillRegistryError } from "./skill-registry.js"
 export type { NexumSkillRegistryErrorCode } from "./skill-registry.js"
 import type { MessageStore } from "./message-store.js"
