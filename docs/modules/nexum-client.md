@@ -30,6 +30,9 @@ path) and an optional `fetch` implementation for SSR, tests, or a host runtime.
 | `session.continue(input)` | `sessionID` | none | Continue recoverable work |
 | `session.cancel(input)` | `sessionID` | none | Cancel the current run |
 | `session.events(input, options)` | `sessionID` | `afterSequence`, `signal` | Subscribe to SSE |
+| `session.skills.list(input)` | `sessionID` | none | Read Session Skill binding status and safe Skill summaries |
+| `session.skills.enable(input)` | `sessionID`, `skillID` | none | Enable a ready global Skill for this Session |
+| `session.skills.disable(input)` | `sessionID`, `skillID` | none | Remove the Skill binding from this Session |
 
 The current protocol exposes these methods under
 `client.experimental.nexum.session`. `session.id` becomes the `sessionID` for
@@ -82,7 +85,8 @@ former is a Runtime instruction; the latter is the user's current task.
 | Permission | `session.permission.list/reply()` | Read pending requests and submit decisions |
 | Permission policy | `experimental.nexum.permissionPolicy.list/create/update/remove()` | Manage policy rules |
 | Question | `session.question.list/reply/cancel()` | Read, answer, or cancel Questions |
-| Skill | `experimental.nexum.skill.list/detail/register/refresh/validate/unregister/remove()` | Discover, unregister, or remove Skills |
+| Skill | `experimental.nexum.skill.list/detail/register/refresh/validate/unregister/remove()` | Manage global Skill sources |
+| Session Skill | `experimental.nexum.session.skills.list/enable/disable()` | Manage only the selected Session's Skill bindings |
 
 JSON requests use `Accept: application/json` and `Content-Type:
 application/json`; SSE uses `Accept: text/event-stream`. Client errors expose a

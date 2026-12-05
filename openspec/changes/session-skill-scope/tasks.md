@@ -23,7 +23,7 @@
 
 ## 5. Documentation and Integration
 
-- [ ] 5.1 更新中英文 Skill 能力、Persistence、Application、Server/Client 和 Session 文档，明确全局 Skill、Session Skill、抽象 Persistence Port、适配器覆盖范围及“不保存源文本/凭据”边界；验证文档链接、示例和 OpenSpec 描述一致。
+- [x] 5.1 更新中英文 Skill 能力、Persistence、Application、Server/Client 和 Session 文档，明确全局 Skill、Session Skill、抽象 Persistence Port、适配器覆盖范围及“不保存源文本/凭据”边界；验证文档链接、示例和 OpenSpec 描述一致。
 - [ ] 5.2 运行 OpenSpec strict validation、受影响包 focused tests/typechecks、仓库 `bun run check`，完成计划一致性审计和代码审查；验证所有任务、验收标准和适配器实现均有证据。
 
 ## Workflow follow-up

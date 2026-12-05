@@ -58,6 +58,9 @@ const session = await client.experimental.nexum.session.create({
 | `session.continue(input)`        | `sessionID`         | 无                              | 继续可恢复的上下文；实验性接口                           |
 | `session.cancel(input)`          | `sessionID`         | 无                              | 取消当前运行                                             |
 | `session.events(input, options)` | `sessionID`         | `afterSequence`、`signal`       | 订阅 SSE 事件                                            |
+| `session.skills.list(input)`     | `sessionID`         | 无                              | 查询当前 Session 的 Skill binding 状态和安全摘要          |
+| `session.skills.enable(input)`   | `sessionID`、`skillID` | 无                           | 为当前 Session 启用一个全局 ready Skill                  |
+| `session.skills.disable(input)`  | `sessionID`、`skillID` | 无                           | 删除当前 Session 的 Skill binding                         |
 
 `session.id` 是 `create()` 和 `list()` 返回的字段；Client 方法的输入字段叫 `sessionID`，调用方需要显式传入它。`session.prompt({ text })` 的 `text` 是用户本轮输入，默认角色提示词通过 `client.experimental.nexum.rolePrompt.update({ prompt })` 单独配置。
 
@@ -112,7 +115,8 @@ if (selectedSessionID) {
 | Permission        | `session.permission.list/reply()`                                  | 查询待处理权限并提交决定                                                   |
 | Permission Policy | `experimental.nexum.permissionPolicy.list/create/update/remove()`  | 查询和管理全局或 Session 级权限策略规则                                    |
 | Question          | `session.question.list/reply/cancel()`                             | 查询问题、提交答案或取消问题                                               |
-| Skill             | `experimental.nexum.skill.list/detail/register/refresh/validate/unregister/remove()` | 发现、校验、取消注册或删除 Skill 源目录                         |
+| Skill             | `experimental.nexum.skill.list/detail/register/refresh/validate/unregister/remove()` | 管理全局 Skill 源目录                         |
+| Session Skill     | `experimental.nexum.session.skills.list/enable/disable()` | 只管理当前 Session 的 Skill binding |
 
 具体 URL、请求字段和响应状态见 [`apis/nexum.md`](../../../apis/zh-CN/nexum.md)。
 

@@ -46,14 +46,21 @@ const persistence = await createPostgresPersistence({
 | `nexum_event_sequence` | 按 Session 分配事件序号 |
 | `nexum_event` | 持久化事件历史和游标 replay |
 | `nexum_session_tool_binding` | Session Tool 元数据和 revision |
+| `nexum_session_skill_binding` | Session Skill binding 元数据：Session、Skill、digest、状态和更新时间 |
 | `nexum_record` | 受控 JSONB 低频配置和 Memory 记录 |
 
 `nexum_record` 用于模型配置、角色提示词、权限策略、Memory、Skill 注册、locale 和 MCP Server 配置。模型密钥使用 `credentialRef` 或外部凭据端口；MCP OAuth 凭据属于独立安全边界，普通配置读取、事件、HTTP 响应和日志都不得返回明文。
 
-本次变更不新增会话级 Skill 表。现有 Session Tool binding 仍是适配器无关的边界，不保存可执行函数、连接对象或凭据。
+Session Skill 表是 Core `NexumSessionSkillBindingStore` Port 在适配器中的表
+示。它不保存 Skill 原文、可执行函数、连接对象或凭据。本包当前仍是
+not-ready 骨架：已公开 schema 和 Port 组合契约，但在 PostgreSQL 适配器真正
+实现前，运行时调用会稳定返回 `not_ready`。
 
 ## 删除、备份和迁移边界
 
-删除 Session 时，在一个数据库事务中清理相关热路径行和记录。PostgreSQL 备份或 PITR 必须包含全部 `nexum_*` 表及 `nexum_schema_migrations`。适配器不会自动迁移已有 SQLite 文件，也不允许手工编辑或降级 migration。
+删除 Session 时，在一个数据库事务中清理相关热路径行（包括
+`nexum_session_skill_binding`）和记录。PostgreSQL 备份或 PITR 必须包含全部
+`nexum_*` 表及 `nexum_schema_migrations`。适配器不会自动迁移已有 SQLite
+文件，也不允许手工编辑或降级 migration。
 
 具体运行清单见源码包 [`packages/nexum-persistence-postgres/README.md`](../../../packages/nexum-persistence-postgres/README.md)，实现契约见 OpenSpec design。

@@ -75,6 +75,21 @@ for await (const event of client.experimental.nexum.session.events({
 | `cancel(input)`          | `sessionID` 必填                                       | `{ status: "cancelled" }`   | 取消当前运行和待处理交互                          |
 | `events(input, options)` | `sessionID` 必填；`afterSequence`、`signal` 可选       | `AsyncIterable<NexumEvent>` | 订阅实时事件，并支持断线续订                      |
 
+### Session Skill binding
+
+Session Skill binding 同样以 Session 为边界，但与全局 Skill 注册分离：
+
+| 方法 | 参数 | 返回值 | 用途 |
+| --- | --- | --- | --- |
+| `skills.list({ sessionID })` | `sessionID` | `NexumSessionSkill[]` | 查询 binding 状态和安全 Skill 摘要 |
+| `skills.enable({ sessionID, skillID })` | `sessionID`、`skillID` | `NexumSessionSkill` | 经过 `skill.use` 权限后，启用全局 ready Skill |
+| `skills.disable({ sessionID, skillID })` | `sessionID`、`skillID` | `{ skillID, disabled: true }` | 只删除当前 Session 的 binding |
+
+启用后的 binding 会在下一次模型请求前自动 reconcile。它不会写入
+canonical history，元数据也不包含 Skill 原文、可执行函数、连接对象或
+凭据。全局 Skill 缺失或不是 ready 时，binding 返回 `unavailable` 并跳过
+调用；其他 Session 不受影响。
+
 调用 `fork()` 会从源 Session 创建新的独立会话。返回值中的 `data.id`
 （或 Client 解包后的 `id`）就是新会话 ID；后续使用该 ID 调用
 `state`、`messages`、`events` 和 `prompt`。每次成功调用都会生成

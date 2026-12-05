@@ -56,7 +56,21 @@ of storage and runtime composition.
 | Prompt/Continue/Cancel | Start, resume, or cancel a run |
 | Events | Deliver ordered Session events over SSE |
 | Permission/Question | Expose pending items and replies |
-| Skill | Expose discovery, registration, refresh, validation, and removal |
+| Skill | Expose global discovery, registration, refresh, validation, removal, and per-Session list/enable/disable |
+
+Session Skill routes operate on the selected Session only:
+
+```text
+GET    /api/nexum/session/{sessionID}/skills
+PUT    /api/nexum/session/{sessionID}/skills/{skillID}
+DELETE /api/nexum/session/{sessionID}/skills/{skillID}
+```
+
+The enable route reuses the Application `skill.use` permission boundary and
+returns safe Skill metadata with the binding status. Server never returns Skill
+source text or credentials. A binding is not a global registration: deleting a
+Session removes its binding, while the global Skill remains available to other
+Sessions.
 
 When a capability is loaded asynchronously, Server returns what is available
 now. Client code should refresh the matching list or item when its update event
