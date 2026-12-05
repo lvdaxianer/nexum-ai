@@ -61,6 +61,19 @@
 
 每个 API 参数都应该说明：类型、是否必填、用途、默认值、数据来源、返回值和常见错误。用户安装的是唯一公共包 `nexum-ai`；文档中的 `@nexum/*` 只表示仓库内部源码包，不是独立安装命令。
 
+## 持久化适配器怎么选
+
+Nexum 将 Persistence 契约和具体存储适配器分开，在 Application Runtime 边界选择实现：
+
+| 适配器 | 重启恢复 | 并发与部署 | 存储创建方式 | 推荐场景 |
+| --- | --- | --- | --- | --- |
+| [Memory](modules/nexum-persistence-memory.md) | 不支持 | 进程内 | 不创建外部存储 | 嵌入调用和快速测试 |
+| [File](modules/nexum-persistence-file.md) | 支持 | 单进程/本机 | 首次写入时创建 JSON 文件 | CLI、桌面端和本地工具 |
+| [SQLite](modules/nexum-persistence-sqlite.md) | 支持 | 单个 Server 进程，事务化本地存储 | 启动时创建数据库文件和 Schema | 本地 Web/Server 和重启恢复 |
+| [PostgreSQL](modules/nexum-persistence-postgres.md) | 计划支持 | 有界连接池，面向多个并发 Session | 启动时通过 migration 创建 `nexum_*` 表 | 生产 Server；当前为实现预览 |
+
+PostgreSQL 由用户准备数据库、schema 和账号，Nexum 在启动时创建和升级自己的表。PostgreSQL 适配器尚未作为公共 subpath 发布，当前文档是实现约定；Runtime 组合完成后再开放正式入口。
+
 ## HTTP / SSE 协议
 
 需要从其他语言、Web 前端或自定义客户端接入时，查看 [Nexum Runtime API](../../apis/zh-CN/nexum.md)。这里记录完整的 HTTP 方法、URL、请求参数、响应结构、错误码、认证和 SSE 事件。
@@ -72,6 +85,7 @@
 | 只想在自己的程序里嵌入 Agent  | `nexum-ai/application` + `createEmbeddedRuntime`       |
 | 需要本地保存 Session          | `nexum-ai/application` + `createLocalRuntime`          |
 | 需要 SQLite 和重启恢复        | `nexum-ai/application` + `createSqliteRuntime`         |
+| 需要生产 PostgreSQL 持久化    | [PostgreSQL 适配器文档](modules/nexum-persistence-postgres.md)（实现中） |
 | 想提供 HTTP/SSE 服务          | `nexum-ai/server`                                      |
 | 想从 Web 或桌面端调用 Runtime | `nexum-ai/client`                                      |
 | 想替换模型                    | `nexum-ai/core` 的 `ModelPort` + `nexum-ai/integrations`  |
