@@ -12,7 +12,7 @@
 - Nexum 表由适配器在 Runtime 启动时自动创建和迁移，用户不需要手工执行建表 SQL。
 - migration 必须幂等；已执行版本不会重复执行，数据库版本高于适配器支持版本时拒绝启动。
 - 连接池按 Runtime 创建，不按 Session 创建；50 个并发 Session 共享有界连接池。
-- 本次不新增“会话级 Skill”配置表；现有 Session Tool binding 只保存工具元数据，不保存执行函数、连接对象或凭据。
+- Session Skill binding 使用独立的 `nexum_session_skill_binding` 表保存安全元数据；Session Tool binding 仍只保存工具元数据，不保存执行函数、连接对象或凭据。当前仓库的 PostgreSQL 适配器仍是 not-ready 骨架，但已公开该 Store Port 和 schema 契约，运行时调用会返回稳定的 `not_ready` 错误。
 
 ## 连接配置
 
@@ -71,13 +71,14 @@ NEXUM_TEST_POSTGRES_URL='postgresql://nexum_test:<password>@127.0.0.1:5432/nexum
 | `nexum_event_sequence` | 每个 Session 的事件序号分配行 | 只锁定当前 Session，不使用全局序号锁 |
 | `nexum_event` | 事件历史和 replay 数据 | `(session_id, sequence)` 与 `event_id` 唯一 |
 | `nexum_session_tool_binding` | Session 当前 Tool binding 元数据 | 不保存可执行函数、连接对象或凭据 |
+| `nexum_session_skill_binding` | Session 当前 Skill binding 元数据 | 只保存 Session ID、Skill ID、digest、状态和更新时间；不保存 Skill 源文本或凭据 |
 | `nexum_record` | 低频、结构变化较多的 JSONB 记录 | 通过固定 namespace 和读取上限控制范围 |
 
 `nexum_record` 的 namespace 用于 Model Config、Role Prompt、Permission Policy、Memory、Skill Registration、Locale 和 MCP Server 配置。模型密钥使用 `credentialRef` 或外部凭据端口；MCP OAuth 凭据必须走独立凭据边界，普通配置读取、事件、HTTP 响应和日志不得返回明文。
 
 ### Session 删除
 
-删除 Session 时，适配器在一个数据库事务中清理 Session、消息、交互、执行、事件序号、事件、Session Tool binding 以及属于该 Session 的记录。事务失败则整体回滚，其他 Session 不受影响。
+删除 Session 时，适配器在一个数据库事务中清理 Session、消息、交互、执行、事件序号、事件、Session Tool binding、Session Skill binding 以及属于该 Session 的记录。事务失败则整体回滚，其他 Session 不受影响。
 
 ## 启动、迁移和关闭顺序
 
@@ -85,7 +86,7 @@ NEXUM_TEST_POSTGRES_URL='postgresql://nexum_test:<password>@127.0.0.1:5432/nexum
 2. 执行 `SELECT 1` 等连接检查；失败则 Runtime 启动失败。
 3. 获取 migration 锁，校验已执行 migration 的版本和 checksum。
 4. 在事务中创建或升级 Nexum 表、约束和索引。
-5. 释放 migration 锁，组装所有 `NexumPersistence` Store。
+5. 释放 migration 锁，组装所有 `NexumPersistence` Store，包括 Session Skill binding Store。
 6. Runtime 关闭时停止接收新数据库操作，等待有限时间内的进行中操作，再关闭连接池。
 
 Migration 不删除用户数据，不把 SQLite 文件自动迁移到 PostgreSQL，也不在事务中执行模型调用、工具调用或网络请求。
