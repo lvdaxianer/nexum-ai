@@ -5,6 +5,12 @@ export type { PostgresPersistenceOptions } from "./composition.ts"
 export { createPostgresDatabase } from "./database.ts"
 export type { PostgresDatabase, PostgresDatabaseOptions, PostgresTransaction } from "./database.ts"
 export { migratePostgresDatabase, POSTGRES_SCHEMA_VERSION } from "./migrations.ts"
+export {
+  createPostgresExecutionStore,
+  createPostgresInteractionStore,
+  createPostgresMessageStore,
+  createPostgresSessionStore,
+} from "./stores.ts"
 export { NexumPostgresPersistenceError } from "./errors.ts"
 export type { NexumPostgresPersistenceErrorCode } from "./errors.ts"
 export { createPostgresSessionSkillBindingStore } from "./session-skill-binding-store.ts"

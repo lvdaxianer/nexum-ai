@@ -12,6 +12,9 @@ export type NexumPostgresPersistenceErrorCode =
   | "schema_unsupported"
   | "schema_checksum_mismatch"
   | "migration_failed"
+  | "invalid_payload"
+  | "not_found"
+  | "record_limit"
   | "not_ready"
 
 /**
