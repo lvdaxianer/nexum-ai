@@ -41,6 +41,7 @@ import {
   type NexumModelProbePort,
   type NexumProviderCatalogPort,
   type NexumSessionService,
+  type NexumSessionSkillBindingStore,
   type SessionRecord,
   type SessionStore,
   type NexumSkillInvocationPort,
@@ -300,6 +301,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   await runtime.mcpReady
   const skillInvocation = runtime.skillInvocation
   const sessionSkillRuntime = runtime.sessionSkillRuntime
+  const sessionSkillBindingStore = runtime.persistence.sessionSkillBindingStore
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS
   const codingLoop = runtime.codingLoop
   const sessionTitleGenerator = options.sessionTitleGenerator ?? runtime.sessionTitleGenerator
@@ -345,6 +347,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   skillRegistry,
                   skillInvocation,
                   sessionSkillRuntime,
+                  sessionSkillBindingStore,
                   mcp,
                   mcpOAuth,
                   mcpConfigStore,
@@ -478,6 +481,7 @@ async function handleRequest(
   skillRegistry?: NexumSkillRegistry,
   skillInvocation?: NexumSkillInvocationPort,
   sessionSkillRuntime?: NexumSessionSkillRuntime,
+  sessionSkillBindingStore?: NexumSessionSkillBindingStore,
   mcp?: McpPort,
   mcpOAuth?: McpOAuthControlPort,
   mcpConfigStore?: McpServerConfigStore,
@@ -622,7 +626,7 @@ async function handleRequest(
     if (request.method === "DELETE") {
       return deleteSession(
         request,
-        { sessionID, messageStore, interactionStore, eventHub, sessionService },
+        { sessionID, messageStore, interactionStore, eventHub, sessionService, sessionSkillBindingStore },
         traceId,
         requestId,
         logger,
@@ -3046,6 +3050,7 @@ type NexumSessionDeleteInput = {
   readonly interactionStore?: NexumInteractionStore
   readonly eventHub: NexumEventHub
   readonly sessionService: NexumSessionService
+  readonly sessionSkillBindingStore?: NexumSessionSkillBindingStore
 }
 
 /**
@@ -3069,6 +3074,7 @@ async function deleteSession(
       await input.messageStore.delete(input.sessionID)
       await input.interactionStore?.deleteSession(input.sessionID)
       await input.eventHub.delete(input.sessionID)
+      await input.sessionSkillBindingStore?.delete(input.sessionID)
     })
     return jsonResponse({ data: { id: input.sessionID, deleted: true } }, traceId)
   } catch (error) {

@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createNexumEventHub, createNexumSkillRegistry } from "@nexum/application"
+import { createEmbeddedRuntime, createNexumEventHub, createNexumSkillRegistry } from "@nexum/application"
+import { createMemoryPersistence } from "@nexum/persistence-memory"
 import { createNexumPermissionBroker, createNexumSessionService } from "./test-ports.ts"
 import { startNexumServer, type NexumServer } from "../src/index.ts"
 
@@ -144,6 +145,37 @@ test("unregisters an external Skill without deleting its source", async () => {
   expect(response.status).toBe(200)
   expect(await response.json()).toMatchObject({ data: { id: "external-skill", deleted: true } })
   expect(await Bun.file(join(skillRoot, "SKILL.md")).exists()).toBe(true)
+})
+
+test("deletes Session Skill bindings with a non-SQLite Session", async () => {
+  const root = await mkdtemp(join(tmpdir(), "nexum-session-skill-delete-"))
+  temporaryDirectories.push(root)
+  const skillRoot = join(root, "deletable-skill")
+  await mkdir(skillRoot)
+  await writeFile(join(skillRoot, "SKILL.md"), "---\nname: deletable-skill\ndescription: delete\n---\n\n# Delete\n")
+  const registry = createNexumSkillRegistry({ roots: [root], filePath: join(root, ".nexum", "skills.json") })
+  await registry.refresh()
+  const permission = createNexumPermissionBroker()
+  const runtime = createEmbeddedRuntime({
+    persistence: createMemoryPersistence(),
+    skillRegistry: registry,
+    permissionBroker: permission,
+  })
+  const session = await runtime.sessionService.create({ directory: root })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+
+  const enableRequest = fetch(new URL(`/api/nexum/session/${session.sessionID}/skills/deletable-skill`, server.url), { method: "PUT", body: "{}" })
+  while ((await permission.list(session.sessionID)).length === 0) await Bun.sleep(1)
+  const pending = (await permission.list(session.sessionID))[0]!
+  await permission.reply({ sessionID: session.sessionID, requestID: pending.id, decision: "allow_once" })
+  expect((await enableRequest).status).toBe(200)
+  expect(await runtime.persistence.sessionSkillBindingStore.list(session.sessionID)).toHaveLength(1)
+
+  const deleted = await fetch(new URL(`/api/nexum/session/${session.sessionID}`, server.url), { method: "DELETE" })
+
+  expect(deleted.status).toBe(200)
+  expect(await runtime.persistence.sessionSkillBindingStore.list(session.sessionID)).toEqual([])
 })
 
 test("keeps a built-in registration when source deletion fails", async () => {
