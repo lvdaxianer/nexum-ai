@@ -1,4 +1,4 @@
-import { createSqliteRuntime } from "@nexum/application"
+import { createPostgresRuntime, createSqliteRuntime } from "@nexum/application"
 import { startNexumServer } from "@nexum/server"
 import { resolve } from "node:path"
 
@@ -6,7 +6,9 @@ const dataDirectory = process.env.NEXUM_TEST_DATA_DIR ?? resolve(import.meta.dir
 const workbenchDirectory = resolve(import.meta.dir, "..")
 const UI_PORT = 11111
 const UI_ORIGINS = [`http://127.0.0.1:${UI_PORT}`, `http://localhost:${UI_PORT}`]
-const runtime = await createSqliteRuntime({ databasePath: resolve(dataDirectory, "nexum.db") })
+const runtime = process.env.NEXUM_PERSISTENCE === "postgres" || process.env.NEXUM_POSTGRES_URL
+  ? await createPostgresRuntime({ databaseUrl: process.env.NEXUM_POSTGRES_URL })
+  : await createSqliteRuntime({ databasePath: resolve(dataDirectory, "nexum.db") })
 const server = await startNexumServer({
   port: 4097,
   runtime,
