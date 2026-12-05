@@ -286,6 +286,33 @@ test("stops SSE consumption when the event sequence has a gap", async () => {
   await expect(consume()).rejects.toMatchObject({ code: "NEXUM_EVENT_GAP" } satisfies Partial<NexumClientError>)
 })
 
+test("resumes SSE consumption after the caller rebuilds state and history on a gap", async () => {
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => new Response(
+      `data: ${JSON.stringify({ eventID: "event_3", runID: "run_001", type: "session.completed", sessionID: "session_001", sequence: 3 })}\n\n`,
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  })
+
+  const recovered: Array<{ expectedSequence: number; receivedSequence: number }> = []
+  const events = []
+  for await (const event of client.experimental.nexum.session.events(
+    { sessionID: "session_001" },
+    {
+      onGap: async (input) => {
+        recovered.push(input)
+        return 2
+      },
+    },
+  )) {
+    events.push(event)
+  }
+
+  expect(recovered).toEqual([{ sessionID: "session_001", expectedSequence: 1, receivedSequence: 3 }])
+  expect(events.map((event) => event.sequence)).toEqual([3])
+})
+
 test("returns a stable transport error after bounded SSE reconnects", async () => {
   const client = Nexum.make({
     baseUrl: "http://nexum.test",

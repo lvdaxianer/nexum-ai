@@ -26,9 +26,11 @@ await client.experimental.nexum.session.prompt({
 
 ## Session API
 
-Session lifecycle and chat methods are under `client.nexum.session` in the
-current protocol version. The previous `client.experimental.nexum.session`
-paths remain compatibility aliases for messages, continue, and fork.
+Stable chat admission methods are under `client.session` in the current
+protocol version: `prompt`, `messages`, `continue`, `fork`, and `model`. Session
+lifecycle, state, events, Permission/Question, and other management methods
+remain under `client.experimental.nexum.session`; their HTTP routes are stable
+under `/api/nexum`.
 
 | Method | Required input | Result | Use |
 | --- | --- | --- | --- |
@@ -120,11 +122,11 @@ confirms removal.
 | `cancel()` | Stop the active run or pending interaction | `sessionID` |
 | `events()` | Receive and resume live events | `sessionID`, optional `afterSequence`, `signal` |
 
-The API entry point is `client.nexum.session`; the experimental namespace is
-kept only as a compatibility alias. The browser stores the returned `id`; it
-never invents an ID or reads the SQLite file. The `name` is only a display
-label. The `directory` is validated on the Server host and is not a
-browser-local file path.
+The stable chat entry point is `client.session`; lifecycle and event methods
+are currently exposed under `client.experimental.nexum.session`. The browser
+stores the returned `id`; it never invents an ID or reads the SQLite file. The
+`name` is only a display label. The `directory` is validated on the Server
+host and is not a browser-local file path.
 
 ## Create, list, and switch
 

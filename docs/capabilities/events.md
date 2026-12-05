@@ -31,9 +31,9 @@ matching Session list item by ID and must not render this event as chat content.
 ## Subscribe and resume
 
 ```ts
-const state = await client.nexum.session.state({ sessionID })
+const state = await client.experimental.nexum.session.state({ sessionID })
 
-for await (const event of client.nexum.session.events(
+for await (const event of client.experimental.nexum.session.events(
   { sessionID },
   { afterSequence: state.lastSequence },
 )) {

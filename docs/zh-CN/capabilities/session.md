@@ -56,8 +56,7 @@ for await (const event of client.experimental.nexum.session.events({
 
 ## 3. Session API 查询
 
-当前会话和聊天 Client 方法位于 `client.nexum.session`。旧的
-`client.experimental.nexum.session` 仍为 messages、continue、fork 保留兼容别名；新集成应使用 stable 命名空间。HTTP/SSE 调用方可以在 [Nexum Runtime API](../../../apis/zh-CN/nexum.md) 中查询对应的 URL、请求体、响应和错误码。
+当前 stable 聊天 admission 方法位于 `client.session`：`prompt`、`messages`、`continue`、`fork` 和 `model`。Session 生命周期、state、events、Permission/Question 及其他管理方法仍位于 `client.experimental.nexum.session`；对应 HTTP 路由已经稳定在 `/api/nexum`。HTTP/SSE 调用方可以在 [Nexum Runtime API](../../../apis/zh-CN/nexum.md) 中查询对应的 URL、请求体、响应和错误码。
 
 如果页面需要显示会话列表，先调用 `list()`；用户点击某个会话后，把返回的 `id` 保存为当前 `sessionID`，再交给 [ChatSurface](../modules/nexum-chat-surface.md) 或自定义聊天页面。不要把 `name` 当作唯一标识，切换和后续请求都使用 `id`。
 
