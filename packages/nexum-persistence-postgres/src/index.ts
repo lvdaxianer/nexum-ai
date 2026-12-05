@@ -3,6 +3,7 @@
 export { createPostgresPersistence } from "./composition.ts"
 export type { PostgresPersistence, PostgresPersistenceOptions } from "./composition.ts"
 export { createPostgresDatabase } from "./database.ts"
+export { createPostgresIdempotencyStore } from "./idempotency-store.ts"
 export type { PostgresDatabase, PostgresDatabaseOptions, PostgresTransaction } from "./database.ts"
 export { migratePostgresDatabase, POSTGRES_SCHEMA_VERSION } from "./migrations.ts"
 export { createPostgresEventHub } from "./events.ts"

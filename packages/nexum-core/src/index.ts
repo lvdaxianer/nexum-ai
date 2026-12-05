@@ -58,6 +58,15 @@ export type {
   NexumLocalFunctionProvider,
 } from "./local-function.js"
 import type { NexumRolePromptStore } from "./role-prompt.js"
+export {
+  type NexumIdempotencyClaimInput,
+  type NexumIdempotencyClaimResult,
+  type NexumIdempotencyOperation,
+  type NexumIdempotencyRecord,
+  type NexumIdempotencySettleInput,
+  type NexumIdempotencyStatus,
+  type NexumIdempotencyStore,
+} from "./idempotency-store.js"
 import { createNexumPromptProfile } from "./language.js"
 import type { NexumLocaleStore, NexumPromptProfile } from "./language.js"
 import type { NexumHostRisk } from "./host.js"
@@ -66,6 +75,12 @@ import type {
 } from "./attachment-interpreter.js"
 import { NexumAttachmentInterpretationError } from "./attachment-interpreter.js"
 import { NexumModelResolutionError } from "./model-resolver.js"
+export type { NexumModelSnapshot, NexumModelSnapshotPort } from "./model-snapshot.js"
+export type {
+  NexumInteractionRecoveryPort,
+  NexumInteractionRecoveryRecord,
+  NexumInteractionRecoveryStatus,
+} from "./interaction-recovery.js"
 
 const NEXUM_LANGUAGE_PROFILE_SOURCE_ID = "runtime:language-profile"
 const MAX_SESSION_PROMPT_LENGTH = 32_000

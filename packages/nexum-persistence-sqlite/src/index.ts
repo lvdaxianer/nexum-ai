@@ -11,6 +11,7 @@ export type { NexumSqliteEventHub } from "./events.ts"
 export { createSqliteLocaleStore } from "./locale-store.ts"
 export {
   createSqliteExecutionStore,
+  createSqliteIdempotencyStore,
   createSqliteInteractionStore,
   createSqliteMcpCredentialStore,
   createSqliteMcpServerConfigStore,

@@ -4,6 +4,7 @@ import { openNexumSqliteDatabase, type NexumSqliteDatabase } from "./database.ts
 import { createSqliteEventHub } from "./events.ts"
 import {
   createSqliteInteractionStore,
+  createSqliteIdempotencyStore,
   createSqliteExecutionStore,
   createSqliteMcpCredentialStore,
   createSqliteMcpServerConfigStore,
@@ -40,6 +41,7 @@ function composeSqlitePersistence(database: NexumSqliteDatabase, initialLocale: 
     databasePath: database.databasePath,
     close: database.close,
     executionStore: createSqliteExecutionStore(database.database),
+    idempotencyStore: createSqliteIdempotencyStore(database.database),
     sessionStore: createSqliteSessionStore(database.database),
     localeStore: createSqliteLocaleStore(database.database, initialLocale),
     messageStore: createSqliteMessageStore(database.database),

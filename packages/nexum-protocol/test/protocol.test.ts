@@ -7,6 +7,9 @@ import {
   NEXUM_INVALID_LOCALE,
   NEXUM_PROTOCOL_VERSION,
   NEXUM_SUPPORTED_LOCALES,
+  NEXUM_IDEMPOTENCY_CONFLICT,
+  NEXUM_EVENT_CURSOR_EXPIRED,
+  NEXUM_INTERACTION_RECOVERY_REQUIRED,
 } from "../src/index.ts"
 import type {
   NexumEvent,
@@ -29,6 +32,10 @@ import type {
   NexumSessionSkill,
   NexumTextEventData,
   NexumThinkingEventData,
+  NexumIdempotencyRecord,
+  NexumModelSnapshot,
+  NexumInteractionRecoveryStatus,
+  NexumEventCursor,
 } from "../src/index.ts"
 
 test("uses Nexum protocol identity and API boundary", () => {
@@ -38,6 +45,38 @@ test("uses Nexum protocol identity and API boundary", () => {
   expect(NEXUM_DEFAULT_LOCALE).toBe("zh-CN")
   expect(NEXUM_SUPPORTED_LOCALES).toEqual(["zh-CN", "en-US", "ja-JP"])
   expect(NEXUM_INVALID_LOCALE).toBe("NEXUM_INVALID_LOCALE")
+})
+
+test("types chat runtime recovery contracts", () => {
+  const snapshot: NexumModelSnapshot = {
+    modelID: "model-primary",
+    kind: "llm",
+    capabilities: ["text", "streaming"],
+    configDigest: "sha256:model-config",
+  }
+  const idempotency: NexumIdempotencyRecord = {
+    operation: "prompt",
+    scope: "session:session_001",
+    key: "prompt_001",
+    requestHash: "sha256:prompt",
+    status: "accepted",
+    executionID: "run_001",
+    createdAt: "2026-12-05T00:00:00.000Z",
+    updatedAt: "2026-12-05T00:00:01.000Z",
+  }
+  const cursor: NexumEventCursor = {
+    oldestSequence: 10,
+    latestSequence: 20,
+  }
+  const interactionStatus: NexumInteractionRecoveryStatus = "recovery_required"
+
+  expect(snapshot.capabilities).toContain("text")
+  expect(idempotency.status).toBe("accepted")
+  expect(cursor.latestSequence).toBeGreaterThan(cursor.oldestSequence)
+  expect(interactionStatus).toBe("recovery_required")
+  expect(NEXUM_IDEMPOTENCY_CONFLICT).toBe("NEXUM_IDEMPOTENCY_CONFLICT")
+  expect(NEXUM_EVENT_CURSOR_EXPIRED).toBe("NEXUM_EVENT_CURSOR_EXPIRED")
+  expect(NEXUM_INTERACTION_RECOVERY_REQUIRED).toBe("NEXUM_INTERACTION_RECOVERY_REQUIRED")
 })
 
 test("exposes Session Skill binding metadata without Skill source content", () => {

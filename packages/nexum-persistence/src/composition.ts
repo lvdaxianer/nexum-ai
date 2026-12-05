@@ -7,6 +7,7 @@ import type {
   MemoryPort,
   MessageStore,
   NexumInteractionStore,
+  NexumIdempotencyStore,
   NexumExecutionStore,
   NexumLocale,
   NexumLocaleStore,
@@ -35,6 +36,7 @@ import { createFileSessionStore, createInMemorySessionStore } from "./session-st
 import { createFileSkillRegistrationStore, createInMemorySkillRegistrationStore } from "./skill-registration-store.ts"
 import { createNexumEventHub, type NexumEventHub } from "./events.ts"
 import { createFileExecutionStore, createInMemoryExecutionStore } from "./execution-store.ts"
+import { createFileIdempotencyStore, createInMemoryIdempotencyStore } from "./idempotency-store.ts"
 import { createFileSessionToolBindingStore, createInMemorySessionToolBindingStore } from "./session-tool-binding-store.ts"
 import { createFileSessionSkillBindingStore, createInMemorySessionSkillBindingStore } from "./session-skill-binding-store.ts"
 import { createFileLocaleStore, createInMemoryLocaleStore } from "./locale-store.ts"
@@ -42,6 +44,7 @@ import { createFileLocaleStore, createInMemoryLocaleStore } from "./locale-store
 /** Runtime 需要的完整持久化能力组合。 */
 export interface NexumPersistence {
   readonly executionStore: NexumExecutionStore
+  readonly idempotencyStore: NexumIdempotencyStore
   readonly sessionStore: SessionStore
   readonly messageStore: MessageStore
   readonly interactionStore: NexumInteractionStore
@@ -74,6 +77,7 @@ export interface FilePersistenceOptions {
   readonly mcpConfigFile?: string
   readonly mcpCredentialFile?: string
   readonly executionFile?: string
+  readonly idempotencyFile?: string
   readonly sessionToolBindingFile?: string
   readonly sessionSkillBindingFile?: string
   readonly localeFile?: string
@@ -92,6 +96,7 @@ export function createFilePersistence(options: FilePersistenceOptions = {}): Nex
   const directory = options.dataDirectory ?? join(process.cwd(), ".nexum")
   return {
     executionStore: createFileExecutionStore({ filePath: options.executionFile ?? join(directory, "executions.json") }),
+    idempotencyStore: createFileIdempotencyStore({ filePath: options.idempotencyFile ?? join(directory, "idempotency.json") }),
     sessionStore: createFileSessionStore({ filePath: options.sessionFile ?? join(directory, "sessions.json") }),
     messageStore: createFileMessageStore({ filePath: options.messageFile ?? join(directory, "messages.json") }),
     interactionStore: createFileInteractionStore({ filePath: options.interactionFile ?? join(directory, "interactions.json") }),
@@ -133,6 +138,7 @@ export function createFilePersistence(options: FilePersistenceOptions = {}): Nex
 export function createMemoryPersistence(options: { readonly locale?: NexumLocale } = {}): NexumPersistence {
   return {
     executionStore: createInMemoryExecutionStore(),
+    idempotencyStore: createInMemoryIdempotencyStore(),
     sessionStore: createInMemorySessionStore(),
     messageStore: createInMemoryMessageStore(),
     interactionStore: createInMemoryInteractionStore(),

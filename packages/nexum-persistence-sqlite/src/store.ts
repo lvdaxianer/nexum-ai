@@ -18,6 +18,9 @@ import {
   type NexumInteractionStore,
   type NexumExecutionRecord,
   type NexumExecutionStore,
+  type NexumIdempotencyClaimResult,
+  type NexumIdempotencyRecord,
+  type NexumIdempotencyStore,
   type NexumAgentMode,
   type NexumModelConfigStore,
   type NexumPermissionPolicyEffect,
@@ -36,6 +39,7 @@ import {
   type SessionRecord,
   type SessionStore,
 } from "@nexum/core"
+import { NexumIdempotencyStoreError } from "@nexum/persistence"
 import type { Database } from "bun:sqlite"
 import {
   createEmptyState,
@@ -126,6 +130,53 @@ export function createSqliteExecutionStore(database: Database): NexumExecutionSt
         .forEach((record) => deleteRecord(database, "execution", record.executionID))
     },
   }
+}
+
+/** 创建使用 SQLite 记录表的幂等 Store；claim 在 SQLite 单写事务边界内完成。 */
+export function createSqliteIdempotencyStore(database: Database): NexumIdempotencyStore {
+  return {
+    async get(input) {
+      const record = readRecord<NexumIdempotencyRecord>(database, "idempotency", idempotencyRecordKey(input))
+      return record ? { ...record, ...(record.response ? { response: { ...record.response } } : {}) } : undefined
+    },
+    async claim(input): Promise<NexumIdempotencyClaimResult> {
+      const key = idempotencyRecordKey(input)
+      const current = readRecord<NexumIdempotencyRecord>(database, "idempotency", key)
+      if (current) {
+        if (current.requestHash !== input.requestHash) return { created: false, conflict: true, record: current }
+        return { created: false, record: current }
+      }
+      const timestamp = new Date().toISOString()
+      const record: NexumIdempotencyRecord = { ...input, status: "pending", createdAt: timestamp, updatedAt: timestamp }
+      writeRecord(database, "idempotency", key, record)
+      return { created: true, record }
+    },
+    async settle(input) {
+      const key = idempotencyRecordKey(input)
+      const current = readRecord<NexumIdempotencyRecord>(database, "idempotency", key)
+      if (!current) throw new NexumIdempotencyStoreError("not_found", "幂等请求不存在")
+      if (current.requestHash !== input.requestHash) throw new NexumIdempotencyStoreError("conflict", "幂等请求指纹冲突")
+      const record: NexumIdempotencyRecord = {
+        ...current,
+        status: input.status,
+        updatedAt: new Date().toISOString(),
+        ...(input.response ? { response: input.response } : {}),
+        ...(input.errorCode ? { errorCode: input.errorCode } : {}),
+      }
+      writeRecord(database, "idempotency", key, record)
+      return record
+    },
+    async deleteSession(sessionID) {
+      const prefix = `session:${sessionID}`
+      readRecords<NexumIdempotencyRecord>(database, "idempotency")
+        .filter((record) => record.scope === prefix || record.scope.startsWith(`${prefix}:`))
+        .forEach((record) => deleteRecord(database, "idempotency", idempotencyRecordKey(record)))
+    },
+  }
+}
+
+function idempotencyRecordKey(input: Pick<NexumIdempotencyRecord, "operation" | "scope" | "key">): string {
+  return `${input.operation}\u0000${input.scope}\u0000${input.key}`
 }
 
 export function createSqliteMessageStore(database: Database): MessageStore {

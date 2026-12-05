@@ -83,15 +83,37 @@ const INITIAL_SCHEMA_STATEMENTS = [
 
 const INITIAL_SCHEMA_SQL = INITIAL_SCHEMA_STATEMENTS.join(";\n")
 const INITIAL_SCHEMA_CHECKSUM = createHash("sha256").update(INITIAL_SCHEMA_SQL).digest("hex")
+const IDEMPOTENCY_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS nexum_idempotency (
+    operation TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    status TEXT NOT NULL,
+    execution_id TEXT,
+    target_session_id TEXT,
+    response JSONB,
+    error_code TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (operation, scope, idempotency_key)
+  );
+  CREATE INDEX IF NOT EXISTS nexum_idempotency_scope ON nexum_idempotency (scope)
+`
+const IDEMPOTENCY_SCHEMA_CHECKSUM = createHash("sha256").update(IDEMPOTENCY_SCHEMA_SQL).digest("hex")
 
 /** 当前适配器支持的 PostgreSQL schema 版本。 */
-export const POSTGRES_SCHEMA_VERSION = 1
+export const POSTGRES_SCHEMA_VERSION = 2
 
 /** 首版 PostgreSQL schema migration。 */
 const POSTGRES_MIGRATIONS = [{
-  version: POSTGRES_SCHEMA_VERSION,
+  version: 1,
   checksum: INITIAL_SCHEMA_CHECKSUM,
   sql: INITIAL_SCHEMA_SQL,
+}, {
+  version: POSTGRES_SCHEMA_VERSION,
+  checksum: IDEMPOTENCY_SCHEMA_CHECKSUM,
+  sql: IDEMPOTENCY_SCHEMA_SQL,
 }] as const
 
 interface MigrationRow {

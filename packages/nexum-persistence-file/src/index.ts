@@ -28,6 +28,8 @@ export { createFileSessionStore } from "@nexum/persistence/internal/session-stor
 export type { FileSessionStoreOptions } from "@nexum/persistence/internal/session-store"
 export { createFileExecutionStore, NexumExecutionStoreError } from "@nexum/persistence/internal/execution-store"
 export type { FileExecutionStoreOptions } from "@nexum/persistence/internal/execution-store"
+export { createFileIdempotencyStore, NexumIdempotencyStoreError } from "@nexum/persistence/internal/idempotency-store"
+export type { FileIdempotencyStoreOptions } from "@nexum/persistence/internal/idempotency-store"
 export { createFileSkillRegistrationStore } from "@nexum/persistence/internal/skill-registration-store"
 export type { FileSkillRegistrationStoreOptions } from "@nexum/persistence/internal/skill-registration-store"
 export { createFileSessionToolBindingStore } from "@nexum/persistence/internal/session-tool-binding-store"

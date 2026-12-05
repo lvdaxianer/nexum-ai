@@ -17,6 +17,7 @@ import {
 import { createPostgresExecutionStore, createPostgresInteractionStore, createPostgresMessageStore, createPostgresSessionStore } from "./stores.ts"
 import { createPostgresSessionSkillBindingStore } from "./session-skill-binding-store.ts"
 import { createPostgresSessionToolBindingStore } from "./session-tool-binding-store.ts"
+import { createPostgresIdempotencyStore } from "./idempotency-store.ts"
 
 export interface PostgresPersistenceOptions extends PostgresDatabaseOptions { readonly locale?: NexumLocale }
 
@@ -38,6 +39,7 @@ export async function createPostgresPersistence(options: PostgresPersistenceOpti
     await eventHub.ready?.()
     return {
       executionStore: createPostgresExecutionStore(database),
+      idempotencyStore: createPostgresIdempotencyStore(database),
       sessionStore: createPostgresSessionStore(database),
       messageStore: createPostgresMessageStore(database),
       interactionStore: await createPostgresInteractionStore(database),

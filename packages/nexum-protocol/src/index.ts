@@ -10,6 +10,12 @@ export const NEXUM_RUN_CANCELLED = "NEXUM_RUN_CANCELLED" as const
 export const NEXUM_SESSION_DISCONNECTED = "NEXUM_SESSION_DISCONNECTED" as const
 export const NEXUM_TRANSPORT_ERROR = "NEXUM_TRANSPORT_ERROR" as const
 export const NEXUM_INVALID_LOCALE = "NEXUM_INVALID_LOCALE" as const
+export const NEXUM_IDEMPOTENCY_CONFLICT = "NEXUM_IDEMPOTENCY_CONFLICT" as const
+export const NEXUM_IDEMPOTENCY_IN_PROGRESS = "NEXUM_IDEMPOTENCY_IN_PROGRESS" as const
+export const NEXUM_EVENT_CURSOR_EXPIRED = "NEXUM_EVENT_CURSOR_EXPIRED" as const
+export const NEXUM_INTERACTION_RECOVERY_REQUIRED = "NEXUM_INTERACTION_RECOVERY_REQUIRED" as const
+export const NEXUM_INTERACTION_EXPIRED = "NEXUM_INTERACTION_EXPIRED" as const
+export const NEXUM_MODEL_SNAPSHOT_UNAVAILABLE = "NEXUM_MODEL_SNAPSHOT_UNAVAILABLE" as const
 export const NEXUM_ERROR_CODES = [
   NEXUM_MULTIMODAL_UNSUPPORTED,
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
@@ -18,6 +24,12 @@ export const NEXUM_ERROR_CODES = [
   NEXUM_SESSION_DISCONNECTED,
   NEXUM_TRANSPORT_ERROR,
   NEXUM_INVALID_LOCALE,
+  NEXUM_IDEMPOTENCY_CONFLICT,
+  NEXUM_IDEMPOTENCY_IN_PROGRESS,
+  NEXUM_EVENT_CURSOR_EXPIRED,
+  NEXUM_INTERACTION_RECOVERY_REQUIRED,
+  NEXUM_INTERACTION_EXPIRED,
+  NEXUM_MODEL_SNAPSHOT_UNAVAILABLE,
 ] as const
 
 export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
@@ -227,6 +239,38 @@ export type NexumModelDefinition = {
   readonly credentialRef?: string
 }
 
+export type NexumModelSnapshot = {
+  readonly modelID: string
+  readonly kind: NexumModelKind
+  readonly capabilities: readonly NexumModelCapability[]
+  readonly configDigest: string
+}
+
+export type NexumIdempotencyOperation = "prompt" | "continue" | "fork"
+
+export type NexumIdempotencyStatus = "pending" | "accepted" | "completed" | "failed" | "cancelled" | "expired"
+
+export type NexumIdempotencyRecord = {
+  readonly operation: NexumIdempotencyOperation
+  readonly scope: string
+  readonly key: string
+  readonly requestHash: string
+  readonly status: NexumIdempotencyStatus
+  readonly executionID?: string
+  readonly targetSessionID?: string
+  readonly response?: JsonObject
+  readonly errorCode?: string
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+export type NexumInteractionRecoveryStatus = "pending" | "replied" | "cancelled" | "expired" | "recovery_required"
+
+export type NexumEventCursor = {
+  readonly oldestSequence: number
+  readonly latestSequence: number
+}
+
 export type NexumModelDefinitionInput = {
   readonly id: string
   readonly kind: NexumModelKind
@@ -296,6 +340,7 @@ export type NexumSessionCreateInput = {
   readonly name?: string
   readonly mode?: NexumAgentMode
   readonly sessionPrompt?: string | null
+  readonly modelSnapshot?: NexumModelSnapshot
 }
 
 export type NexumSessionUpdateInput = {
@@ -305,6 +350,7 @@ export type NexumSessionUpdateInput = {
 
 export type NexumSessionForkInput = {
   readonly name?: string
+  readonly idempotencyKey?: string
 }
 
 export type NexumSession = {
@@ -317,6 +363,7 @@ export type NexumSession = {
   readonly updatedAt: string
   readonly promptProfile?: NexumPromptProfile
   readonly sessionPrompt?: string
+  readonly modelSnapshot?: NexumModelSnapshot
 }
 
 export type NexumSessionDeleteResult = {
@@ -387,10 +434,16 @@ export type NexumImageAttachment = {
 
 export type NexumSessionPromptInput = {
   readonly text: string
+  readonly idempotencyKey?: string
   readonly skills?: readonly NexumSkillReference[]
   readonly attachments?: readonly NexumImageAttachment[]
   readonly workflowId?: string
   readonly toolCatalog?: NexumWorkflowToolCatalog
+}
+
+export type NexumSessionContinueInput = {
+  readonly idempotencyKey?: string
+  readonly workflowId?: string
 }
 
 export type NexumWorkflowToolCatalog = {
