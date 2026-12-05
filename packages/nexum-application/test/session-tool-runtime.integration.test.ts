@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test"
 import type {
+  ModelMessage,
   NexumSkillInvocationPort,
   NexumSkillRegistry,
   NexumSkillToolProvider,
   ModelPort,
 } from "@nexum/core"
-import { createEmbeddedRuntime } from "../src/index.ts"
+import { createEmbeddedRuntime, createNexumSessionSkillRuntime } from "../src/index.ts"
+import { createMemoryPersistence } from "@nexum/persistence-memory"
 
 test("embedded Runtime applies changed Skill Tools on the next model request", async () => {
   let names = ["A", "B", "C"]
@@ -68,5 +70,82 @@ test("embedded Runtime applies changed Skill Tools on the next model request", a
   expect(prompts[1]).not.toContain("B")
   expect(prompts[1]).not.toContain("C")
   expect(JSON.stringify(await runtime.messageStore.load(session.sessionID))).not.toContain("Tool A")
+  await runtime.close()
+})
+
+test("embedded Runtime restores Session Skills into temporary context and Tool catalog", async () => {
+  const persistence = createMemoryPersistence()
+  const registry: NexumSkillRegistry = {
+    async list() {
+      return [{
+        id: "review",
+        name: "review",
+        description: "review",
+        digest: "digest-review",
+        fileCount: 1,
+        files: ["SKILL.md"],
+        status: "ready" as const,
+        diagnostics: [],
+        toolDeclarations: [{ providerID: "provider", names: ["review_tool"] }],
+      }]
+    },
+    async get() {
+      return {
+        id: "review",
+        name: "review",
+        description: "review",
+        digest: "digest-review",
+        fileCount: 1,
+        files: ["SKILL.md"],
+        status: "ready" as const,
+        diagnostics: [],
+        toolDeclarations: [{ providerID: "provider", names: ["review_tool"] }],
+        async read() { return "# Review instructions" },
+      }
+    },
+    async register() { throw new Error("unused") },
+    async refresh() {},
+    async unregister() {},
+    async remove() {},
+  }
+  const sessionSkillRuntime = createNexumSessionSkillRuntime({
+    registry,
+    store: persistence.sessionSkillBindingStore,
+    permission: { async evaluate() { return "allow" } },
+  })
+  const prompts: Array<{ readonly messages: readonly ModelMessage[]; readonly tools: readonly string[] }> = []
+  const runtime = createEmbeddedRuntime({
+    persistence,
+    skillRegistry: registry,
+    sessionSkillRuntime,
+    skillToolProviders: [{
+      providerID: "provider",
+      async load(input) {
+        return input.names.map((name) => ({
+          definition: { name, description: name, parameters: {} },
+          async execute() { return { ok: true, output: name } },
+        }))
+      },
+    }],
+    model: {
+      async *prompt(input) {
+        prompts.push({ messages: input.messages ?? [], tools: input.tools?.map((tool) => tool.name) ?? [] })
+        yield { type: "completed" }
+      },
+    },
+  })
+  const session = await runtime.sessionService.create({ directory: process.cwd() })
+  await runtime.sessionSkillRuntime.enable(session.sessionID, "review")
+
+  await runtime.codingLoop.run({ sessionID: session.sessionID, text: "继续审查" })
+
+  expect(prompts[0]?.messages).toEqual(expect.arrayContaining([
+    expect.objectContaining({ role: "system", sourceID: "skill:review", content: expect.stringContaining("Review instructions") }),
+  ]))
+  expect(prompts[0]?.tools).toContain("review_tool")
+  const history = await runtime.messageStore.load(session.sessionID)
+  expect(history[0]).toMatchObject({ role: "user", content: "继续审查" })
+  expect(history[0]).not.toHaveProperty("skills")
+  expect(JSON.stringify(history)).not.toContain("Review instructions")
   await runtime.close()
 })
