@@ -47,6 +47,7 @@ import {
   type NexumToolCatalogResolver,
   type NexumRuntime,
   type ModelMessage,
+  type ContextCompactionPort,
   type SessionStore,
 } from "@nexum/core"
 import { createNexumQuestionPort } from "./context.ts"
@@ -127,6 +128,9 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly attachmentInterpreter?: NexumAttachmentInterpreter
   /** 上下文 token 估算器，结算时随 run.usage 上报；缺省使用应用层的字符启发式估算。 */
   readonly estimateContextTokens?: (messages: readonly ModelMessage[]) => number
+  readonly contextCompaction?: ContextCompactionPort
+  readonly compactionThreshold?: number
+  readonly compactionKeepRecent?: number
   readonly modelConfig?: NexumModelConfigStore
   readonly rolePrompt?: NexumRolePromptStore
   readonly sessions?: NexumSessionService
@@ -273,6 +277,9 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     runTimeoutMs: options.runTimeoutMs,
     toolTimeoutMs: options.toolTimeoutMs,
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
+    ...(options.contextCompaction ? { contextCompaction: options.contextCompaction } : {}),
+    ...(options.compactionThreshold !== undefined ? { compactionThreshold: options.compactionThreshold } : {}),
+    ...(options.compactionKeepRecent !== undefined ? { compactionKeepRecent: options.compactionKeepRecent } : {}),
   }
   const model = options.model ?? createOpenAICompatibleModelPort({ config: modelConfig })
   const sessionTitleGenerator = options.sessionTitleGenerator ?? createNexumSessionTitleGenerator({ model, timeoutMs: options.modelTimeoutMs })
