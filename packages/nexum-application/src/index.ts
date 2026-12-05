@@ -75,8 +75,10 @@ import {
 } from "@nexum/persistence-file"
 import { createMemoryPersistence } from "@nexum/persistence-memory"
 import { createSqlitePersistence } from "@nexum/persistence-sqlite"
+import { createPostgresPersistence } from "@nexum/persistence-postgres"
 import type { FilePersistenceOptions } from "@nexum/persistence-file"
 import type { SqlitePersistenceOptions } from "@nexum/persistence-sqlite"
+import type { PostgresPersistenceOptions } from "@nexum/persistence-postgres"
 import type { NexumEventHub, NexumPersistence } from "@nexum/persistence"
 import { join } from "node:path"
 import {
@@ -107,7 +109,8 @@ export { createNexumSessionTitleGenerator } from "./session-title.ts"
 export { createNexumEventHub, NexumEventStoreError } from "@nexum/persistence"
 export type { NexumEventHub, NexumEventHubOptions, NexumEventSubscriptionOptions } from "@nexum/persistence"
 
-export type NexumRuntimeStorageOptions = FilePersistenceOptions & SqlitePersistenceOptions
+export type { PostgresPersistenceOptions } from "@nexum/persistence-postgres"
+export type NexumRuntimeStorageOptions = FilePersistenceOptions & SqlitePersistenceOptions & PostgresPersistenceOptions
 
 export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly defaultAgentMode?: NexumAgentMode
@@ -384,6 +387,19 @@ export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Pr
     close: async () => {
       await closeRuntime()
       persistence.close()
+    },
+  })
+}
+
+export async function createPostgresRuntime(options: NexumRuntimeOptions = {}): Promise<NexumDefaultRuntime> {
+  if (options.persistence) return createEmbeddedRuntime(options)
+  const persistence = await createPostgresPersistence({ databaseUrl: options.databaseUrl, locale: options.locale, maxConnections: options.maxConnections })
+  const runtime = createEmbeddedRuntime({ ...options, persistence })
+  const closeRuntime = runtime.close
+  return Object.assign(runtime, {
+    close: async () => {
+      await closeRuntime()
+      await persistence.close()
     },
   })
 }

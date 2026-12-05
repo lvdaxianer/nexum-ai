@@ -19,8 +19,8 @@
 
 ## 4. Runtime 组合接入
 
-- [ ] 4.1 将 PostgreSQL persistence 接入 Application Runtime 组合和公开导出，保持 Memory/File/SQLite 默认行为不变；添加 Runtime 选择 PostgreSQL 的组合测试并验证 Core/Application 无驱动分支。
-- [ ] 4.2 完成环境配置和项目卫生同步：新增测试连接串模板/说明但不提交真实凭据，运行 `project-hygiene` 检查并验证 `.gitignore`、`.env.example` 和依赖清单一致。
+- [x] 4.1 将 PostgreSQL persistence 接入 Application Runtime 组合和公开导出，保持 Memory/File/SQLite 默认行为不变；添加 Runtime 选择 PostgreSQL 的组合测试并验证 Core/Application 无驱动分支。
+- [x] 4.2 完成环境配置和项目卫生同步：新增测试连接串模板/说明但不提交真实凭据，运行 `project-hygiene` 检查并验证 `.gitignore`、`.env.example` 和依赖清单一致。
 
 ## 5. 并发验收与全量验证
 
