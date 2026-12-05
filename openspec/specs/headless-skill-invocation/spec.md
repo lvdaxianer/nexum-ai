@@ -7,7 +7,7 @@ TBD - created by archiving change headless-skill-registry. Update Purpose after 
 
 ### Requirement: Resolve explicit skill mentions
 
-The Session prompt pipeline SHALL resolve only Skill records explicitly supplied by the caller, preserve each supplied mention range, and attach the selected Skill content to the owning user message. Plain `@<skill-id>` text without an explicit Skill record SHALL remain ordinary user content.
+The Session prompt pipeline SHALL resolve ready Skills explicitly supplied by the caller together with ready Skills enabled for the owning Session, preserve explicit mention ranges, and attach selected Skill metadata to the owning user message. Plain `@<skill-id>` text without an explicit Skill record SHALL remain ordinary user content.
 
 #### Scenario: Selected skill is attached
 
@@ -30,6 +30,20 @@ The Session prompt pipeline SHALL resolve only Skill records explicitly supplied
 - **THEN** no Skill attachment or Skill activation event is produced
 - **AND** the model receives the text as ordinary user content
 
+#### Scenario: Session-enabled skill is attached
+
+- **GIVEN** `review` is enabled for Session A and the prompt contains no explicit Skill record
+- **WHEN** the prompt is admitted to Session A
+- **THEN** the model context contains the current `review` instructions
+- **AND** Session B does not receive `review` from Session A's binding
+
+#### Scenario: Explicit and enabled duplicates are coalesced
+
+- **GIVEN** `review` is enabled for Session A and the prompt also contains a structured `@review` record
+- **WHEN** the prompt is admitted to Session A
+- **THEN** the Skill instructions are injected once
+- **AND** the explicit mention metadata remains attached to the user message
+
 #### Scenario: Unknown selected skill is safe
 
 - **GIVEN** the structured Skill list contains `missing-skill`
@@ -43,6 +57,13 @@ The Session prompt pipeline SHALL resolve only Skill records explicitly supplied
 - **WHEN** the prompt is admitted
 - **THEN** the request returns a stable not-found diagnostic
 - **AND** the coding loop does not execute tools for that request
+
+#### Scenario: Unknown enabled skill is safe
+
+- **GIVEN** Session A has a persisted binding for `missing-skill`
+- **WHEN** the prompt is admitted to Session A
+- **THEN** the request does not inject Skill instructions
+- **AND** the binding is exposed as unavailable with a safe diagnostic
 
 ### Requirement: Apply skill permission and lifecycle controls
 
@@ -88,7 +109,7 @@ Skill instructions and Skill-declared Session Tools SHALL not create a bypass ar
 
 ### Requirement: Skill activation SHALL reconcile declared Session Tools
 
-When a Skill is explicitly activated for a Session, the invocation pipeline SHALL resolve its declared Tool Providers and Tool names into Session-scoped binding metadata. Provider implementations SHALL remain lazy, and a Provider failure SHALL not make unrelated Skill instructions unavailable.
+When a Skill is explicitly activated or resolved from the owning Session's enabled bindings, the invocation pipeline SHALL resolve its declared Tool Providers and Tool names into Session-scoped binding metadata. Provider implementations SHALL remain lazy, and a Provider failure SHALL not make unrelated Skill instructions unavailable.
 
 #### Scenario: Activation records declared tools
 
@@ -102,6 +123,12 @@ When a Skill is explicitly activated for a Session, the invocation pipeline SHAL
 - **GIVEN** a selected Skill declares a Provider with lazy loading
 - **WHEN** the Skill activation only injects Skill instructions
 - **THEN** the Provider loader is not called until the Session Tool is resolved
+
+#### Scenario: Enabled Skill restores declared tools
+
+- **GIVEN** Session A has a persisted enabled binding for a Skill declaring `dx_create_dip`
+- **WHEN** Session A starts its next model request
+- **THEN** the Session Tool catalog can resolve `dx_create_dip` without requiring a new explicit mention
 
 #### Scenario: Provider failure does not bypass Skill controls
 
