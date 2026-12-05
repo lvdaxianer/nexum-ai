@@ -81,6 +81,27 @@ export interface NexumSessionToolBindingStore {
   readonly delete: (sessionID: string) => Promise<void>
 }
 
+/** Session Skill binding 的生命周期状态。 */
+export const NEXUM_SESSION_SKILL_BINDING_STATUSES = ["enabled", "unavailable"] as const
+
+export type NexumSessionSkillBindingStatus = (typeof NEXUM_SESSION_SKILL_BINDING_STATUSES)[number]
+
+/** 可持久化的 Session Skill binding 元数据；不包含 Skill 源文本或执行对象。 */
+export interface NexumSessionSkillBinding {
+  readonly sessionID: string
+  readonly skillID: string
+  readonly skillDigest: string
+  readonly status: NexumSessionSkillBindingStatus
+  readonly updatedAt: string
+}
+
+/** Session Skill binding 的可替换持久化端口。 */
+export interface NexumSessionSkillBindingStore {
+  readonly list: (sessionID: string) => Promise<readonly NexumSessionSkillBinding[]>
+  readonly replace: (sessionID: string, bindings: readonly NexumSessionSkillBinding[]) => Promise<void>
+  readonly delete: (sessionID: string) => Promise<void>
+}
+
 /** 外部 Skill 来源端口；不负责注册生命周期和冲突决策。 */
 export interface NexumSkillSource {
   readonly discover: () => Promise<readonly NexumSkillCandidate[]>
