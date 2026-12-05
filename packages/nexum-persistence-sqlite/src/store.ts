@@ -29,6 +29,8 @@ import {
   type NexumRolePromptStore,
   type NexumSkillRegistration,
   type NexumSkillRegistrationStore,
+  type NexumSessionSkillBinding,
+  type NexumSessionSkillBindingStore,
   type NexumSessionToolBinding,
   type NexumSessionToolBindingStore,
   type SessionRecord,
@@ -342,12 +344,46 @@ export function createSqliteSessionToolBindingStore(database: Database): NexumSe
   }
 }
 
+export function createSqliteSessionSkillBindingStore(database: Database): NexumSessionSkillBindingStore {
+  return {
+    async list(sessionID) {
+      return readRecords<NexumSessionSkillBinding>(database, "session-skill-binding")
+        .filter((binding) => binding.sessionID === sessionID)
+        .sort(sortSessionSkillBindings)
+    },
+    async replace(sessionID, bindings) {
+      if (bindings.some((binding) => binding.sessionID !== sessionID)) throw new Error("Session Skill binding 不属于目标 Session")
+      database.transaction(() => {
+        readRecords<NexumSessionSkillBinding>(database, "session-skill-binding")
+          .filter((binding) => binding.sessionID === sessionID)
+          .forEach((binding) => deleteRecord(database, "session-skill-binding", sessionSkillBindingKey(binding)))
+        bindings.forEach((binding) => writeRecord(database, "session-skill-binding", sessionSkillBindingKey(binding), binding))
+      })()
+    },
+    async delete(sessionID) {
+      database.transaction(() => {
+        readRecords<NexumSessionSkillBinding>(database, "session-skill-binding")
+          .filter((binding) => binding.sessionID === sessionID)
+          .forEach((binding) => deleteRecord(database, "session-skill-binding", sessionSkillBindingKey(binding)))
+      })()
+    },
+  }
+}
+
 function sessionToolBindingKey(binding: NexumSessionToolBinding): string {
   return `${binding.sessionID}:${binding.skillID}:${binding.providerID}`
 }
 
 function sortSessionToolBindings(left: NexumSessionToolBinding, right: NexumSessionToolBinding): number {
   return left.skillID.localeCompare(right.skillID) || left.providerID.localeCompare(right.providerID)
+}
+
+function sessionSkillBindingKey(binding: NexumSessionSkillBinding): string {
+  return `${binding.sessionID}:${binding.skillID}`
+}
+
+function sortSessionSkillBindings(left: NexumSessionSkillBinding, right: NexumSessionSkillBinding): number {
+  return left.skillID.localeCompare(right.skillID)
 }
 
 export function createSqliteMcpServerConfigStore(database: Database): McpServerConfigStore {

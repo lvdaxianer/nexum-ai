@@ -21,5 +21,6 @@ export {
   createSqliteRolePromptStore,
   createSqliteSessionStore,
   createSqliteSkillRegistrationStore,
+  createSqliteSessionSkillBindingStore,
   createSqliteSessionToolBindingStore,
 } from "./store.ts"

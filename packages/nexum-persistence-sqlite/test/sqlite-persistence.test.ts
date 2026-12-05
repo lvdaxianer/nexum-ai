@@ -47,6 +47,13 @@ test("persists runtime records across database reopen", async () => {
     status: "active",
     updatedAt: "2026-11-25T00:00:00.000Z",
   }])
+  await first.sessionSkillBindingStore.replace(session.sessionID, [{
+    sessionID: session.sessionID,
+    skillID: "skill",
+    skillDigest: "digest",
+    status: "enabled",
+    updatedAt: "2026-11-25T00:00:00.000Z",
+  }])
   await first.executionStore.claim({ executionID: "exec_sqlite", sessionID: session.sessionID, mode: "prompt", maxAttempts: 3 })
   await first.modelConfig.update({ baseUrl: "https://model.example.test/v1", model: "demo", credential: "secret" })
   await first.rolePrompt.update("回答中文")
@@ -61,6 +68,7 @@ test("persists runtime records across database reopen", async () => {
   await second.localeStore.set("ja-JP")
   expect(await second.messageStore.load(session.sessionID)).toEqual([{ role: "user", content: "hello" }])
   expect(await second.sessionToolBindingStore.list(session.sessionID)).toMatchObject([{ skillID: "skill", names: ["tool"] }])
+  expect(await second.sessionSkillBindingStore.list(session.sessionID)).toMatchObject([{ skillID: "skill", status: "enabled" }])
   expect(await second.executionStore.get("exec_sqlite")).toMatchObject({ status: "running", attempt: 1, recoverable: true })
   expect(await second.modelConfig.get()).toEqual({ baseUrl: "https://model.example.test/v1", model: "demo", credentialConfigured: true })
   expect(await second.modelConfig.resolveCredential()).toBe("secret")
@@ -278,6 +286,13 @@ test("deletes a SQLite Session and related records atomically", async () => {
     status: "active",
     updatedAt: "2026-11-25T00:00:00.000Z",
   }])
+  await persistence.sessionSkillBindingStore.replace(session.sessionID, [{
+    sessionID: session.sessionID,
+    skillID: "skill",
+    skillDigest: "digest",
+    status: "enabled",
+    updatedAt: "2026-11-25T00:00:00.000Z",
+  }])
   await persistence.executionStore.claim({ executionID: "exec_delete", sessionID: session.sessionID, mode: "prompt", maxAttempts: 3 })
   await persistence.interactionStore.save({
     kind: "permission",
@@ -296,6 +311,7 @@ test("deletes a SQLite Session and related records atomically", async () => {
   expect(await persistence.sessionStore.get(session.sessionID)).toBeUndefined()
   expect(await persistence.messageStore.load(session.sessionID)).toEqual([])
   expect(await persistence.sessionToolBindingStore.list(session.sessionID)).toEqual([])
+  expect(await persistence.sessionSkillBindingStore.list(session.sessionID)).toEqual([])
   expect(await persistence.executionStore.get("exec_delete")).toBeUndefined()
   expect(await persistence.interactionStore.get("permission_delete")).toBeUndefined()
   expect(persistence.eventHub.lastSequence(session.sessionID)).toBe(0)
