@@ -2349,6 +2349,7 @@ export { NexumQuestionError } from "./context.js"
 export { createNexumSkillInvocationPort, NexumSkillInvocationError } from "./skill-invocation.js"
 export type {
   NexumSkillAttachment,
+  NexumSkillActivationSource,
   NexumSkillActivationTools,
   NexumSkillInvocationErrorCode,
   NexumSkillInvocationInput,

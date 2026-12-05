@@ -10,7 +10,11 @@ import {
 } from "../src/index.ts"
 import { createNexumCodingLoop, createNexumPermissionBroker, createNexumSessionService, withoutLanguageProfile } from "./test-ports.ts"
 
-function registryFor(ids: readonly string[], toolDeclarations: readonly NexumSkillToolDeclaration[] = []): NexumSkillRegistry {
+function registryFor(
+  ids: readonly string[],
+  toolDeclarations: readonly NexumSkillToolDeclaration[] = [],
+  statuses: ReadonlyMap<string, "ready" | "invalid" | "conflict"> = new Map(),
+): NexumSkillRegistry {
   const packages = new Map(
     ids.map((id) => [
       id,
@@ -22,7 +26,7 @@ function registryFor(ids: readonly string[], toolDeclarations: readonly NexumSki
         digest: `digest-${id}`,
         fileCount: 1,
         files: ["SKILL.md"],
-        status: "ready" as const,
+        status: statuses.get(id) ?? "ready",
         diagnostics: [],
         ...(toolDeclarations.length > 0 ? { toolDeclarations } : {}),
         read: async (relativePath: string) => {
@@ -93,6 +97,67 @@ test("does not activate a Skill when the text only explains the literal @skill",
     sessionID: "session-1",
     text: "这里的 @known-skill 只是说明文字",
     skills: [],
+  })
+
+  expect(prompt.skills).toEqual([])
+  expect(prompt.systemMessages).toEqual([])
+})
+
+test("automatically restores enabled Session Skills without asking permission again", async () => {
+  const requests: string[] = []
+  const permission: PermissionPort = {
+    async evaluate(request) {
+      requests.push(request.resource)
+      return "allow"
+    },
+  }
+  const invocation = createNexumSkillInvocationPort({ registry: registryFor(["session-skill"]), permission })
+
+  const prompt = await invocation.resolve({
+    sessionID: "session-1",
+    text: "继续上次工作",
+    sessionSkills: [{ sessionID: "session-1", skillID: "session-skill", skillDigest: "digest-session-skill", status: "enabled", updatedAt: "2026-12-05T00:00:00.000Z" }],
+  })
+
+  expect(prompt.skills).toMatchObject([{ id: "session-skill", source: "session", mention: undefined }])
+  expect(prompt.systemMessages[0]?.content).toContain("Skill instructions for session-skill")
+  expect(requests).toEqual([])
+})
+
+test("explicit Skill metadata wins when an enabled Session Skill repeats it", async () => {
+  const permission: PermissionPort = { async evaluate() { return "allow" } }
+  const invocation = createNexumSkillInvocationPort({ registry: registryFor(["known-skill", "session-skill"]), permission })
+
+  const prompt = await invocation.resolve({
+    sessionID: "session-1",
+    text: "执行 @known-skill",
+    skills: [{ id: "known-skill", name: "known-skill", mention: { start: 3, end: 14, text: "@known-skill" } }],
+    sessionSkills: [
+      { sessionID: "session-1", skillID: "known-skill", skillDigest: "digest-known-skill", status: "enabled", updatedAt: "2026-12-05T00:00:00.000Z" },
+      { sessionID: "session-1", skillID: "session-skill", skillDigest: "digest-session-skill", status: "enabled", updatedAt: "2026-12-05T00:00:00.000Z" },
+    ],
+  })
+
+  expect(prompt.skills).toHaveLength(2)
+  expect(prompt.skills[0]).toMatchObject({ id: "known-skill", source: "explicit", mention: { start: 3, end: 14, text: "@known-skill" } })
+  expect(prompt.skills[1]).toMatchObject({ id: "session-skill", source: "session", mention: undefined })
+})
+
+test("skips missing and unavailable Session Skills without failing the prompt", async () => {
+  const permission: PermissionPort = { async evaluate() { return "allow" } }
+  const invocation = createNexumSkillInvocationPort({
+    registry: registryFor(["unavailable-skill", "invalid-enabled"], [], new Map([["invalid-enabled", "invalid"]])),
+    permission,
+  })
+
+  const prompt = await invocation.resolve({
+    sessionID: "session-1",
+    text: "继续工作",
+    sessionSkills: [
+      { sessionID: "session-1", skillID: "missing-skill", skillDigest: "missing", status: "enabled", updatedAt: "2026-12-05T00:00:00.000Z" },
+      { sessionID: "session-1", skillID: "unavailable-skill", skillDigest: "invalid", status: "unavailable", updatedAt: "2026-12-05T00:00:00.000Z" },
+      { sessionID: "session-1", skillID: "invalid-enabled", skillDigest: "invalid", status: "enabled", updatedAt: "2026-12-05T00:00:00.000Z" },
+    ],
   })
 
   expect(prompt.skills).toEqual([])

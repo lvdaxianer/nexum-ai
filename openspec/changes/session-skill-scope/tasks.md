@@ -3,7 +3,7 @@
 ## 1. Core Contract
 
 - [x] 1.1 在 `@nexum/core` 增加 Session Skill binding 元数据、状态类型和抽象 Store Port，并补充跨 Session 隔离、替换、删除和安全字段测试；验证 `packages/nexum-core` focused tests 与 typecheck 通过。
-- [ ] 1.2 扩展 Skill Invocation 的 Session Skill 输入和来源标记，保持显式 mention 元数据兼容并覆盖 Session Skill 与显式 Skill 去重；验证 invocation tests 覆盖自动恢复、不可用 Skill 和权限边界。
+- [x] 1.2 扩展 Skill Invocation 的 Session Skill 输入和来源标记，保持显式 mention 元数据兼容并覆盖 Session Skill 与显式 Skill 去重；验证 invocation tests 覆盖自动恢复、不可用 Skill 和权限边界。
 
 ## 2. Persistence Adapters
 
