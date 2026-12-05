@@ -295,7 +295,7 @@ test("resumes SSE consumption after the caller rebuilds state and history on a g
     ),
   })
 
-  const recovered: Array<{ expectedSequence: number; receivedSequence: number }> = []
+  const recovered: Array<{ sessionID: string; expectedSequence: number; receivedSequence: number }> = []
   const events = []
   for await (const event of client.experimental.nexum.session.events(
     { sessionID: "session_001" },
