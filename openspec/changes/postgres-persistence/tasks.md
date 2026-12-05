@@ -3,7 +3,7 @@
 ## 1. PostgreSQL 包与数据库基础设施
 
 - [x] 1.1 新增 `@nexum/persistence-postgres` workspace 包、Bun 兼容 PostgreSQL 驱动、公开导出和基础 README；验证包清单、依赖方向和 `bun run --cwd packages/nexum-persistence-postgres typecheck` 通过。
-- [ ] 1.2 实现有界连接池、连接/查询/事务超时、graceful close 和稳定 Persistence 错误；添加连接失败、超时和关闭测试，验证测试不输出连接串凭据。
+- [x] 1.2 实现有界连接池、连接/查询/事务超时、graceful close 和稳定 Persistence 错误；添加连接失败、超时和关闭测试，验证测试不输出连接串凭据。
 - [ ] 1.3 实现 schema migration runner、版本/ checksum 检查和首版 PostgreSQL schema；添加首次迁移、重复迁移、未来版本拒绝测试，验证 migration 可重复执行且不丢数据。
 
 ## 2. 热路径 Store
