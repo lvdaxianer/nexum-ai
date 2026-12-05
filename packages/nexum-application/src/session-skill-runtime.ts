@@ -3,6 +3,8 @@
 import type {
   PermissionPort,
   ToolRequest,
+  NexumSkillInvocationInput,
+  NexumSkillInvocationPort,
   NexumSessionSkillBinding,
   NexumSessionSkillBindingStore,
   NexumSkillRegistry,
@@ -27,6 +29,18 @@ export interface NexumSessionSkillRuntime {
   readonly reconcile: (sessionID: string) => Promise<readonly NexumSessionSkillBinding[]>
 }
 
+export function createNexumSessionSkillInvocationPort(options: {
+  readonly invocation: NexumSkillInvocationPort
+  readonly sessionSkills: NexumSessionSkillRuntime
+}): NexumSkillInvocationPort {
+  return {
+    resolve: async (input: NexumSkillInvocationInput) => options.invocation.resolve({
+      ...input,
+      sessionSkills: await options.sessionSkills.reconcile(input.sessionID),
+    }),
+  }
+}
+
 const SKILL_PERMISSION_ACTION = "skill.use"
 
 export function createNexumSessionSkillRuntime(options: NexumSessionSkillRuntimeOptions): NexumSessionSkillRuntime {
@@ -35,10 +49,10 @@ export function createNexumSessionSkillRuntime(options: NexumSessionSkillRuntime
   async function list(sessionID: string): Promise<readonly NexumSessionSkillState[]> {
     const bindings = await reconcile(sessionID)
     const summaries = await options.registry.list()
-    return bindings.map((binding) => ({
-      ...binding,
-      ...(summaries.find((summary) => summary.id === binding.skillID) ? { summary: summaries.find((summary) => summary.id === binding.skillID) } : {}),
-    }))
+    return bindings.map((binding) => {
+      const summary = summaries.find((item) => item.id === binding.skillID)
+      return summary ? { ...binding, summary } : binding
+    })
   }
 
   async function enable(sessionID: string, skillID: string): Promise<NexumSessionSkillBinding> {

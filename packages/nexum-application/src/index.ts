@@ -56,10 +56,15 @@ import { createNexumToolRegistry } from "./local-tools.ts"
 import { createNexumConfiguredAttachmentInterpreter, createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 import { createNexumSessionTitleGenerator } from "./session-title.ts"
 import { createNexumSessionToolRuntime, type NexumSessionToolRuntime } from "./session-tool-runtime.ts"
-import { createNexumSessionSkillRuntime, type NexumSessionSkillRuntime } from "./session-skill-runtime.ts"
+import {
+  createNexumSessionSkillInvocationPort,
+  createNexumSessionSkillRuntime,
+  type NexumSessionSkillRuntime,
+} from "./session-skill-runtime.ts"
 export { createNexumSessionToolRuntime } from "./session-tool-runtime.ts"
 export type { NexumSessionToolCatalog, NexumSessionToolRuntime, NexumSessionToolRuntimeOptions } from "./session-tool-runtime.ts"
 export { createNexumSessionSkillRuntime } from "./session-skill-runtime.ts"
+export { createNexumSessionSkillInvocationPort } from "./session-skill-runtime.ts"
 export type { NexumSessionSkillRuntime, NexumSessionSkillRuntimeOptions, NexumSessionSkillState } from "./session-skill-runtime.ts"
 import {
   createFilePersistence,
@@ -216,7 +221,15 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
         ? { filePath: options.skillRegistryFile }
         : { registrationStore: persistence.skillRegistrationStore }),
   })
-  const skillInvocation = options.skillInvocation ?? createNexumSkillInvocationPort({ registry: skills, permission })
+  const sessionSkillRuntime = options.sessionSkillRuntime ?? createNexumSessionSkillRuntime({
+    registry: skills,
+    store: persistence.sessionSkillBindingStore,
+    permission,
+  })
+  const skillInvocation = createNexumSessionSkillInvocationPort({
+    invocation: options.skillInvocation ?? createNexumSkillInvocationPort({ registry: skills, permission }),
+    sessionSkills: sessionSkillRuntime,
+  })
   const localFunctions = createNexumLocalFunctionRegistry(options.localFunctions ?? [])
   const host = options.host ?? createLocalHostAdapter()
   const tools = createNexumToolRegistry({
@@ -235,11 +248,6 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     providers: options.skillToolProviders,
     globalTool: tools.port,
     events: eventHub,
-  })
-  const sessionSkillRuntime = options.sessionSkillRuntime ?? createNexumSessionSkillRuntime({
-    registry: skills,
-    store: persistence.sessionSkillBindingStore,
-    permission,
   })
   const sessionToolCatalog: NexumToolCatalogResolver = {
     resolve: async (input) => (await sessionToolRuntime.resolveCatalog(input)).definitions,
