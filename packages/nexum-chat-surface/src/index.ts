@@ -28,6 +28,7 @@ export type {
   NexumSkillMention,
   NexumSkillReference,
   NexumSkill,
+  NexumSessionSkill,
   NexumLocale,
   NexumLocaleResponse,
 } from "@nexum/surface-adapter"

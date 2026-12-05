@@ -14,6 +14,7 @@ import type {
   NexumSession,
   NexumSessionMessages,
   NexumSkill,
+  NexumSessionSkill,
   NexumSkillReference,
 } from "./index"
 import { Marked } from "marked"
@@ -321,6 +322,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [questions, setQuestions] = createSignal<QuestionRequest[]>([])
   const [questionAnswers, setQuestionAnswers] = createSignal<Record<string, string[][]>>({})
   const [skills, setSkills] = createSignal<readonly NexumSkill[]>([])
+  const [sessionSkills, setSessionSkills] = createSignal<readonly NexumSessionSkill[]>([])
+  const [sessionSkillBusy, setSessionSkillBusy] = createSignal("")
   const [selectedSkillReferences, setSelectedSkillReferences] = createSignal<NexumSkillReference[]>([])
   /** 会话级 token 用量累计（run.usage 事件累加）与最新上下文估算 token 数。 */
   const [tokenUsage, setTokenUsage] = createSignal({ prompt: 0, completion: 0, calls: 0 })
@@ -407,6 +410,13 @@ export function ChatSurface(props: ChatSurfaceProps) {
     return skills()
       .filter((skill) => skill.status === "ready" && skill.id.toLowerCase().includes(query))
   })
+  const sessionSkillOptions = createMemo(() => {
+    const known = new Map(skills().map((skill) => [skill.id, skill]))
+    for (const binding of sessionSkills()) {
+      if (binding.skill) known.set(binding.skill.id, binding.skill)
+    }
+    return [...known.values()].map((skill) => ({ skill, binding: sessionSkills().find((item) => item.skillID === skill.id) }))
+  })
 
   /** 建议列表高亮变化时，把高亮项滚动到可视区域内。 */
   createEffect(() => {
@@ -447,6 +457,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       applyState(state)
       applyHistory(history)
       void loadSkills(id, currentLifecycle)
+      void loadSessionSkills(id, currentLifecycle)
       void connectEvents(id, currentLifecycle, state.lastSequence)
     } catch (error) {
       if (!isCurrent(id, currentLifecycle)) return
@@ -466,6 +477,33 @@ export function ChatSurface(props: ChatSurfaceProps) {
       if (isCurrent(id, currentLifecycle) && loadSequence === skillLoadSequence) {
         setNotice(messageFrom(error, copy("skillsLoadFailed")))
       }
+    }
+  }
+
+  async function loadSessionSkills(id: string, currentLifecycle: number) {
+    if (!adapter.loadSessionSkills) return
+    try {
+      const nextSkills = await adapter.loadSessionSkills(id)
+      if (isCurrent(id, currentLifecycle)) setSessionSkills(nextSkills)
+    } catch (error) {
+      if (isCurrent(id, currentLifecycle)) setNotice(messageFrom(error, copy("sessionSkillsLoadFailed")))
+    }
+  }
+
+  async function toggleSessionSkill(skillID: string, enabled: boolean) {
+    const sessionID = props.sessionID
+    if (!sessionID || sessionSkillBusy() || inputLocked()) return
+    if (enabled && !adapter.disableSessionSkill) return
+    if (!enabled && !adapter.enableSessionSkill) return
+    setSessionSkillBusy(skillID)
+    try {
+      if (enabled) await adapter.disableSessionSkill!({ sessionID, skillID })
+      else await adapter.enableSessionSkill!({ sessionID, skillID })
+      await loadSessionSkills(sessionID, lifecycle)
+    } catch (error) {
+      setNotice(messageFrom(error, copy("sessionSkillUpdateFailed")))
+    } finally {
+      setSessionSkillBusy("")
     }
   }
 
@@ -677,6 +715,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setQuestions([])
     setQuestionAnswers({})
     setSkills([])
+    setSessionSkills([])
+    setSessionSkillBusy("")
     setActiveSkillIDs([])
     setSelectedSkillReferences([])
     setContextSources([])
@@ -1125,6 +1165,33 @@ export function ChatSurface(props: ChatSurfaceProps) {
               </div>
             </Show>
           </div>
+          <Show when={props.sessionID && (adapter.loadSessionSkills || skills().length > 0)}>
+            <div class="nexum-chat-session-skills" data-testid="session-skills" aria-label={copy("sessionSkills")}>
+              <span class="nexum-chat-session-skills-label">{copy("sessionSkills")}</span>
+              <div class="nexum-chat-session-skills-list">
+                <For each={sessionSkillOptions()}>{(item) => {
+                  const enabled = () => item.binding?.status === "enabled"
+                  const unavailable = () => item.binding?.status === "unavailable"
+                  const disabled = () => Boolean(sessionSkillBusy()) || inputLocked() || (!enabled() && item.skill.status !== "ready")
+                  return (
+                    <div class="nexum-chat-session-skill" data-skill-id={item.skill.id}>
+                      <span class="nexum-chat-chip skill-chip">@{item.skill.id}</span>
+                      <Show when={unavailable()}><small class="nexum-chat-session-skill-status">{copy("sessionSkillUnavailable")}</small></Show>
+                      <button
+                        type="button"
+                        class="nexum-chat-button"
+                        disabled={disabled()}
+                        aria-pressed={enabled()}
+                        onClick={() => void toggleSessionSkill(item.skill.id, enabled())}
+                      >
+                        {sessionSkillBusy() === item.skill.id ? copy("processing") : enabled() ? copy("sessionSkillDisable") : copy("sessionSkillEnable")}
+                      </button>
+                    </div>
+                  )
+                }}</For>
+              </div>
+            </div>
+          </Show>
         </header>
       </Show>
       <div class="nexum-chat-body-wrap">

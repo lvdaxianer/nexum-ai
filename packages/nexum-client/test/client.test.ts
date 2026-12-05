@@ -152,6 +152,31 @@ test("sends structured Skill references without inferring them from text", async
   expect(await requests[0]?.json()).toEqual({ text: "这里的 @known-skill 只是说明文字", skills: [] })
 })
 
+test("manages Session Skill bindings through the session client namespace", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: { skillID: "review", skillDigest: "digest-review", status: "enabled", updatedAt: "2026-12-05T00:00:00.000Z" },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_session_skill" },
+      })
+    },
+  })
+
+  await client.experimental.nexum.session.skills.list({ sessionID: "session_001" })
+  await client.experimental.nexum.session.skills.enable({ sessionID: "session_001", skillID: "review" })
+  await client.experimental.nexum.session.skills.disable({ sessionID: "session_001", skillID: "review" })
+
+  expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+    "GET /api/nexum/session/session_001/skills",
+    "PUT /api/nexum/session/session_001/skills/review",
+    "DELETE /api/nexum/session/session_001/skills/review",
+  ])
+})
+
 test("sends image attachments with the session prompt", async () => {
   const requests: Request[] = []
   const client = Nexum.make({
