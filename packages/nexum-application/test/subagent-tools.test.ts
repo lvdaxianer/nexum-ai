@@ -44,6 +44,7 @@ test("registers subagent tools and returns an async-safe activation receipt", as
     list: async () => [],
     get: async () => undefined,
     cancel: async () => { throw new Error("not used") },
+    waitForChildren: async () => undefined,
     collect: async () => ({
       resultID: "child_fork:execution_fork",
       parentSessionID: parent.sessionID,

@@ -19,7 +19,7 @@ import {
   createNexumModelConfigStore,
 } from "@nexum/persistence-memory"
 import { createHttpMcpAdapter, createLocalHostAdapter, createOpenAICompatibleModelPort } from "../../nexum-integrations/src/index.ts"
-import { createNexumSessionService, normalizeNexumToolRequest, type McpConnection, type McpServerConfigStore, type ModelPort } from "@nexum/core"
+import { createNexumSessionService, normalizeNexumToolRequest, type McpConnection, type McpServerConfigStore, type ModelPort, type NexumCodingLoop } from "@nexum/core"
 
 const directories: string[] = []
 
@@ -43,6 +43,58 @@ test("creates an embedded runtime with memory, host and event capabilities", asy
   expect(runtime.capabilities().find((item) => item.id === "mcp")?.status).toBe("disabled")
   expect((await runtime.prompt({ sessionID: session.sessionID, text: "开始" })).status).toBe("completed")
   await runtime.close()
+})
+
+test("waits for direct subagents before settling the parent prompt", async () => {
+  let parentSessionID = ""
+  let releaseChild: () => void = () => undefined
+  let releaseClose: () => void = () => undefined
+  const childGate = new Promise<void>((resolve) => { releaseChild = resolve })
+  const closeGate = new Promise<void>((resolve) => { releaseClose = resolve })
+  let runtime: ReturnType<typeof createEmbeddedRuntime>
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await runtime.sessions.setStatus(input.sessionID, "running")
+      if (input.sessionID !== parentSessionID) {
+        await childGate
+        return runtime.sessions.setStatus(input.sessionID, "completed")
+      }
+      const receipt = await runtime.subagentCoordinator.spawn({
+        parentSessionID,
+        name: "scanner",
+        text: "扫描目录",
+        mode: "one_shot",
+      })
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if ((await runtime.subagentCoordinator.get(receipt.childSessionID))?.status === "completed") break
+        await new Promise((resolve) => setTimeout(resolve, 1))
+      }
+      return runtime.sessions.setStatus(input.sessionID, "completed")
+    },
+    async cancel(sessionID) {
+      if (sessionID !== parentSessionID) await closeGate
+      releaseChild()
+      return runtime.sessions.setStatus(sessionID, "cancelled")
+    },
+  }
+  runtime = createEmbeddedRuntime({ codingLoop: loop })
+  const parent = await runtime.sessions.create({ directory: "/tmp" })
+  parentSessionID = parent.sessionID
+  const prompt = runtime.prompt({ sessionID: parent.sessionID, text: "开始" })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+
+  let settled = false
+  void prompt.then(() => { settled = true })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(settled).toBe(false)
+
+  releaseChild()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(settled).toBe(false)
+  releaseClose()
+  await prompt
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  await expect(runtime.subagentCoordinator.list(parent.sessionID)).resolves.toMatchObject([{ status: "completed", activityState: "closed" }])
 })
 
 test("passes the Runtime default Agent mode to new Sessions", async () => {

@@ -198,6 +198,8 @@ export interface NexumSubagentCoordinator {
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
+  /** 父 Session 进入终态前等待直接子代理完成并关闭。 */
+  readonly waitForChildren: (parentSessionID: string) => Promise<void>
   /** 父代理作用域内幂等关闭 child 运行实例，不删除持久化历史。 */
   readonly close?: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<NexumSubagentCloseReceipt>
   readonly collect: (input: {

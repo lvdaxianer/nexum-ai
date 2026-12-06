@@ -818,6 +818,8 @@ export interface NexumCodingLoopOptions {
   readonly thinkingHeartbeatMs?: number
   readonly maxOutputContinuations?: number
   readonly maxRecoveryAttempts?: number
+  /** 发布父 Session 终态事件前等待其直接子代理收敛。 */
+  readonly beforeTerminal?: (input: { readonly sessionID: string }) => Promise<void>
 }
 
 /** 单 Agent Nexum Coding Loop。 */
@@ -1217,6 +1219,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                 }
                 appendCanonical(appendAssistantMessage([], assistantText, assistantReasoning))
                 await persist()
+                await options.beforeTerminal?.({ sessionID: input.sessionID })
                 await publishTerminalEvents("session.completed", undefined, "completed")
                 const completed = await options.sessions.setStatus(input.sessionID, "completed")
                 await settleExecution(executionID, "completed")
@@ -1226,6 +1229,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
               if (finalizing) {
                 appendCanonical(appendAssistantMessage([], assistantText, assistantReasoning))
                 await persist()
+                await options.beforeTerminal?.({ sessionID: input.sessionID })
                 await publishTerminalEvents("session.completed", undefined, "completed")
                 const completed = await options.sessions.setStatus(input.sessionID, "completed")
                 await settleExecution(executionID, "completed")
@@ -1416,6 +1420,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         if (continued) continue
         appendCanonical(appendAssistantMessage([], assistantText, assistantReasoning))
         await persist()
+        await options.beforeTerminal?.({ sessionID: input.sessionID })
         await publishTerminalEvents("session.completed", undefined, "completed")
         const completed = await options.sessions.setStatus(input.sessionID, "completed")
         await settleExecution(executionID, "completed")

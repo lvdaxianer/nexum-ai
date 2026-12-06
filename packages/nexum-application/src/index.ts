@@ -381,6 +381,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     runTimeoutMs: options.runTimeoutMs,
     toolTimeoutMs: options.toolTimeoutMs,
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
+    beforeTerminal: async (input: { readonly sessionID: string }) => subagentCoordinator.waitForChildren(input.sessionID),
     ...(options.contextCompaction ? { contextCompaction: options.contextCompaction } : {}),
     ...(options.compactionThreshold !== undefined ? { compactionThreshold: options.compactionThreshold } : {}),
     ...(options.compactionKeepRecent !== undefined ? { compactionKeepRecent: options.compactionKeepRecent } : {}),
@@ -400,13 +401,14 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
       : tools.ready
     : undefined
   const runtimeLoop = mcpReady ? withMcpReady(loop, mcpReady) : loop
-  subagentLoop = runtimeLoop
+  const coordinatedLoop = withSubagentDrain(runtimeLoop, subagentCoordinator)
+  subagentLoop = coordinatedLoop
   const subagentRecovery = Promise.resolve()
     .then(() => subagentCoordinator.recover())
     .catch(() => [] as readonly NexumSubagentEntry[])
   const baseRuntime = createNexumRuntime({
     sessions,
-    loop: runtimeLoop,
+    loop: coordinatedLoop,
     events: eventHub,
     host,
     memory,
@@ -438,7 +440,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     questionPort: question,
     modelProbe,
     providerCatalog,
-    codingLoop: runtimeLoop,
+    codingLoop: coordinatedLoop,
     executionStore,
     localFunctions,
     sessionToolRuntime,
@@ -458,6 +460,17 @@ function withMcpReady(loop: NexumCodingLoop, ready: Promise<void>): NexumCodingL
     run: async (input) => {
       await ready
       return loop.run(input)
+    },
+  }
+}
+
+function withSubagentDrain(loop: NexumCodingLoop, coordinator: NexumSubagentCoordinator): NexumCodingLoop {
+  return {
+    ...loop,
+    run: async (input) => {
+      const result = await loop.run(input)
+      await coordinator.waitForChildren(input.sessionID)
+      return result
     },
   }
 }

@@ -40,6 +40,7 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
       entries.set(childSessionID, updated)
       return updated
     },
+    waitForChildren: async () => undefined,
     async close(input) {
       const entry = entries.get(input.childSessionID)!
       if (entry.parentSessionID !== input.parentSessionID) throw new Error("parent mismatch")
