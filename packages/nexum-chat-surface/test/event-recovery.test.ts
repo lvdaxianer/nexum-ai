@@ -1,0 +1,92 @@
+import { expect, test } from "bun:test"
+import { createEventConnectionCoordinator } from "../src/chat-event-recovery.ts"
+import { rebuildChatSnapshot } from "../src/chat-surface.tsx"
+import type { ChatHistoryPage, ChatStateSnapshot } from "../src/index.ts"
+import { chatSurfaceText } from "../src/i18n.ts"
+
+test("rebuilds ChatSurface messages and interaction state from a completed snapshot", () => {
+  const state = {
+    session: {
+      id: "session_001",
+      name: "测试",
+      directory: "/tmp/nexum",
+      status: "completed",
+      mode: "build",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:01.000Z",
+    },
+    canContinue: false,
+    canCancel: false,
+    pendingPermissions: [],
+    pendingQuestions: [],
+    lastSequence: 111,
+  } satisfies ChatStateSnapshot
+  const history = {
+    messages: [
+      { index: 1, message: { role: "user", content: "请完成任务" } },
+      { index: 2, message: { role: "assistant", content: "任务已完成" } },
+    ],
+    total: 2,
+    hasMore: false,
+    snapshotID: "snapshot_111",
+  } satisfies ChatHistoryPage
+  const snapshot = rebuildChatSnapshot({ history, state, locale: "zh-CN" })
+
+  expect(snapshot.status).toBe("completed")
+  expect(snapshot.canCancel).toBe(false)
+  expect(snapshot.lastSequence).toBe(111)
+  expect(snapshot.items.some((item) => item.thinking)).toBe(false)
+  expect(snapshot.items.map((item) => item.content)).toEqual(["请完成任务", "任务已完成"])
+})
+
+test("rebuilds pending permissions and questions from the recovered state", () => {
+  const state = {
+    session: {
+      id: "session_001",
+      name: "测试",
+      directory: "/tmp/nexum",
+      status: "running",
+      mode: "plan",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:01.000Z",
+    },
+    canContinue: false,
+    canCancel: true,
+    pendingPermissions: [{ id: "permission_001", sessionID: "session_001", action: "shell", resource: "pwd" }],
+    pendingQuestions: [{ id: "question_001", sessionID: "session_001", toolCallID: "tool_001", questions: [{ header: "确认", question: "继续吗？", options: [{ label: "是", description: "继续" }] }] }],
+    lastSequence: 111,
+  } satisfies ChatStateSnapshot
+  const history = { messages: [], total: 0, hasMore: false, snapshotID: "snapshot_111" } satisfies ChatHistoryPage
+
+  const snapshot = rebuildChatSnapshot({ history, state, locale: "zh-CN" })
+
+  expect(snapshot.status).toBe("running")
+  expect(snapshot.canCancel).toBe(true)
+  expect(snapshot.permissions.map((item) => item.id)).toEqual(["permission_001"])
+  expect(snapshot.questions.map((item) => item.id)).toEqual(["question_001"])
+  expect(snapshot.items.map((item) => item.id)).toEqual(["permission:permission_001", "question:question_001"])
+})
+
+test("allows one active event connection and one pending reconnect", async () => {
+  const coordinator = createEventConnectionCoordinator()
+
+  expect(coordinator.begin()).toBe(true)
+  expect(coordinator.begin()).toBe(false)
+  expect(coordinator.schedule(() => undefined, 10)).toBe(false)
+  let idle = false
+  const waitForIdle = coordinator.waitForIdle().then(() => { idle = true })
+  await Promise.resolve()
+  expect(idle).toBe(false)
+  coordinator.finish()
+  await waitForIdle
+  expect(idle).toBe(true)
+  expect(coordinator.schedule(() => undefined, 10)).toBe(true)
+  expect(coordinator.schedule(() => undefined, 10)).toBe(false)
+  coordinator.cancel()
+})
+
+test("uses retryable copy for gap recovery failures", () => {
+  expect(chatSurfaceText("zh-CN", "eventGapRecoveryFailed")).toContain("重试")
+  expect(chatSurfaceText("en-US", "eventGapRecoveryFailed")).toContain("retry")
+  expect(chatSurfaceText("ja-JP", "eventGapRecoveryFailed")).toContain("再試行")
+})

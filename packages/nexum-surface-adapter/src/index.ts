@@ -74,12 +74,13 @@ export type ChatHistoryPage = NexumSessionMessages
 /** ChatSurface 的会话状态快照。 */
 export type ChatStateSnapshot = NexumSessionState
 
-/** ChatSurface 事件订阅参数。 */
+/** ChatSurface 事件订阅参数；onGap 返回 state/messages 快照覆盖的最高 sequence。 */
 export type ChatEventSubscription = {
   readonly sessionID: ChatSessionID
   readonly afterSequence?: number
   readonly signal?: AbortSignal
   readonly headers?: NexumEventOptions["headers"]
+  readonly onGap?: NexumEventOptions["onGap"]
 }
 
 /** ChatSurface 的 Agent 模式。 */
@@ -379,7 +380,7 @@ async function* subscribeEvents(client: NexumClient, input: ChatEventSubscriptio
   try {
     for await (const event of client.experimental.nexum.session.events(
       { sessionID: input.sessionID },
-      { afterSequence: input.afterSequence, signal: input.signal, headers: input.headers },
+      { afterSequence: input.afterSequence, signal: input.signal, headers: input.headers, onGap: input.onGap },
     )) {
       yield event
     }
