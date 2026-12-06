@@ -98,6 +98,40 @@ test("relays child permissions to the parent and replies through the parent-chil
   expect(events.some((event) => event.type === "subagent.permission.resolved")).toBe(true)
 })
 
+test("waits for an active child before returning its final result", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  let releaseChild!: () => void
+  const childGate = new Promise<void>((resolve) => { releaseChild = resolve })
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) {
+        await childGate
+        await sessions.setStatus(input.sessionID, "running")
+        await sessions.setStatus(input.sessionID, "completed")
+        return (await sessions.get(input.sessionID))!
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "inspect" })
+  let settled = false
+  const collection = coordinator.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID, wait: true }).then((result) => {
+    settled = true
+    return result
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(settled).toBe(false)
+  releaseChild()
+  await expect(collection).resolves.toMatchObject({ childSessionID: receipt.childSessionID, status: "completed" })
+})
+
 test("deduplicates concurrent activation and rejects an idempotency conflict", async () => {
   const fixture = createFixture()
   const parent = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })

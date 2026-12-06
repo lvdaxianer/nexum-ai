@@ -358,7 +358,7 @@ function executeSubagentCollectTool(
   if (typeof request.input.childSessionID !== "string" || !request.input.childSessionID.trim()) {
     return Promise.resolve({ ok: false, output: "subagent_collect 工具需要 childSessionID", errorCode: "invalid_input" })
   }
-  return coordinator.collect({ parentSessionID: request.sessionID, childSessionID: request.input.childSessionID })
+  return coordinator.collect({ parentSessionID: request.sessionID, childSessionID: request.input.childSessionID, wait: true, signal: request.signal })
     .then((result) => ({ ok: true, output: JSON.stringify(result) }))
     .catch((error: unknown) => {
       if (error instanceof NexumSubagentError) return { ok: false, output: error.message, errorCode: "tool_failed" as const }

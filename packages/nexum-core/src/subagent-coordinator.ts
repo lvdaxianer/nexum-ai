@@ -59,6 +59,10 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
   const parentAdmissions = new Map<string, Promise<unknown>>()
   const sequenceAdmissions = new Map<string, Promise<unknown>>()
   const sequences = new Map<string, number>()
+  const resultWaiters = new Map<string, Set<{
+    readonly resolve: (result: NexumSubagentResult) => void
+    readonly reject: (error: unknown) => void
+  }>>()
 
   options.permissions?.observe?.((request) => relayPermission(request).catch(() => undefined))
 
@@ -283,6 +287,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       result,
     }
     await options.store.update(current.childSessionID, settled)
+    resolveResultWaiters(result)
     await publishLifecycle(`subagent.${status}`, settled, context)
     await publishResultReady(settled, context)
     return settled
@@ -345,6 +350,51 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     return next
   }
 
+  function waitForResult(childSessionID: string, signal?: AbortSignal): Promise<NexumSubagentResult> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(subagentError("result_pending", "等待子代理结果已取消", childSessionID))
+        return
+      }
+      const waiters = resultWaiters.get(childSessionID) ?? new Set()
+      let active = true
+      let remove = () => undefined
+      const resolveWaiter = (result: NexumSubagentResult) => {
+        if (!active) return
+        active = false
+        remove()
+        resolve(result)
+      }
+      const rejectWaiter = (error: unknown) => {
+        if (!active) return
+        active = false
+        remove()
+        reject(error)
+      }
+      const waiter = { resolve: resolveWaiter, reject: rejectWaiter }
+      waiters.add(waiter)
+      resultWaiters.set(childSessionID, waiters)
+      const abort = () => rejectWaiter(subagentError("result_pending", "等待子代理结果已取消", childSessionID))
+      remove = () => {
+        waiters.delete(waiter)
+        if (waiters.size === 0) resultWaiters.delete(childSessionID)
+        signal?.removeEventListener("abort", abort)
+      }
+      signal?.addEventListener("abort", abort, { once: true })
+      if (signal?.aborted) abort()
+      void options.store.get(childSessionID).then((entry) => {
+        if (entry?.result) resolveWaiter(entry.result)
+      }, rejectWaiter)
+    })
+  }
+
+  function resolveResultWaiters(result: NexumSubagentResult): void {
+    const waiters = resultWaiters.get(result.childSessionID)
+    if (!waiters) return
+    resultWaiters.delete(result.childSessionID)
+    waiters.forEach((waiter) => waiter.resolve(result))
+  }
+
   return {
     spawn: (input) => activate(input, "spawn"),
     fork: (input) => activate(input, "fork"),
@@ -361,6 +411,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     async collect(input) {
       const entry = await requireChild(input.parentSessionID, input.childSessionID)
       if (entry.result) return entry.result
+      if (input.wait && (entry.status === "starting" || entry.status === "running")) return waitForResult(entry.childSessionID, input.signal)
       throw subagentError("result_pending", "子代理最终结果尚未就绪", input.childSessionID)
     },
     async listPermissions(input) {

@@ -175,7 +175,13 @@ export interface NexumSubagentCoordinator {
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
-  readonly collect: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<NexumSubagentResult>
+  readonly collect: (input: {
+    readonly parentSessionID: string
+    readonly childSessionID: string
+    // Tool 调用可等待 active child；HTTP 查询默认保持非阻塞。
+    readonly wait?: boolean
+    readonly signal?: AbortSignal
+  }) => Promise<NexumSubagentResult>
   readonly listPermissions: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<readonly NexumSubagentPermissionRequest[]>
   readonly replyPermission: (input: {
     readonly parentSessionID: string

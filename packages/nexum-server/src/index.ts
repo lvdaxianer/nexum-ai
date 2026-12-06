@@ -2007,7 +2007,7 @@ async function collectSubagent(
   if (!coordinator) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理 Runtime 尚未配置", traceId)
   if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
   try {
-    return jsonResponse({ data: await coordinator.collect({ parentSessionID, childSessionID }) }, traceId)
+    return jsonResponse({ data: await coordinator.collect({ parentSessionID, childSessionID, wait: false }) }, traceId)
   } catch (error) {
     return subagentErrorResponse(error, traceId)
   }
