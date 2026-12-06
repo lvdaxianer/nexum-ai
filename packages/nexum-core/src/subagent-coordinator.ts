@@ -47,6 +47,10 @@ export interface NexumSubagentCoordinatorOptions {
   readonly maxDepth?: number
   readonly maxConcurrentChildren?: number
   readonly maxRecoveryAttempts?: number
+  /** 子代理无新事件时的单个响应窗口，默认 2000ms。 */
+  readonly responseWindowMs?: number
+  /** 连续无事件窗口上限，默认 10 次。 */
+  readonly maxMissedAttempts?: number
   /** 子 Agent 使用的权限 Broker；请求只通过父 Session 事件和 scoped reply 暴露。 */
   readonly permissions?: Pick<NexumPermissionBroker, "list" | "reply" | "observe">
 }

@@ -41,6 +41,7 @@ export type NexumSubagentErrorCode =
   | "not_continuable"
   | "recovery_exhausted"
   | "result_pending"
+  | "no_response_after_10_attempts"
   | "invalid_transition"
 
 /** 子代理领域错误，供 Application 映射为公共错误。 */
@@ -82,6 +83,13 @@ export interface NexumSubagentEntry {
   readonly idempotencyKey?: string
   readonly requestHash?: string
   readonly recoveryAttempts?: number
+  readonly requestId?: string
+  readonly executionEpoch?: number
+  readonly attempt?: number
+  readonly missedAttempts?: number
+  readonly lastEventAt?: string
+  readonly activityState?: NexumSubagentActivityState
+  readonly closedAt?: string
   /** 已结算的最终结果快照；与 child 实时事件流分离，重复读取不会重新执行 child。 */
   readonly result?: NexumSubagentResult
 }
@@ -95,6 +103,7 @@ export interface NexumSubagentResult {
   readonly status: Extract<NexumSubagentStatus, "completed" | "failed" | "cancelled" | "inactive">
   readonly summary?: string
   readonly failureCode?: string
+  readonly executionEpoch?: number
   readonly completedAt: string
   readonly version: 1
 }
@@ -132,7 +141,19 @@ export interface NexumSubagentSummary {
   readonly requestId?: string
   readonly traceId?: string
   readonly workflowId?: string
+  readonly executionEpoch?: number
+  readonly attempt?: number
+  readonly missedAttempts?: number
+  readonly lastEventAt?: string
+  readonly activityState?: NexumSubagentActivityState
+  readonly closedAt?: string
 }
+
+/** 子代理运行阶段的安全活动状态，不改变 child 的终态生命周期。 */
+export const NEXUM_SUBAGENT_ACTIVITY_STATES = ["active", "waiting_permission", "waiting_response", "fallback", "closed"] as const
+
+/** 子代理运行阶段的安全活动状态。 */
+export type NexumSubagentActivityState = (typeof NEXUM_SUBAGENT_ACTIVITY_STATES)[number]
 
 /** 子代理持久化查询与更新端口。 */
 export interface NexumSubagentStore {
@@ -152,6 +173,8 @@ export interface NexumSubagentRunner {
     readonly executionID: string
   } & NexumExecutionContext) => Promise<SessionRecord>
   readonly cancel: (sessionID: string) => Promise<SessionRecord>
+  /** 释放运行实例；缺省时 Coordinator 复用 cancel 端口。 */
+  readonly close?: (sessionID: string) => Promise<SessionRecord>
   readonly canContinue?: (sessionID: string) => Promise<boolean>
   readonly continue?: (sessionID: string, context?: NexumExecutionContext) => Promise<SessionRecord>
   readonly sessions: NexumSessionService
@@ -175,6 +198,8 @@ export interface NexumSubagentCoordinator {
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
+  /** 父代理作用域内幂等关闭 child 运行实例，不删除持久化历史。 */
+  readonly close?: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<NexumSubagentCloseReceipt>
   readonly collect: (input: {
     readonly parentSessionID: string
     readonly childSessionID: string
@@ -190,6 +215,15 @@ export interface NexumSubagentCoordinator {
     readonly decision: NexumPermissionDecision
   }) => Promise<NexumPermissionDecision>
   readonly recover: () => Promise<readonly NexumSubagentEntry[]>
+}
+
+/** 子代理运行实例关闭回执。 */
+export interface NexumSubagentCloseReceipt {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly status: "closed"
+  readonly closedAt: string
+  readonly idempotent: boolean
 }
 
 /** 判断子代理是否已经离开可运行状态。 */

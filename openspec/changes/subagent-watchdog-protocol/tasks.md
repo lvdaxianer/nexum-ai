@@ -7,7 +7,7 @@
 
 ## 2. Core watchdog 与终态结算
 
-- [ ] 2.1 在 `packages/nexum-core/src/subagent.ts` 和 `packages/nexum-core/src/subagent-coordinator.ts` 增加 watchdog 配置、活动序号观察、missedAttempts、executionEpoch、无响应错误码和 parent-scoped close 端口；先运行 `cd packages/nexum-core && bun typecheck`，确保新增端口保持现有调用方兼容。
+- [x] 2.1 在 `packages/nexum-core/src/subagent.ts` 和 `packages/nexum-core/src/subagent-coordinator.ts` 增加 watchdog 配置、活动序号观察、missedAttempts、executionEpoch、无响应错误码和 parent-scoped close 端口；先运行 `cd packages/nexum-core && bun typecheck`，确保新增端口保持现有调用方兼容。
 - [ ] 2.2 在 `packages/nexum-core/test/subagent-coordinator.test.ts` 先增加失败测试：子代理事件序号变化会清零计数，连续十个两秒窗口无事件会产生 `no_response_after_10_attempts` 并允许收集失败结果；使用注入的毫秒级窗口运行该测试并确认实现前失败。
 - [ ] 2.3 实现 Core watchdog：每个响应窗口比较 child EventHub 的最后序号，有活动则清零，无活动则递增；达到上限时幂等取消、保存失败结果、发布 parent summary，并让 `collect({ wait: true })` 返回失败结果；运行对应 Core 测试确认通过。
 - [ ] 2.4 在 Core 测试中增加正常终态后 close、重复 close、跨父 Session close 和迟到 child 结果测试；实现 `close` 的资源释放和执行代次检查，运行 `cd packages/nexum-core && bun test && bun typecheck` 验证不重复结算、不删除历史。

@@ -2467,6 +2467,7 @@ export type { MemoryItem, MemoryPort, MemoryQuery } from "./memory.js"
 export {
   NEXUM_SUBAGENT_MODES,
   NEXUM_SUBAGENT_STATUSES,
+  NEXUM_SUBAGENT_ACTIVITY_STATES,
   NexumSubagentError,
   isNexumSubagentTerminalStatus,
 } from "./subagent.js"
@@ -2483,6 +2484,8 @@ export type {
   NexumSubagentStore,
   NexumSubagentSummary,
   NexumSubagentCoordinator,
+  NexumSubagentActivityState,
+  NexumSubagentCloseReceipt,
 } from "./subagent.js"
 export { createNexumSubagentCoordinator } from "./subagent-coordinator.js"
 export type { NexumSubagentCoordinatorOptions } from "./subagent-coordinator.js"
