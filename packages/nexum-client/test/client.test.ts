@@ -338,6 +338,117 @@ test("resumes SSE consumption after the caller rebuilds state and history on a g
   expect(events.map((event) => event.sequence)).toEqual([3])
 })
 
+test("reopens SSE from the recovered high-water mark without replaying the gap event", async () => {
+  const requests: Request[] = []
+  let calls = 0
+  const event = (sequence: number, type: string) => `data: ${JSON.stringify({ eventID: `event_${sequence}`, runID: "run_001", type, sessionID: "session_001", sequence, occurredAt: "2026-12-01T00:00:00.000Z" })}\n\n`
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      requests.push(new Request(typeof input === "string" ? input : input.toString(), init))
+      calls += 1
+      return new Response(calls === 1 ? event(111, "assistant.text") : `${event(112, "assistant.text")}${event(113, "session.completed")}`, { headers: { "content-type": "text/event-stream" } })
+    },
+  })
+
+  const recovered: Array<{ expectedSequence: number; receivedSequence: number }> = []
+  const events = []
+  for await (const nextEvent of client.experimental.nexum.session.events(
+    { sessionID: "session_001" },
+    {
+      onGap: async ({ expectedSequence, receivedSequence }) => {
+        recovered.push({ expectedSequence, receivedSequence })
+        return 111
+      },
+    },
+  )) events.push(nextEvent)
+
+  expect(recovered).toEqual([{ expectedSequence: 1, receivedSequence: 111 }])
+  expect(events.map((event) => event.sequence)).toEqual([112, 113])
+  expect(new URL(requests[1]!.url).searchParams.get("afterSequence")).toBe("111")
+})
+
+test("rejects a recovered cursor that moves backwards", async () => {
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => new Response(
+      `data: ${JSON.stringify({ eventID: "event_111", runID: "run_001", type: "assistant.text", sessionID: "session_001", sequence: 111 })}\n\n`,
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  })
+
+  const consume = async () => {
+    for await (const _event of client.experimental.nexum.session.events(
+      { sessionID: "session_001" },
+      { afterSequence: 100, onGap: async () => 99 },
+    )) {}
+  }
+
+  await expect(consume()).rejects.toMatchObject({ code: "NEXUM_EVENT_GAP" } satisfies Partial<NexumClientError>)
+})
+
+test("finishes after a terminal snapshot recovery without opening another SSE", async () => {
+  let calls = 0
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => {
+      calls += 1
+      return new Response(
+        `data: ${JSON.stringify({ eventID: "event_111", runID: "run_001", type: "assistant.text", sessionID: "session_001", sequence: 111 })}\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+
+  const events = []
+  for await (const event of client.experimental.nexum.session.events(
+    { sessionID: "session_001" },
+    { onGap: async () => ({ sequence: 111, terminal: true }) },
+  )) events.push(event)
+
+  expect(calls).toBe(1)
+  expect(events).toEqual([])
+})
+
+test("does not reconnect repeatedly when gap recovery fails", async () => {
+  let calls = 0
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => {
+      calls += 1
+      return new Response(
+        `data: ${JSON.stringify({ eventID: "event_111", runID: "run_001", type: "assistant.text", sessionID: "session_001", sequence: 111 })}\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+
+  const consume = async () => {
+    for await (const _event of client.experimental.nexum.session.events(
+      { sessionID: "session_001" },
+      { onGap: async () => { throw new Error("state/messages unavailable") } },
+    )) {}
+  }
+
+  await expect(consume()).rejects.toMatchObject({ code: "NEXUM_EVENT_GAP" } satisfies Partial<NexumClientError>)
+  expect(calls).toBe(1)
+})
+
+test("ignores transport.connected sequence zero without triggering a gap", async () => {
+  const event = (sequence: number, type: string) => `data: ${JSON.stringify({ eventID: `event_${sequence}`, runID: "run_001", type, sessionID: "session_001", sequence, occurredAt: "2026-12-01T00:00:00.000Z" })}\n\n`
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async () => new Response(`${event(0, "transport.connected")}${event(1, "session.completed")}`, { headers: { "content-type": "text/event-stream" } }),
+  })
+
+  let gapCalls = 0
+  const events = []
+  for await (const nextEvent of client.experimental.nexum.session.events({ sessionID: "session_001" }, { onGap: async () => { gapCalls += 1; return 0 } })) events.push(nextEvent)
+
+  expect(gapCalls).toBe(0)
+  expect(events.map((event) => event.sequence)).toEqual([1])
+})
+
 test("returns a stable transport error after bounded SSE reconnects", async () => {
   const client = Nexum.make({
     baseUrl: "http://nexum.test",

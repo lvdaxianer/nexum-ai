@@ -171,8 +171,15 @@ export type NexumEventOptions = {
     readonly sessionID: string
     readonly expectedSequence: number
     readonly receivedSequence: number
-  }) => Promise<number | void>
+  }) => Promise<NexumEventRecovery | void>
 }
+
+/**
+ * 事件 gap 恢复结果。
+ *
+ * number 表示快照覆盖的最高 sequence；terminal 表示快照已经是终态。
+ */
+export type NexumEventRecovery = number | { readonly sequence: number; readonly terminal?: boolean }
 
 export class NexumClientError extends Error {
   constructor(
@@ -579,6 +586,7 @@ async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: N
   let reconnectCount = 0
   let lastSequence = options.afterSequence ?? 0
   let lastEventId: string | undefined
+  let recoveredGap = false
   const reconnectStartedAt = Date.now()
 
   while (true) {
@@ -592,19 +600,32 @@ async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: N
       if (!response.body) throw new Error("Nexum 事件流为空")
 
       let terminal = false
+      let restartFromRecovery = false
       for await (const item of consumeEventStream(response.body)) {
         const event = item.event
         const eventID = item.eventID
+        if (event.sequence === 0) continue
         if (event.sequence <= lastSequence) continue
-        if (event.sequence > lastSequence + 1 && event.sequence !== 0) {
-          const recoveredSequence = await options.onGap?.({ sessionID, expectedSequence: lastSequence + 1, receivedSequence: event.sequence })
-          if (recoveredSequence === undefined) {
+        if (event.sequence > lastSequence + 1) {
+          if (recoveredGap) throw eventGapError()
+          let recovery: { readonly sequence: number; readonly terminal: boolean } | undefined
+          try {
+            recovery = normalizeEventRecovery(await options.onGap?.({ sessionID, expectedSequence: lastSequence + 1, receivedSequence: event.sequence }))
+          } catch (error) {
+            throw eventGapRecoveryError(error)
+          }
+          if (!recovery) {
             throw new NexumClientError(0, NEXUM_EVENT_GAP, "Nexum 事件序号存在 gap，请通过 state/messages 重建 Session 状态")
           }
-          if (!Number.isSafeInteger(recoveredSequence) || recoveredSequence < lastSequence) {
+          if (!Number.isSafeInteger(recovery.sequence) || recovery.sequence < lastSequence) {
             throw new NexumClientError(0, NEXUM_EVENT_GAP, "Nexum 事件 gap 恢复游标无效")
           }
-          lastSequence = recoveredSequence
+          recoveredGap = true
+          lastSequence = recovery.sequence
+          lastEventId = undefined
+          if (recovery.terminal) return
+          restartFromRecovery = true
+          break
         }
         lastSequence = event.sequence
         lastEventId = eventID ?? event.eventID
@@ -612,6 +633,7 @@ async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: N
         yield event
       }
       if (terminal) return
+      if (restartFromRecovery) continue
       throw new Error("Nexum 事件流在终态前断开")
     } catch (error) {
       if (options.signal?.aborted) throw error
@@ -674,6 +696,21 @@ async function* requestEvents(fetcher: NexumFetch, url: string | URL, options: N
     })
   }
 
+}
+
+function normalizeEventRecovery(recovery: NexumEventRecovery | void): { readonly sequence: number; readonly terminal: boolean } | undefined {
+  if (typeof recovery === "number") return { sequence: recovery, terminal: false }
+  if (!recovery) return undefined
+  return { sequence: recovery.sequence, terminal: recovery.terminal === true }
+}
+
+function eventGapError(): NexumClientError {
+  return new NexumClientError(0, NEXUM_EVENT_GAP, "Nexum 事件 gap 恢复次数已达上限，请重试")
+}
+
+function eventGapRecoveryError(error: unknown): NexumClientError {
+  const message = error instanceof Error ? error.message : "Nexum 事件 gap 恢复失败，请通过 state/messages 重建 Session 状态"
+  return new NexumClientError(0, NEXUM_EVENT_GAP, message)
 }
 
 function isTerminalEvent(type: string): boolean {

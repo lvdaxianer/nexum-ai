@@ -1,6 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import type { JSX } from "solid-js"
-import { createChatProtocolAdapter } from "./index"
+import { ChatProtocolError, createChatProtocolAdapter } from "./index"
 import type {
   ChatAgentMode,
   ChatHistoryPage,
@@ -25,6 +25,7 @@ import { Marked } from "marked"
 import DOMPurify from "dompurify"
 import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, parseAttachmentFile, validateAttachmentFile } from "./attachment-context"
 import type { AttachmentContext } from "./attachment-context"
+import { createEventConnectionCoordinator } from "./chat-event-recovery"
 import { chatSurfaceText, normalizeChatSurfaceLocale, type ChatSurfaceCopyKey } from "./i18n"
 
 type ChatStatus = "streaming" | "running" | "waiting" | "completed" | "failed" | "cancelled"
@@ -32,6 +33,7 @@ type PermissionRequest = NexumPermission
 type QuestionRequest = NexumQuestion
 type ContextSource = { readonly sourceID: string; readonly kind: string; readonly path: string }
 type SurfaceStatus = ChatStatus | ChatStateSnapshot["session"]["status"] | "no session" | "retrying" | "awaiting permission" | "awaiting question"
+const NEXUM_EVENT_GAP_CODE = "NEXUM_EVENT_GAP"
 
 export type ChatFileContext = {
   readonly name: string
@@ -169,6 +171,35 @@ export type ChatSurfaceProps = {
   readonly onSkillUpdated?: () => void
   /** 用户点击子代理时打开对应 child Session。 */
   readonly onOpenSubagent?: (subagent: ChatSubagentDetail) => void | Promise<void>
+}
+
+/**
+ * 用 state/messages 快照重建 ChatSurface 的可见和可交互状态。
+ *
+ * @param input - 历史消息和 Session state
+ * @returns 供恢复流程一次性提交的 UI 快照
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-07
+ */
+export function rebuildChatSnapshot(input: {
+  readonly history: ChatHistoryPage
+  readonly state: ChatStateSnapshot
+  readonly locale?: string
+}) {
+  const items = mergePendingChatItems(historyItemsFromMessages(input.history.messages, input.locale), input.state, input.locale)
+  return {
+    items,
+    status: input.state.session.status,
+    canContinue: input.state.canContinue,
+    canCancel: input.state.canCancel,
+    permissions: [...input.state.pendingPermissions],
+    questions: [...input.state.pendingQuestions],
+    lastSequence: input.state.lastSequence,
+    nextBefore: input.history.nextBefore,
+    hasMore: input.history.hasMore,
+    snapshotID: input.history.snapshotID,
+    terminal: isTerminalSessionStatus(input.state.session.status),
+  }
 }
 
 const historyPageSize = 50
@@ -408,7 +439,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
   let promptSequence = 0
   let skillLoadSequence = 0
   let surfaceRoot: HTMLElement | undefined
+  let gapRecoveryAttempted = false
+  let recoveryGeneration = 0
   const [followTail, setFollowTail] = createSignal(true)
+  const connectionCoordinator = createEventConnectionCoordinator()
   const seenEventIDs = new Map<string, Set<string>>()
   const eventSequences = new Map<string, number>()
   const subagentControllers = new Map<string, AbortController>()
@@ -474,6 +508,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   onCleanup(() => {
     streamController?.abort()
+    connectionCoordinator.finish()
+    connectionCoordinator.cancel()
     subagentControllers.forEach((controller) => controller.abort())
     subagentControllers.clear()
     subagentReconnectTimers.forEach((timer) => clearTimeout(timer))
@@ -487,6 +523,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
   }
 
   async function initialize(id: string, currentLifecycle: number) {
+    recoveryGeneration += 1
+    gapRecoveryAttempted = false
+    connectionCoordinator.cancel()
+    streamController?.abort()
     setHistoryLoading(true)
     try {
       const [state, history] = await Promise.all([adapter.loadState(id), adapter.loadHistory({ sessionID: id, limit: historyPageSize })])
@@ -694,11 +734,31 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   async function connectEvents(id: string, currentLifecycle = lifecycle, afterSequence?: number) {
     streamController?.abort()
+    connectionCoordinator.cancel()
+    await connectionCoordinator.waitForIdle()
+    if (!isCurrent(id, currentLifecycle)) return
     const controller = new AbortController()
     streamController = controller
+    if (!connectionCoordinator.begin()) {
+      if (streamController === controller) streamController = undefined
+      return
+    }
+    let terminal = false
     try {
       const nextAfterSequence = eventSequences.get(id) ?? afterSequence
-      for await (const event of adapter.subscribeEvents({ sessionID: id, afterSequence: nextAfterSequence, signal: controller.signal })) {
+      for await (const event of adapter.subscribeEvents({
+        sessionID: id,
+        afterSequence: nextAfterSequence,
+        signal: controller.signal,
+        onGap: async (input) => {
+          if (!isCurrent(id, currentLifecycle)) return { sequence: eventSequences.get(id) ?? input.expectedSequence - 1, terminal: true }
+          if (gapRecoveryAttempted) throw new ChatProtocolError({ code: NEXUM_EVENT_GAP_CODE, message: copy("eventGapRecoveryFailed") })
+          gapRecoveryAttempted = true
+          const recovery = await recoverSessionSnapshot(id, currentLifecycle, recoveryGeneration)
+          terminal = recovery.terminal
+          return recovery
+        },
+      })) {
         if (!isCurrent(id, currentLifecycle) || controller.signal.aborted) return
         const lastSequence = eventSequences.get(id) ?? -1
         if (event.sequence <= lastSequence) continue
@@ -749,23 +809,67 @@ export function ChatSurface(props: ChatSurfaceProps) {
         }
         eventBatch.push({ event, id, currentLifecycle })
         applyEventState(event, id, currentLifecycle)
+        if (isTerminalEventForSurface(event.type)) terminal = true
       }
-      if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) scheduleReconnect(id, currentLifecycle)
-    } catch (error) {
-      if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) {
-        setNotice(messageFrom(error, copy("eventDisconnected")))
+      if (!controller.signal.aborted && !terminal && isCurrent(id, currentLifecycle)) {
+        connectionCoordinator.finish()
         scheduleReconnect(id, currentLifecycle)
       }
+    } catch (error) {
+      if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) {
+        if (isEventGapError(error)) {
+          setStatus("failed")
+          setCanCancel(false)
+          setBusy(false)
+          setContinueBusy(false)
+          setCancelBusy(false)
+          setChatItems((current) => current.filter((item) => !item.thinking))
+          setHistoryError(messageFrom(error, copy("eventGapRecoveryFailed")))
+          setNotice(messageFrom(error, copy("eventGapRecoveryFailed")))
+        } else {
+          setNotice(messageFrom(error, copy("eventDisconnected")))
+          connectionCoordinator.finish()
+          scheduleReconnect(id, currentLifecycle)
+        }
+      }
     } finally {
-      if (streamController === controller) streamController = undefined
+      if (streamController === controller) {
+        streamController = undefined
+        connectionCoordinator.finish()
+      }
     }
   }
 
   /** 断线后 3s 自动重连；Session 切换或组件卸载后 lifecycle 变化会自动失效。 */
   function scheduleReconnect(id: string, currentLifecycle: number) {
-    globalThis.setTimeout(() => {
+    connectionCoordinator.schedule(() => {
       if (isCurrent(id, currentLifecycle) && !streamController) void connectEvents(id, currentLifecycle)
     }, 3000)
+  }
+
+  async function recoverSessionSnapshot(id: string, currentLifecycle: number, currentRecoveryGeneration: number) {
+    const [state, history] = await Promise.all([
+      adapter.loadState(id),
+      adapter.loadHistory({ sessionID: id, limit: historyPageSize, snapshotID: historySnapshot() }),
+    ])
+    if (!isCurrent(id, currentLifecycle) || currentRecoveryGeneration !== recoveryGeneration) {
+      return { sequence: Math.max(state.lastSequence, eventSequences.get(id) ?? 0), terminal: true as const }
+    }
+    eventBatch.clear()
+    const snapshot = rebuildChatSnapshot({ history, state, locale: locale() })
+    applyState(state)
+    setChatItems(snapshot.items)
+    setHistoryBefore(snapshot.nextBefore)
+    setHistorySnapshot(snapshot.snapshotID)
+    setHistoryHasMore(snapshot.hasMore)
+    setHistoryError("")
+    setBusy(false)
+    setContinueBusy(false)
+    setCancelBusy(false)
+    seenEventIDs.set(id, new Set())
+    eventSequences.set(id, snapshot.lastSequence)
+    if (snapshot.terminal) props.onSessionStatusChange?.(id, snapshot.status)
+    return { sequence: snapshot.lastSequence, terminal: snapshot.terminal }
   }
 
   function applyState(state: ChatStateSnapshot) {
@@ -905,6 +1009,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
   }
 
   function resetState(id: string) {
+    recoveryGeneration += 1
+    gapRecoveryAttempted = false
+    connectionCoordinator.cancel()
     setPrompt("")
     setStatus(id ? "idle" : "no session")
     setChatItems([])
@@ -2471,6 +2578,18 @@ function statusLabel(value: SurfaceStatus | ChatStatus, locale?: string): string
     "awaiting question": "awaitingQuestion",
   }
   return chatSurfaceText(locale, key[value])
+}
+
+function isTerminalSessionStatus(value: NexumSession["status"]): boolean {
+  return value === "completed" || value === "failed" || value === "cancelled"
+}
+
+function isTerminalEventForSurface(type: string): boolean {
+  return type === "run.settled" || type === "run.timeout" || type === "session.completed" || type === "session.failed" || type === "session.cancelled"
+}
+
+function isEventGapError(error: unknown): error is ChatProtocolError {
+  return error instanceof ChatProtocolError && error.code === NEXUM_EVENT_GAP_CODE
 }
 
 function statusPillClass(value: SurfaceStatus): string {

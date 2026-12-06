@@ -101,6 +101,43 @@ test("default adapter keeps stable Nexum error details", async () => {
   })
 })
 
+test("default adapter forwards the optional gap recovery callback", async () => {
+  const requests: Request[] = []
+  let calls = 0
+  const event = (sequence: number, type: string) => ({
+    eventID: `event_${sequence}`,
+    runID: "run_001",
+    type,
+    sessionID: "session_001",
+    sequence,
+    occurredAt: "2026-12-01T00:00:00.000Z",
+  })
+  const adapter = createChatProtocolAdapter({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      calls += 1
+      const payload = calls === 1 ? event(111, "assistant.text") : event(112, "session.completed")
+      return new Response(`data: ${JSON.stringify(payload)}\n\n`, { headers: { "content-type": "text/event-stream" } })
+    },
+  })
+
+  const recovered: Array<{ expectedSequence: number; receivedSequence: number }> = []
+  const events = []
+  for await (const event of adapter.subscribeEvents({
+    sessionID: "session_001",
+    onGap: async ({ expectedSequence, receivedSequence }) => {
+      recovered.push({ expectedSequence, receivedSequence })
+      return 111
+    },
+  })) events.push(event)
+
+  expect(recovered).toEqual([{ expectedSequence: 1, receivedSequence: 111 }])
+  expect(events.map((event) => event.sequence)).toEqual([112])
+  expect(new URL(requests[1]!.url).searchParams.get("afterSequence")).toBe("111")
+})
+
 function responseData(request: Request) {
   if (request.url.includes("/messages")) return { messages: [], total: 0, hasMore: false, snapshotID: "snapshot_001" }
   if (request.url.includes("/state")) {
