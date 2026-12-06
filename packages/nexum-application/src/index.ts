@@ -381,7 +381,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     runTimeoutMs: options.runTimeoutMs,
     toolTimeoutMs: options.toolTimeoutMs,
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
-    beforeTerminal: async (input: { readonly sessionID: string }) => subagentCoordinator.waitForChildren(input.sessionID),
+    beforeTerminal: async (input: { readonly sessionID: string }) => subagentCoordinator.closeChildren(input.sessionID),
     ...(options.contextCompaction ? { contextCompaction: options.contextCompaction } : {}),
     ...(options.compactionThreshold !== undefined ? { compactionThreshold: options.compactionThreshold } : {}),
     ...(options.compactionKeepRecent !== undefined ? { compactionKeepRecent: options.compactionKeepRecent } : {}),
@@ -469,7 +469,7 @@ function withSubagentDrain(loop: NexumCodingLoop, coordinator: NexumSubagentCoor
     ...loop,
     run: async (input) => {
       const result = await loop.run(input)
-      await coordinator.waitForChildren(input.sessionID)
+      await coordinator.closeChildren(input.sessionID)
       return result
     },
   }
