@@ -66,6 +66,8 @@ import {
   type NexumSubagentPromptInput,
   type NexumSubagentCancelResponse,
   type NexumSubagentResult,
+  type NexumSubagentPermissionRequest,
+  type NexumSubagentPermissionDecision,
 } from "@nexum/protocol"
 
 export { NEXUM_DEFAULT_LOCALE, NEXUM_SUPPORTED_LOCALES } from "@nexum/protocol"
@@ -143,6 +145,8 @@ export type {
   NexumSubagentPromptInput,
   NexumSubagentCancelResponse,
   NexumSubagentResult,
+  NexumSubagentPermissionRequest,
+  NexumSubagentPermissionDecision,
 } from "@nexum/protocol"
 
 export type { NexumInteractionRecovery } from "@nexum/protocol"
@@ -451,6 +455,22 @@ export const Nexum = {
               experimentalRequest<NexumSubagentResult>(
                 `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/result`,
               ),
+            permissions: {
+              list: (input: { readonly parentSessionID: string; readonly childSessionID: string }) =>
+                experimentalRequest<readonly NexumSubagentPermissionRequest[]>(
+                  `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/permissions`,
+                ),
+              reply: (input: {
+                readonly parentSessionID: string
+                readonly childSessionID: string
+                readonly requestID: string
+                readonly decision: NexumSubagentPermissionDecision
+              }) =>
+                experimentalRequest<{ readonly parentSessionID: string; readonly childSessionID: string; readonly requestID: string; readonly decision: NexumSubagentPermissionDecision; readonly status: "approved" | "denied" }>(
+                  `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/permissions/${encodeURIComponent(input.requestID)}/reply`,
+                  { method: "POST", body: JSON.stringify({ decision: input.decision }) },
+                ),
+            },
           },
           skill: {
             list: () => request<readonly NexumSkill[]>("/skills"),

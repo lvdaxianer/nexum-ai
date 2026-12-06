@@ -2475,6 +2475,7 @@ export type {
   NexumSubagentEntry,
   NexumSubagentErrorCode,
   NexumSubagentMode,
+  NexumSubagentPermissionRequest,
   NexumSubagentResult,
   NexumSubagentRunner,
   NexumSubagentStartInput,

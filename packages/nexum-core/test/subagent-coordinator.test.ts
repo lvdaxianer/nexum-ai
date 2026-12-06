@@ -52,6 +52,52 @@ test("spawns one direct child and publishes a settled parent event", async () =>
   expect((await fixture.coordinator.list(parent.sessionID))).toHaveLength(1)
 })
 
+test("relays child permissions to the parent and replies through the parent-child scope", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const events: RuntimeEvent[] = []
+  let observe: ((request: { readonly id: string; readonly sessionID: string; readonly action: string; readonly resource: string; readonly reason?: string }) => void | Promise<void>) | undefined
+  let decision: string | undefined
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    events: { publish: async (event) => { events.push(event as RuntimeEvent) } },
+    permissions: {
+      observe(listener) {
+        observe = listener
+        return () => undefined
+      },
+      list: async (sessionID) => sessionID === childSessionID ? [{ id: "permission_001", sessionID, action: "shell", resource: "pwd", reason: "读取工作目录" }] : [],
+      reply: async (input) => {
+        decision = input.decision
+        return input.decision
+      },
+    },
+    runner: {
+      sessions,
+      async run(input) {
+        await observe?.({ id: "permission_001", sessionID: input.sessionID, action: "shell", resource: "pwd", reason: "读取工作目录" })
+        return (await sessions.get(input.sessionID))!
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  let childSessionID = ""
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "inspect" })
+  childSessionID = receipt.childSessionID
+  await waitForEvent(events, "subagent.permission.requested")
+  expect(events.find((event) => event.type === "subagent.permission.requested")).toMatchObject({
+    sessionID: parent.sessionID,
+    data: { parentSessionID: parent.sessionID, childSessionID, requestID: "permission_001", action: "shell", resource: "pwd", status: "pending" },
+  })
+  await expect(coordinator.listPermissions({ parentSessionID: parent.sessionID, childSessionID })).resolves.toMatchObject([{ id: "permission_001", childSessionID, status: "pending" }])
+  await expect(coordinator.replyPermission({ parentSessionID: parent.sessionID, childSessionID, requestID: "permission_001", decision: "allow_once" })).resolves.toBe("allow_once")
+  expect(decision).toBe("allow_once")
+  expect(events.some((event) => event.type === "subagent.permission.resolved")).toBe(true)
+})
+
 test("deduplicates concurrent activation and rejects an idempotency conflict", async () => {
   const fixture = createFixture()
   const parent = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
@@ -140,6 +186,14 @@ async function waitForStatus(store: { get: (childSessionID: string) => Promise<N
     await new Promise((resolve) => setTimeout(resolve, 1))
   }
   throw new Error(`子代理未进入 ${status}`)
+}
+
+async function waitForEvent(events: readonly RuntimeEvent[], type: string): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (events.some((event) => event.type === type)) return
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  throw new Error(`未收到 ${type}`)
 }
 
 function createInterruptedEntry(parentSessionID: string, childSessionID: string, name: string): NexumSubagentEntry {

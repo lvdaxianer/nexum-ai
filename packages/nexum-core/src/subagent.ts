@@ -8,6 +8,7 @@
  */
 
 import type { NexumExecutionContext, NexumSessionService, SessionRecord } from "./index.js"
+import type { NexumPermissionDecision, NexumPermissionRequest } from "./permission.js"
 
 /** 本期支持的本地子代理模式。 */
 export const NEXUM_SUBAGENT_MODES = ["continuable", "one_shot"] as const
@@ -98,6 +99,13 @@ export interface NexumSubagentResult {
   readonly version: 1
 }
 
+/** 父 Session 可见的 child 权限请求；不暴露 child 的完整事件或输入上下文。 */
+export interface NexumSubagentPermissionRequest extends NexumPermissionRequest {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly status: "pending"
+}
+
 /** 返回给 Agent Tool 或 Protocol 的 activation 回执。 */
 export interface NexumSubagentActivationReceipt {
   readonly parentSessionID: string
@@ -168,6 +176,13 @@ export interface NexumSubagentCoordinator {
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
   readonly collect: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<NexumSubagentResult>
+  readonly listPermissions: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<readonly NexumSubagentPermissionRequest[]>
+  readonly replyPermission: (input: {
+    readonly parentSessionID: string
+    readonly childSessionID: string
+    readonly requestID: string
+    readonly decision: NexumPermissionDecision
+  }) => Promise<NexumPermissionDecision>
   readonly recover: () => Promise<readonly NexumSubagentEntry[]>
 }
 

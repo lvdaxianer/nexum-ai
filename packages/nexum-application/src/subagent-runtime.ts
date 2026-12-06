@@ -6,6 +6,7 @@ import {
   type EventSink,
   type MessageStore,
   type NexumCodingLoop,
+  type NexumPermissionBroker,
   type NexumSessionService,
   type NexumSubagentCoordinator,
   type NexumSubagentStore,
@@ -18,6 +19,7 @@ export interface NexumSubagentRuntimeOptions {
   readonly messageStore: MessageStore
   readonly events: EventSink
   readonly codingLoop: () => NexumCodingLoop
+  readonly permission?: Pick<NexumPermissionBroker, "list" | "reply" | "observe">
   readonly maxDepth?: number
   readonly maxConcurrentChildren?: number
   readonly maxRecoveryAttempts?: number
@@ -32,6 +34,7 @@ export function createNexumSubagentRuntime(options: NexumSubagentRuntimeOptions)
     maxDepth: options.maxDepth,
     maxConcurrentChildren: options.maxConcurrentChildren,
     maxRecoveryAttempts: options.maxRecoveryAttempts,
+    ...(options.permission ? { permissions: options.permission } : {}),
     runner: {
       sessions: options.sessions,
       run: (input) => options.codingLoop().run(input),

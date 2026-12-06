@@ -172,7 +172,7 @@ const NEXUM_CAPABILITIES = [
   },
   { id: "host", version: "1", status: "enabled", operations: ["readText", "writeText", "runShell"] },
   { id: "event", version: "1", status: "enabled", operations: ["publish"] },
-  { id: "subagent", version: "1", status: "enabled", operations: ["list", "detail", "spawn", "fork", "prompt", "cancel", "result"] },
+  { id: "subagent", version: "1", status: "enabled", operations: ["list", "detail", "spawn", "fork", "prompt", "cancel", "result", "permissions.list", "permissions.reply"] },
 ] as const
 
 type PublishSkillUpdate = (data: NexumSkillRegistryUpdateEventData) => Promise<void>
@@ -653,6 +653,32 @@ async function handleRequest(
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
     return createSession(request, sessionService, modelSnapshotPort, traceId)
+  }
+
+  const subagentPermissionReplyMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/subagents/([^/]+)/permissions/([^/]+)/reply$`))
+  if (subagentPermissionReplyMatch) {
+    if (request.method !== "POST") return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
+    return replySubagentPermission(
+      request,
+      decodeURIComponent(subagentPermissionReplyMatch[1]!),
+      decodeURIComponent(subagentPermissionReplyMatch[2]!),
+      decodeURIComponent(subagentPermissionReplyMatch[3]!),
+      sessionService,
+      subagentCoordinator,
+      interactionStore,
+      traceId,
+    )
+  }
+  const subagentPermissionListMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/subagents/([^/]+)/permissions$`))
+  if (subagentPermissionListMatch) {
+    if (request.method !== "GET") return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 请求", traceId)
+    return listSubagentPermissions(
+      decodeURIComponent(subagentPermissionListMatch[1]!),
+      decodeURIComponent(subagentPermissionListMatch[2]!),
+      sessionService,
+      subagentCoordinator,
+      traceId,
+    )
   }
 
   const subagentMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/subagents(?:/([^/]+))?(?:/(prompt|cancel|result))?$`))
@@ -1983,6 +2009,58 @@ async function collectSubagent(
   try {
     return jsonResponse({ data: await coordinator.collect({ parentSessionID, childSessionID }) }, traceId)
   } catch (error) {
+    return subagentErrorResponse(error, traceId)
+  }
+}
+
+/** 读取指定 child 的 pending 权限；parent 只能查看自己的 child。 */
+async function listSubagentPermissions(
+  parentSessionID: string,
+  childSessionID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator?.listPermissions) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理权限 Runtime 尚未配置", traceId)
+  if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
+  try {
+    return jsonResponse({ data: await coordinator.listPermissions({ parentSessionID, childSessionID }) }, traceId)
+  } catch (error) {
+    return subagentErrorResponse(error, traceId)
+  }
+}
+
+/** 通过 parent-child scoped 路径回复 child 权限，避免直接伪造 child Session 权限身份。 */
+async function replySubagentPermission(
+  request: Request,
+  parentSessionID: string,
+  childSessionID: string,
+  requestID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  interactionStore: NexumInteractionStore | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator?.replyPermission) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理权限 Runtime 尚未配置", traceId)
+  if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
+  const recovery = await interactionRecoveryResponse(interactionStore, childSessionID, requestID, traceId)
+  if (recovery) return recovery
+  const payload = await readJsonRequest(request)
+  if (!isRecord(payload) || (payload.decision !== "allow_once" && payload.decision !== "allow_always" && payload.decision !== "deny")) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "decision 必须是 allow_once、allow_always 或 deny", traceId)
+  }
+  try {
+    const decision = await coordinator.replyPermission({
+      parentSessionID,
+      childSessionID,
+      requestID,
+      decision: payload.decision,
+    })
+    return jsonResponse({ data: { parentSessionID, childSessionID, requestID, decision, status: decision === "deny" ? "denied" : "approved" } }, traceId)
+  } catch (error) {
+    if (error instanceof NexumPermissionError && error.code === "not_found") return errorResponse(404, "NEXUM_PERMISSION_NOT_FOUND", "权限请求不存在", traceId)
+    if (error instanceof NexumPermissionError && error.code === "session_mismatch") return errorResponse(409, "NEXUM_PERMISSION_SESSION_MISMATCH", "权限请求不属于当前 child Session", traceId)
+    if (error instanceof NexumPermissionError && error.code === "invalid_decision") return errorResponse(400, "NEXUM_INVALID_REQUEST", "无效的权限决策", traceId)
     return subagentErrorResponse(error, traceId)
   }
 }

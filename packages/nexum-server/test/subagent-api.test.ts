@@ -51,6 +51,8 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
         version: 1,
       }
     },
+    listPermissions: async () => [],
+    replyPermission: async () => "allow_once",
     recover: async () => [],
   }
   const server = await startNexumServer({ port: 0, sessionService: sessions, subagentCoordinator: coordinator })
@@ -81,6 +83,18 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
   const result = await fetch(new URL(`${prefix}/child_001/result`, server.url))
   expect(result.status).toBe(200)
   expect(await result.json()).toMatchObject({ data: { childSessionID: "child_001", status: "completed", version: 1 } })
+
+  const permissions = await fetch(new URL(`${prefix}/child_001/permissions`, server.url))
+  expect(permissions.status).toBe(200)
+  expect(await permissions.json()).toMatchObject({ data: [] })
+
+  const permissionReply = await fetch(new URL(`${prefix}/child_001/permissions/permission_001/reply`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decision: "allow_once" }),
+  })
+  expect(permissionReply.status).toBe(200)
+  expect(await permissionReply.json()).toMatchObject({ data: { childSessionID: "child_001", requestID: "permission_001", status: "approved" } })
 
   const mismatch = await fetch(new URL(`${prefix}/unknown-child`, server.url))
   expect(mismatch.status).toBe(404)

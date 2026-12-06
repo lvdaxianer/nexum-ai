@@ -512,6 +512,37 @@
   white-space: pre-wrap;
 }
 
+.nexum-chat-subagent-permission {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--nexum-chat-warning, #f59e0b);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nexum-chat-warning, #f59e0b) 9%, transparent);
+}
+
+.nexum-chat-subagent-permission-request {
+  display: grid;
+  gap: 5px;
+}
+
+.nexum-chat-subagent-permission-request span {
+  overflow-wrap: anywhere;
+  font-family: var(--nexum-chat-mono, ui-monospace, monospace);
+  font-size: 0.82rem;
+}
+
+.nexum-chat-subagent-permission-request small {
+  color: var(--nexum-chat-muted);
+}
+
+.nexum-chat-subagent-permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* ===== 消息流内联子代理 receipt ===== */
 
 .nexum-chat-subagent-receipt {

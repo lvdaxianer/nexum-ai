@@ -23,6 +23,8 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
     "promptSubagent",
     "cancelSubagent",
     "getSubagentResult",
+    "listSubagentPermissions",
+    "replySubagentPermission",
   ])
 
   const adapter: ChatProtocolAdapter = {
@@ -99,6 +101,8 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
       completedAt: "2026-11-24T00:00:01.000Z",
       version: 1,
     }),
+    listSubagentPermissions: async () => [],
+    replySubagentPermission: async () => undefined,
   }
 
   expect(Object.keys(adapter).sort()).toEqual([...CHAT_PROTOCOL_METHODS].sort())

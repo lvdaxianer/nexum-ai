@@ -120,6 +120,8 @@ export const NEXUM_EVENT_TYPES = [
   "subagent.cancelled",
   "subagent.inactive",
   "subagent.result.ready",
+  "subagent.permission.requested",
+  "subagent.permission.resolved",
 ] as const
 
 export type NexumEventType = (typeof NEXUM_EVENT_TYPES)[number]
@@ -271,6 +273,28 @@ export type NexumSubagentResultReadyEventData = {
   readonly status: Extract<NexumSubagentStatus, "completed" | "failed" | "cancelled" | "inactive">
 }
 
+export type NexumSubagentPermissionDecision = "allow_once" | "allow_always" | "deny"
+
+export type NexumSubagentPermissionRequest = NexumPermission & {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly status: "pending"
+}
+
+export type NexumSubagentPermissionRequestedEventData = NexumSubagentPermissionRequest & {
+  readonly executionID?: string
+  readonly name?: string
+  readonly label?: string
+}
+
+export type NexumSubagentPermissionResolvedEventData = {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly requestID: string
+  readonly decision: NexumSubagentPermissionDecision
+  readonly status: "approved" | "denied"
+}
+
 /**
  * Session 名称更新事件数据。
  */
@@ -389,6 +413,8 @@ export type NexumEventDataByType = {
   "subagent.cancelled": NexumSubagentEventData
   "subagent.inactive": NexumSubagentEventData
   "subagent.result.ready": NexumSubagentResultReadyEventData
+  "subagent.permission.requested": NexumSubagentPermissionRequestedEventData
+  "subagent.permission.resolved": NexumSubagentPermissionResolvedEventData
 }
 
 export type NexumEnvelope<T> = {

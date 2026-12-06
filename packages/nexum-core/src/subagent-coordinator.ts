@@ -9,15 +9,18 @@ import { createHash, randomUUID } from "node:crypto"
 import type {
   MessageStore,
   NexumExecutionContext,
+  PermissionRequestSnapshot,
   NexumSubagentActivationReceipt,
   NexumSubagentCoordinator,
   NexumSubagentEntry,
   NexumSubagentErrorCode,
   NexumSubagentRunner,
+  NexumSubagentPermissionRequest,
   NexumSubagentResult,
   NexumSubagentStartInput,
   NexumSubagentStore,
 } from "./index.js"
+import type { NexumPermissionBroker } from "./permission.js"
 import { isNexumSubagentTerminalStatus, NexumSubagentError } from "./subagent.js"
 
 const MAX_SUBAGENT_PROMPT_LENGTH = 64_000
@@ -44,6 +47,8 @@ export interface NexumSubagentCoordinatorOptions {
   readonly maxDepth?: number
   readonly maxConcurrentChildren?: number
   readonly maxRecoveryAttempts?: number
+  /** 子 Agent 使用的权限 Broker；请求只通过父 Session 事件和 scoped reply 暴露。 */
+  readonly permissions?: Pick<NexumPermissionBroker, "list" | "reply" | "observe">
 }
 
 /** 创建 Core 子代理协调器；激活只写入目录并异步运行，不阻塞父 Agent。 */
@@ -54,6 +59,8 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
   const parentAdmissions = new Map<string, Promise<unknown>>()
   const sequenceAdmissions = new Map<string, Promise<unknown>>()
   const sequences = new Map<string, number>()
+
+  options.permissions?.observe?.((request) => relayPermission(request).catch(() => undefined))
 
   const queueForParent = <T>(parentSessionID: string, operation: () => Promise<T>): Promise<T> => {
     const previous = parentAdmissions.get(parentSessionID) ?? Promise.resolve()
@@ -224,6 +231,36 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     })
   }
 
+  async function relayPermission(request: PermissionRequestSnapshot): Promise<void> {
+    const entry = await options.store.get(request.sessionID)
+    if (!entry) return
+    const sequence = await nextSequence(entry.parentSessionID)
+    await options.events.publish({
+      type: "subagent.permission.requested",
+      sessionID: entry.parentSessionID,
+      sequence,
+      data: {
+        parentSessionID: entry.parentSessionID,
+        childSessionID: entry.childSessionID,
+        requestID: request.id,
+        action: request.action,
+        resource: request.resource,
+        ...(request.reason ? { reason: request.reason } : {}),
+        status: "pending",
+        ...(entry.lastExecutionID ? { executionID: entry.lastExecutionID } : {}),
+        name: entry.name,
+        ...(entry.label ? { label: entry.label } : {}),
+      },
+    })
+  }
+
+  async function requireChild(parentSessionID: string, childSessionID: string): Promise<NexumSubagentEntry> {
+    const entry = await options.store.get(childSessionID)
+    if (!entry) throw subagentError("child_not_found", "子 Session 不存在", childSessionID)
+    if (entry.parentSessionID !== parentSessionID) throw subagentError("parent_child_mismatch", "子 Session 不属于当前父 Session", childSessionID)
+    return entry
+  }
+
   async function finalizeEntry(
     entry: NexumSubagentEntry,
     executionID: string,
@@ -322,11 +359,42 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       return await finalizeEntry(entry, entry.lastExecutionID ?? randomUUID(), "cancelled", "cancelled", undefined, {})
     },
     async collect(input) {
-      const entry = await options.store.get(input.childSessionID)
-      if (!entry) throw subagentError("child_not_found", "子 Session 不存在", input.childSessionID)
-      if (entry.parentSessionID !== input.parentSessionID) throw subagentError("parent_child_mismatch", "子 Session 不属于当前父 Session", input.childSessionID)
+      const entry = await requireChild(input.parentSessionID, input.childSessionID)
       if (entry.result) return entry.result
       throw subagentError("result_pending", "子代理最终结果尚未就绪", input.childSessionID)
+    },
+    async listPermissions(input) {
+      const entry = await requireChild(input.parentSessionID, input.childSessionID)
+      if (!options.permissions) return []
+      return (await options.permissions.list(entry.childSessionID)).map((request): NexumSubagentPermissionRequest => ({
+        ...request,
+        parentSessionID: entry.parentSessionID,
+        childSessionID: entry.childSessionID,
+        status: "pending",
+      }))
+    },
+    async replyPermission(input) {
+      const entry = await requireChild(input.parentSessionID, input.childSessionID)
+      if (!options.permissions) throw subagentError("invalid_transition", "子代理权限 Broker 尚未配置", entry.childSessionID)
+      const decision = await options.permissions.reply({
+        sessionID: entry.childSessionID,
+        requestID: input.requestID,
+        decision: input.decision,
+      })
+      const sequence = await nextSequence(entry.parentSessionID)
+      await options.events.publish({
+        type: "subagent.permission.resolved",
+        sessionID: entry.parentSessionID,
+        sequence,
+        data: {
+          parentSessionID: entry.parentSessionID,
+          childSessionID: entry.childSessionID,
+          requestID: input.requestID,
+          decision,
+          status: decision === "deny" ? "denied" : "approved",
+        },
+      })
+      return decision
     },
     recover,
   }

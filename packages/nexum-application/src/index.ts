@@ -312,6 +312,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     sessions,
     messageStore,
     events: pluginEvents,
+    permission,
     codingLoop: () => {
       if (!subagentLoop) throw new Error("子代理 Coding Loop 尚未完成初始化")
       return subagentLoop

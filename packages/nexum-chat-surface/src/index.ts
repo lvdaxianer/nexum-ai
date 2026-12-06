@@ -21,6 +21,7 @@ export type {
   ChatStateSnapshot,
   ChatSubagentCatalogItem,
   ChatSubagentDetail,
+  ChatSubagentPermission,
   ChatSubagentResult,
   ChatSubagentPromptInput,
   ChatSubagentStartInput,

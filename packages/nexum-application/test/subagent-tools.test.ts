@@ -54,6 +54,8 @@ test("registers subagent tools and returns an async-safe activation receipt", as
       completedAt: "2026-11-24T00:00:01.000Z",
       version: 1,
     }),
+    listPermissions: async () => [],
+    replyPermission: async () => "allow_once",
     recover: async () => [],
   }
   const registry = createNexumToolRegistry({ sessions, subagent: coordinator })
