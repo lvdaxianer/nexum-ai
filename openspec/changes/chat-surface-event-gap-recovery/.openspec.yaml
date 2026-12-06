@@ -1,3 +1,0 @@
-schema: spec-driven
-created: 2026-12-07
-goal: 让 ChatSurface 在事件游标过期或序号跳跃时通过 state/messages 重建状态并无重复、无丢失地恢复 SSE
