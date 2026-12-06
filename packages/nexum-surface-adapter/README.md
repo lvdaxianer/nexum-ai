@@ -13,6 +13,34 @@ const adapter = createChatProtocolAdapter({ baseUrl: "http://127.0.0.1:4097" })
 const history = await adapter.loadHistory({ sessionID })
 ```
 
+## Authenticated requests
+
+All requests made by the adapter, including permission-policy reads and
+updates, use the configured `fetch`. Hosts that require authentication should
+inject credentials there and preserve the incoming request options:
+
+```ts
+import type { NexumFetch } from "nexum-ai/client"
+import { createChatProtocolAdapter } from "nexum-ai/surface-adapter"
+
+const authenticatedFetch: NexumFetch = async (input, init) => {
+  const headers = new Headers(init?.headers)
+  headers.set("Authorization", `Bearer ${await getAccessToken()}`)
+
+  return globalThis.fetch(input, { ...init, headers })
+}
+
+const adapter = createChatProtocolAdapter({
+  baseUrl: "https://api.example.com",
+  fetch: authenticatedFetch,
+})
+```
+
+The adapter keeps its default behavior when `fetch` is omitted and falls back
+to `globalThis.fetch`. The host-owned fetcher is the standard integration
+boundary for access tokens, tenant headers, tracing, retries, and other
+transport concerns; it must not replace `init.headers` without merging them.
+
 Chat Surface、CLI、Web 或自定义 UI 可以复用同一 Adapter，不需要知道 Core 的 Store 和执行细节。更换传输或测试宿主时可以注入自定义 `ChatProtocolAdapter`，但应保留 Session、Permission、Question、取消和继续操作语义。
 
 `sendMessage` 的 `skills` 字段只接受调用方明确选中的结构化 Skill 引用；它不会从 `text` 中扫描 `@skill`。因此，普通说明文字可以安全地包含 `@skill`：

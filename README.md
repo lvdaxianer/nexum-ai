@@ -124,6 +124,33 @@ its CSS variables. The component uses its container size to arrange controls in
 one or two rows, so it can be embedded in a narrow panel without importing the
 internal Test Workbench.
 
+### Standard authenticated fetch for ChatSurface
+
+Pass the host's authenticated `fetch` when creating a
+`ChatProtocolAdapter`. Every adapter request, including permission-policy
+requests, uses this fetcher. Keep the incoming headers when adding the access
+token:
+
+```ts
+import type { NexumFetch } from "nexum-ai/client"
+import { createChatProtocolAdapter } from "nexum-ai/surface-adapter"
+
+const authenticatedFetch: NexumFetch = async (input, init) => {
+  const headers = new Headers(init?.headers)
+  headers.set("Authorization", `Bearer ${await getAccessToken()}`)
+  return globalThis.fetch(input, { ...init, headers })
+}
+
+const adapter = createChatProtocolAdapter({
+  baseUrl: "https://api.example.com",
+  fetch: authenticatedFetch,
+})
+```
+
+If `fetch` is omitted, Nexum falls back to `globalThis.fetch`. The fetcher is
+the standard integration boundary for access tokens, tenant headers, tracing,
+and other host transport concerns.
+
 ## Use global and Session prompts
 
 Nexum keeps two prompt layers separate:
