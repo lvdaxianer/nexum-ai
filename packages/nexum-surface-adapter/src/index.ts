@@ -219,7 +219,7 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
   const client = Nexum.make(options)
   const policyClient: PermissionPolicyClient = {
     apiBaseUrl: resolvePolicyBaseUrl(options),
-    fetcher: options.fetch ?? globalThis.fetch,
+    fetcher: options.fetch ?? globalThis.fetch.bind(globalThis),
   }
   return {
     loadHistory: (input) => readData(client.experimental.nexum.session.messages(input)),
