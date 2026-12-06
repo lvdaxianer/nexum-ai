@@ -13,6 +13,7 @@ export {
   createPostgresInteractionStore,
   createPostgresMessageStore,
   createPostgresSessionStore,
+  createPostgresSubagentStore,
 } from "./stores.ts"
 export { createPostgresSessionToolBindingStore } from "./session-tool-binding-store.ts"
 export { createPostgresSessionSkillBindingStore } from "./session-skill-binding-store.ts"

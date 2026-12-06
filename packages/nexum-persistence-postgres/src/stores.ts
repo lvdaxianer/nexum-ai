@@ -6,6 +6,8 @@ import {
   type NexumExecutionStore,
   type NexumInteractionRecord,
   type NexumInteractionStore,
+  type NexumSubagentEntry,
+  type NexumSubagentStore,
   type SessionRecord,
   type SessionStore,
 } from "@nexum/core"
@@ -67,6 +69,21 @@ export function createPostgresExecutionStore(database: PostgresDatabase): NexumE
   }
 }
 
+/** 创建使用 PostgreSQL JSONB payload 保存子代理目录的 Store。 */
+export function createPostgresSubagentStore(database: PostgresDatabase): NexumSubagentStore {
+  return {
+    list: (parentSessionID) => listPayloads<NexumSubagentEntry>(database, "nexum_subagent", "updated_at desc, child_session_id", `parent_session_id = '${escapeLiteral(parentSessionID)}'`),
+    get: (childSessionID) => getPayload<NexumSubagentEntry>(database, "nexum_subagent", "child_session_id", childSessionID),
+    getByIdempotency: async (parentSessionID, idempotencyKey) => {
+      const [row] = await database.query((sql) => sql`select payload from nexum_subagent where parent_session_id = ${parentSessionID} and idempotency_key = ${idempotencyKey}`) as unknown as PayloadRow[]
+      return row ? parsePayload<NexumSubagentEntry>(row.payload) : undefined
+    },
+    save: (entry) => saveSubagent(database, entry),
+    update: (childSessionID, entry) => updateSubagent(database, childSessionID, entry),
+    delete: (childSessionID) => database.query((sql) => sql`delete from nexum_subagent where child_session_id = ${childSessionID}`).then(() => undefined),
+  }
+}
+
 /** 查询单个 JSONB payload，并在没有记录时返回 undefined。 */
 async function getPayload<T>(database: PostgresDatabase, table: string, keyColumn: string, key: string): Promise<T | undefined> {
   const [row] = await database.query((sql) => sql.unsafe(`select payload from ${table} where ${keyColumn} = $1`, [key])) as unknown as PayloadRow[]
@@ -74,10 +91,28 @@ async function getPayload<T>(database: PostgresDatabase, table: string, keyColum
 }
 
 /** 查询有界的 JSONB payload 列表。 */
-async function listPayloads<T>(database: PostgresDatabase, table: string, orderBy: string): Promise<readonly T[]> {
-  const rows = await database.query((sql) => sql.unsafe(`select payload from ${table} order by ${orderBy} limit ${MAX_RECORD_ROWS + 1}`))
+async function listPayloads<T>(database: PostgresDatabase, table: string, orderBy: string, where?: string): Promise<readonly T[]> {
+  const rows = await database.query((sql) => sql.unsafe(`select payload from ${table}${where ? ` where ${where}` : ""} order by ${orderBy} limit ${MAX_RECORD_ROWS + 1}`))
   if (rows.length > MAX_RECORD_ROWS) throw new NexumPostgresPersistenceError("record_limit", "PostgreSQL record limit exceeded")
   return (rows as unknown as PayloadRow[]).map((row) => parsePayload<T>(row.payload))
+}
+
+/** 保存子代理目录并同步数据库索引列，避免列表查询扫描全部 JSONB。 */
+async function saveSubagent(database: PostgresDatabase, entry: NexumSubagentEntry): Promise<void> {
+  const payload = serializeJson(entry)
+  await database.query((sql) => sql`insert into nexum_subagent (child_session_id, parent_session_id, idempotency_key, status, payload, updated_at) values (${entry.childSessionID}, ${entry.parentSessionID}, ${entry.idempotencyKey ?? null}, ${entry.status}, ${payload}::jsonb, ${entry.updatedAt}) on conflict (child_session_id) do update set parent_session_id = excluded.parent_session_id, idempotency_key = excluded.idempotency_key, status = excluded.status, payload = excluded.payload, updated_at = excluded.updated_at`)
+}
+
+/** 更新已存在的子代理目录，缺失项由调用方按统一领域错误处理。 */
+async function updateSubagent(database: PostgresDatabase, childSessionID: string, entry: NexumSubagentEntry): Promise<void> {
+  const [row] = await database.query((sql) => sql`select child_session_id from nexum_subagent where child_session_id = ${childSessionID}`) as unknown as Array<{ child_session_id: string }>
+  if (!row) throw new Error("子代理目录项不存在")
+  await saveSubagent(database, entry)
+}
+
+/** 限制列表过滤条件只包含已验证的 Session 标识，表名和排序列仍由代码常量提供。 */
+function escapeLiteral(value: string): string {
+  return value.replaceAll("'", "''")
 }
 
 /** 读取 Session 列表并补齐旧记录缺失的 mode。 */

@@ -24,4 +24,5 @@ export {
   createSqliteSkillRegistrationStore,
   createSqliteSessionSkillBindingStore,
   createSqliteSessionToolBindingStore,
+  createSqliteSubagentStore,
 } from "./store.ts"

@@ -5,6 +5,8 @@ export { createFileIdempotencyStore, createInMemoryIdempotencyStore, NexumIdempo
 export type { FileIdempotencyStoreOptions } from "./idempotency-store.ts"
 export { createFileLocaleStore, createInMemoryLocaleStore } from "./locale-store.ts"
 export type { FileLocaleStoreOptions } from "./locale-store.ts"
+export { createFileSubagentStore, createInMemorySubagentStore } from "./subagent-store.ts"
+export type { FileSubagentStoreOptions } from "./subagent-store.ts"
 export { createNexumEventHub, NexumEventStoreError } from "./events.ts"
 export type { NexumEventHub, NexumEventHubOptions, NexumEventSubscriptionOptions } from "./events.ts"
 export { createFileExecutionStore, createInMemoryExecutionStore, NexumExecutionStoreError } from "./execution-store.ts"
