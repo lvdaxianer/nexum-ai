@@ -1,4 +1,11 @@
-/** Nexum Core 的本地子代理领域契约与生命周期辅助函数。 */
+/**
+ * Nexum Core 的本地子代理领域契约与生命周期辅助函数。
+ *
+ * 该模块只描述可持久化的安全状态和执行端口，不依赖 Protocol、Server 或 UI。
+ *
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
 
 import type { NexumExecutionContext, NexumSessionService, SessionRecord } from "./index.js"
 

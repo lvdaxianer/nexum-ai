@@ -1,4 +1,9 @@
-/** Nexum Core 本地子代理的创建、激活、取消和 parent-child 目录协调器。 */
+/**
+ * Nexum Core 本地子代理的创建、激活、取消和 parent-child 目录协调器。
+ *
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
 
 import { createHash, randomUUID } from "node:crypto"
 import type {
