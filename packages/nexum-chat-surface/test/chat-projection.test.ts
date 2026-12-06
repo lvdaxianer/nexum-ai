@@ -449,6 +449,15 @@ test("ChatSurface projects subagent lifecycle into an inline chat receipt", () =
   }, 3))
   expect(completed).toHaveLength(1)
   expect(completed[0]).toMatchObject({ id: "subagent:child_001", status: "completed", elapsedMs: 4200, content: "检查代码", title: "代码审查" })
+
+  const closed = projectChatEvent(completed, event("subagent.closed", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "reviewer",
+    mode: "continuable",
+    status: "closed",
+  }, 4))
+  expect(closed).toEqual([])
 })
 
 test("ChatSurface ignores malformed subagent events in the chat stream", () => {

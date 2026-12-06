@@ -438,6 +438,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   let lifecycle = 0
   let promptSequence = 0
   let skillLoadSequence = 0
+  let subagentLoadSequence = 0
   let surfaceRoot: HTMLElement | undefined
   let gapRecoveryAttempted = false
   let recoveryGeneration = 0
@@ -570,11 +571,13 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   async function loadSubagents(id: string, currentLifecycle: number) {
     if (!adapter.listSubagents) return
+    const loadSequence = ++subagentLoadSequence
     try {
       const nextSubagents = await adapter.listSubagents(id)
-      if (isCurrent(id, currentLifecycle)) {
-        setSubagents((current) => retainVisibleSubagents(mergeSubagentCatalog(current, nextSubagents)))
-        retainVisibleSubagents(nextSubagents).forEach((item) => {
+      if (isCurrent(id, currentLifecycle) && loadSequence === subagentLoadSequence) {
+        const visibleSubagents = retainVisibleSubagents(nextSubagents)
+        setSubagents((current) => retainVisibleSubagents(mergeSubagentCatalog(current, visibleSubagents)))
+        visibleSubagents.forEach((item) => {
           if (item.status === "starting" || item.status === "running") {
             void loadSubagentPermissions(item.childSessionID, currentLifecycle)
             void connectSubagentEvents(item.childSessionID, currentLifecycle)
@@ -809,7 +812,10 @@ export function ChatSurface(props: ChatSurfaceProps) {
         }
         eventBatch.push({ event, id, currentLifecycle })
         applyEventState(event, id, currentLifecycle)
-        if (isTerminalEventForSurface(event.type)) terminal = true
+        if (isTerminalEventForSurface(event.type) && !terminal) {
+          terminal = true
+          void loadSubagents(id, currentLifecycle)
+        }
       }
       if (!controller.signal.aborted && !terminal && isCurrent(id, currentLifecycle)) {
         connectionCoordinator.finish()
@@ -2552,6 +2558,7 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent, locale = 
   if (event.type === "question.result" || event.type === "question.cancelled") return updateChatItem(items, `question:${value("requestID")}`, { status: event.type === "question.result" ? "completed" : "cancelled", content: event.type === "question.result" ? chatSurfaceText(locale, "questionSubmitted") : chatSurfaceText(locale, "questionCancelled"), localTime: timestamp })
   if (isSubagentEvent(event)) {
     const childSessionID = value("childSessionID")
+    if (event.type === "subagent.closed") return items.filter((item) => item.id !== `subagent:${childSessionID}`)
     const name = value("name")
     const mode = subagentMode(data.mode)
     if (!childSessionID || !value("parentSessionID") || !name || !mode) return items
