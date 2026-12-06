@@ -48,6 +48,16 @@ refresh. `continue()` is available only when `state().canContinue` says the
 Session can recover. A cancelled or failed run is not automatically retried by
 the browser.
 
+### Subagents
+
+When the parent Session receives `subagent.started`, an inline receipt card is
+inserted into the message stream at the event's position and a catalog row
+appears in the panel above the stream. Later `subagent.*` events update both in
+place — no new items and no repeated entry animation. Subagent events never
+enter the parent's message body; the child transcript loads only in the child
+Session view. Stop and follow-up prompt actions disable their controls while
+pending and keep the card with a retryable error on failure.
+
 ## A reliable initialization sequence
 
 ```text

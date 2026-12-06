@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NexumEvent } from "../src/index.ts"
-import { composeChatPrompt, createFrameBatch, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, projectSubagentEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
+import { composeChatPrompt, createFrameBatch, appendSubagentActivityLog, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, projectSubagentActivityEntry, projectSubagentEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
 import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatStateSnapshot } from "../src/index.ts"
 
@@ -356,6 +356,45 @@ test("ChatSurface projects subagent lifecycle into an inline chat receipt", () =
 
 test("ChatSurface ignores malformed subagent events in the chat stream", () => {
   expect(projectChatEvent([], event("subagent.started", { parentSessionID: "session_001", childSessionID: "child_001" }, 2))).toEqual([])
+})
+
+test("ChatSurface projects child events into live activity entries", () => {
+  const toolRequest = projectSubagentActivityEntry(event("tool.request", { toolCallID: "tool_1", toolName: "shell" }, 2), "zh-CN")
+  expect(toolRequest).toMatchObject({ id: "session_001:2", kind: "tool", title: "工具调用 · shell" })
+
+  const toolOk = projectSubagentActivityEntry(event("tool.result", { toolCallID: "tool_1", toolName: "shell", ok: true, output: "diff --git a/x" }, 3), "zh-CN")
+  expect(toolOk).toMatchObject({ kind: "ok", title: "工具结果 · shell", body: "diff --git a/x" })
+
+  const toolFailed = projectSubagentActivityEntry(event("tool.result", { toolCallID: "tool_2", toolName: "shell", ok: false }, 4), "zh-CN")
+  expect(toolFailed).toMatchObject({ kind: "fail" })
+
+  expect(projectSubagentActivityEntry(event("assistant.text", { content: "  " }, 5), "zh-CN")).toBeUndefined()
+  expect(projectSubagentActivityEntry(event("run.usage", { promptTokens: 1 }, 6), "zh-CN")).toBeUndefined()
+})
+
+test("ChatSurface coalesces and caps the subagent live activity log", () => {
+  const entry = (sequence: number, kind: "think" | "text" | "tool", body?: string) => ({
+    id: `child_001:${sequence}`,
+    kind,
+    title: kind,
+    ...(body ? { body } : {}),
+    time: "10:00",
+  })
+
+  let log = appendSubagentActivityLog({}, "child_001", entry(1, "think"))
+  log = appendSubagentActivityLog(log, "child_001", entry(2, "think"))
+  expect(log.child_001).toHaveLength(1)
+
+  log = appendSubagentActivityLog(log, "child_001", entry(3, "text", "前半段"))
+  log = appendSubagentActivityLog(log, "child_001", entry(4, "text", "后半段"))
+  expect(log.child_001).toHaveLength(2)
+  expect(log.child_001?.at(-1)?.body).toContain("后半段")
+
+  expect(appendSubagentActivityLog(log, "child_001", entry(3, "text", "重复"))).toEqual(log)
+
+  for (let sequence = 5; sequence < 30; sequence += 1) log = appendSubagentActivityLog(log, "child_001", entry(sequence, "tool"))
+  expect(log.child_001).toHaveLength(20)
+  expect(log.child_001?.at(-1)?.id).toBe("child_001:29")
 })
 
 function event(type: NexumEvent["type"], data: Record<string, unknown>, sequence: number, occurredAt = "2026-11-24T00:00:00.000Z", runID = "run_001"): NexumEvent {

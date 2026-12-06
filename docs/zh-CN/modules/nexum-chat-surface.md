@@ -8,7 +8,7 @@
 
 权威来源：[`packages/nexum-chat-surface/src/index.ts`](../../../packages/nexum-chat-surface/src/index.ts)、[`packages/nexum-chat-surface/README.md`](../../../packages/nexum-chat-surface/README.md)
 
-最后核对：2026-11-24
+最后核对：2026-12-06
 
 ## 职责
 
@@ -83,6 +83,18 @@ Session，不替代全局 Skill 注册，也不影响显式 `@skill` 自动补�
 `unavailable` 的 binding 会显示状态，并在全局 Skill 恢复可用前由 Runtime
 安全跳过。
 
+### 子代理展示
+
+父 Session 派生子代理时，组件用两种方式展示。消息流中按事件时序插入一张
+内联 receipt 卡片，显示名称、任务预览、运行状态和耗时；后续 `subagent.*`
+事件原地更新同一张卡片到终态，点击卡片通过 `onOpenSubagent` 打开 child
+Session。子代理目录在宽容器（≥720px）中显示为右侧栏，窄容器中显示为消息
+区顶部面板；点击列表项会展开该子代理的实时消息尾巴（思考、工具调用、输出
+摘要，每个子代理最多保留最近 20 条），宽屏为锚定弹框、窄屏为行内手风琴，
+支持 Esc、点击外部或关闭按钮收起，弹框内可直接停止运行中的子代理。嵌套子
+代理按深度缩进。组件只消费父 Session 的 `subagent.*` summary 事件和 child
+Session 的观察流，child transcript 只在 child Session 视图中加载。
+
 ## 协议适配边界
 
 协议适配契约已迁至 [`@nexum/surface-adapter`](./nexum-surface-adapter.md)，本包 re-export `ChatProtocolAdapter`、`createChatProtocolAdapter`、`ChatProtocolError` 等符号保持兼容。`ChatProtocolAdapter` 是 UI 与传输之间的稳定边界：默认适配器使用 `@nexum/client`，宿主也可以注入自定义适配器。适配器必须覆盖：
@@ -91,6 +103,10 @@ Session，不替代全局 Skill 注册，也不影响显式 `@skill` 自动补�
 
 `loadSessionSkills`、`enableSessionSkill` 和 `disableSessionSkill` 是可选的
 宿主操作；默认 Adapter 会把它们映射到 Session Skill HTTP 路由。
+
+`listSubagents`、`getSubagent`、`startSubagent`、`promptSubagent` 和
+`cancelSubagent` 是可选的子代理操作；默认 Adapter 映射到子代理 HTTP 路由，
+未提供时子代理面板不显示，消息流 receipt 只读。
 
 组件以 `eventID` 去重，通过请求/工具 ID 归并交互卡片，并把 SSE 投影为可渲染的 ChatItem。事件顺序、终态和恢复语义见 [`docs/capabilities/events.md`](../capabilities/events.md)；Question/Permission 行为见 [`docs/ui/question.md`](../ui/question.md) 和 [`docs/ui/permission.md`](../ui/permission.md)。
 

@@ -43,6 +43,23 @@ Skill registration or explicit `@skill` autocomplete. A binding marked
 `unavailable` is shown as status and is skipped by the runtime until its global
 Skill becomes usable again.
 
+## Subagents
+
+When the parent Session spawns subagents, Chat Surface renders them in two
+places. An inline receipt card is inserted into the message stream at the
+event's position, showing the name, task preview, status, and elapsed time;
+later `subagent.*` events update the same card in place to its terminal state,
+and clicking it opens the child Session through `onOpenSubagent`. The subagent
+catalog appears as a right-side rail in wide containers (≥720px) and as a
+panel above the stream in narrow ones; selecting an entry expands that
+subagent's live message tail (reasoning, tool calls, and output summaries,
+capped at the latest 20 entries per child) — an anchored popover on wide
+containers, an inline accordion on narrow ones — dismissible via Escape, an
+outside click, or the close button, with a Stop action for running children.
+Nested subagents indent by depth. The component consumes only the parent
+Session's `subagent.*` summary events plus the child observation stream — the
+child transcript loads in the child Session view.
+
 ## Solid and Web Component forms
 
 The component is also available as a Light DOM custom element:
@@ -65,5 +82,9 @@ transport is not HTTP/SSE, but it must provide `loadHistory`, `loadState`,
 `loadSessionSkills`, `enableSessionSkill`, and `disableSessionSkill` are
 optional host operations; the default adapter maps them to the Session Skill
 HTTP routes.
+`listSubagents`, `getSubagent`, `startSubagent`, `promptSubagent`, and
+`cancelSubagent` are optional subagent operations; the default adapter maps
+them to the subagent HTTP routes, and without them the subagent panel stays
+hidden while inline receipts remain read-only.
 Chat Surface deduplicates by `eventID` and associates cards by request and tool
 IDs; it does not implement Core execution or policy decisions.

@@ -37,6 +37,7 @@
   --nexum-chat-tap-min: 32px;
 
   container-type: inline-size;
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 320px;
@@ -586,6 +587,342 @@
 .nexum-chat-subagent-receipt small {
   color: var(--nexum-chat-muted);
   white-space: nowrap;
+}
+
+/* ===== 子代理右侧栏与实时消息 ===== */
+
+.nexum-chat-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.nexum-chat-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 宽屏（≥720px）：右侧栏接管子代理目录，顶部面板隐藏；窄屏相反。 */
+.nexum-chat-subagent-rail {
+  display: none;
+}
+
+.nexum-chat-subagent-popover {
+  display: none;
+}
+
+@container (min-width: 720px) {
+  .nexum-chat-subagents {
+    display: none;
+  }
+
+  .nexum-chat-subagent-live-inline {
+    display: none;
+  }
+
+  .nexum-chat-subagent-rail {
+    display: flex;
+    flex: 0 0 240px;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--nexum-chat-border);
+    background: var(--nexum-chat-panel);
+  }
+
+  .nexum-chat-subagent-popover {
+    display: flex;
+    position: absolute;
+    right: 248px;
+    z-index: 5;
+    flex-direction: column;
+    width: 340px;
+    max-height: min(480px, 72%);
+    border: 1px solid var(--nexum-chat-border);
+    border-radius: var(--nexum-chat-radius-lg);
+    background: var(--nexum-chat-bg);
+    box-shadow: 0 12px 32px var(--nexum-chat-shadow);
+    animation: nexum-chat-rise 0.25s ease both;
+  }
+}
+
+.nexum-chat-subagent-rail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 8px;
+  color: var(--nexum-chat-muted);
+  font-size: var(--nexum-chat-fs-meta);
+}
+
+.nexum-chat-subagent-rail-heading strong {
+  color: var(--nexum-chat-text);
+  font-size: 12px;
+}
+
+.nexum-chat-subagent-rail-list {
+  display: grid;
+  gap: 4px;
+  padding: 0 8px;
+  overflow-y: auto;
+}
+
+.nexum-chat-subagent-rail-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--nexum-chat-radius-md);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.nexum-chat-subagent-rail-item:hover {
+  background: var(--nexum-chat-accent-soft);
+}
+
+.nexum-chat-subagent-rail-item.is-active {
+  border-color: var(--nexum-chat-accent);
+  background: var(--nexum-chat-accent-soft);
+}
+
+.nexum-chat-subagent-rail-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--nexum-chat-muted);
+}
+
+.nexum-chat-subagent-rail-item.status-running .nexum-chat-subagent-rail-dot,
+.nexum-chat-subagent-rail-dot.status-running {
+  background: var(--nexum-chat-accent);
+  animation: nexum-chat-pulse 1.2s ease-in-out infinite;
+}
+
+.nexum-chat-subagent-rail-item.status-completed .nexum-chat-subagent-rail-dot,
+.nexum-chat-subagent-rail-dot.status-completed {
+  background: var(--nexum-chat-success);
+}
+
+.nexum-chat-subagent-rail-item.status-failed .nexum-chat-subagent-rail-dot,
+.nexum-chat-subagent-rail-item.status-inactive .nexum-chat-subagent-rail-dot,
+.nexum-chat-subagent-rail-dot.status-failed,
+.nexum-chat-subagent-rail-dot.status-inactive {
+  background: var(--nexum-chat-danger);
+}
+
+.nexum-chat-subagent-rail-info {
+  display: grid;
+  min-width: 0;
+}
+
+.nexum-chat-subagent-rail-info strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-rail-info span {
+  overflow: hidden;
+  color: var(--nexum-chat-muted);
+  font-size: var(--nexum-chat-fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-rail-meta {
+  color: var(--nexum-chat-muted);
+  font-size: var(--nexum-chat-fs-meta);
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-rail-item.status-running .nexum-chat-subagent-rail-meta {
+  color: var(--nexum-chat-accent);
+}
+
+.nexum-chat-subagent-rail-footnote {
+  margin-top: auto;
+  padding: 10px 14px;
+  border-top: 1px solid var(--nexum-chat-border);
+  color: var(--nexum-chat-muted);
+  font-size: var(--nexum-chat-fs-meta);
+}
+
+/* 实时消息弹框 */
+
+.nexum-chat-subagent-popover::after {
+  position: absolute;
+  top: 22px;
+  right: -6px;
+  width: 12px;
+  height: 12px;
+  border-top: 1px solid var(--nexum-chat-border);
+  border-right: 1px solid var(--nexum-chat-border);
+  background: var(--nexum-chat-bg);
+  content: "";
+  transform: rotate(45deg);
+}
+
+.nexum-chat-subagent-popover-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--nexum-chat-border);
+}
+
+.nexum-chat-subagent-popover-header strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-popover-header em {
+  color: var(--nexum-chat-accent);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.nexum-chat-subagent-popover-close {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nexum-chat-muted);
+  cursor: pointer;
+  place-items: center;
+}
+
+.nexum-chat-subagent-popover-close:hover {
+  background: var(--nexum-chat-panel);
+  color: var(--nexum-chat-text);
+}
+
+/* 实时消息尾巴（弹框与手风琴共用） */
+
+.nexum-chat-subagent-live-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: 320px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.nexum-chat-subagent-live-empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--nexum-chat-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.nexum-chat-subagent-live-entry {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--nexum-chat-radius-sm);
+  font-size: 12px;
+  animation: nexum-chat-rise 0.3s ease both;
+}
+
+.nexum-chat-subagent-live-entry:hover {
+  background: var(--nexum-chat-panel);
+}
+
+.nexum-chat-subagent-live-icon {
+  text-align: center;
+  color: var(--nexum-chat-muted);
+}
+
+.nexum-chat-subagent-live-entry.kind-tool .nexum-chat-subagent-live-icon { color: var(--nexum-chat-accent); }
+.nexum-chat-subagent-live-entry.kind-ok .nexum-chat-subagent-live-icon { color: var(--nexum-chat-success); }
+.nexum-chat-subagent-live-entry.kind-fail .nexum-chat-subagent-live-icon { color: var(--nexum-chat-danger); }
+.nexum-chat-subagent-live-entry.kind-text .nexum-chat-subagent-live-icon { color: var(--nexum-chat-text); }
+
+.nexum-chat-subagent-live-text {
+  display: grid;
+  min-width: 0;
+}
+
+.nexum-chat-subagent-live-text strong {
+  font-weight: 600;
+}
+
+.nexum-chat-subagent-live-entry.kind-text .nexum-chat-subagent-live-text strong {
+  color: var(--nexum-chat-accent);
+}
+
+.nexum-chat-subagent-live-text p {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--nexum-chat-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.nexum-chat-subagent-live-entry time {
+  color: var(--nexum-chat-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-live-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--nexum-chat-border);
+}
+
+.nexum-chat-subagent-live-open {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nexum-chat-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nexum-chat-subagent-live-open:hover {
+  text-decoration: underline;
+}
+
+/* 窄屏手风琴展开 */
+
+.nexum-chat-subagent-live-inline {
+  display: grid;
+  border-top: 1px dashed var(--nexum-chat-border);
+  animation: nexum-chat-rise 0.25s ease both;
+}
+
+.nexum-chat-subagent-live-inline .nexum-chat-subagent-live-body {
+  max-height: 180px;
+}
+
+.nexum-chat-subagent-chevron {
+  color: var(--nexum-chat-muted);
+  font-size: 10px;
 }
 
 .nexum-chat-jump {

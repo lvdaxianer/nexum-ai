@@ -6,7 +6,7 @@
 
 权威来源：`packages/nexum-chat-surface/src/chat-surface.tsx`、`packages/nexum-test/src/main.tsx`、`packages/nexum-test/src/confirm-dialog.tsx`
 
-最后核对：2026-11-24
+最后核对：2026-12-06
 
 ## 1. ChatSurface 状态
 
@@ -65,6 +65,13 @@ Session 切换后，旧请求返回不能覆盖新 Session；组件使用生命�
 - 取消失败清除 busy 状态但保留当前运行提示；
 - 只有 `canContinue` 或 `run.settled` 的 failed 结果允许继续；
 - 继续期间禁用继续按钮，失败回到 failed 并保留重试入口。
+
+### 子代理
+
+- 父 Session 收到 `subagent.started` 时，在消息流对应位置插入内联 receipt 卡片，并在顶部面板登记目录项；
+- receipt 和面板卡片随 `subagent.*` 事件原地更新状态（running/completed/failed/cancelled/inactive），不新增条目、不重放进场动画；
+- 子代理事件不进入父聊天消息正文，child transcript 只在 child Session 视图加载；
+- 停止、follow-up Prompt 在处理期间禁用对应按钮，失败保留卡片并显示可重试错误。
 
 ## 5. 参考 Surface 的本地状态
 
