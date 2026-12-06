@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { createNexumSessionService } from "./test-ports.ts"
 import { createLocalDirectoryValidator } from "../../nexum-integrations/src/index.ts"
+import { createInMemoryExecutionStore } from "../../nexum-persistence/src/execution-store.ts"
 import { createInMemorySessionStore } from "../../nexum-persistence/src/session-store.ts"
 import { createNexumLocaleStore, createNexumPromptProfile } from "../src/language.ts"
 
@@ -264,6 +265,17 @@ test("deletes a settled session while preserving other sessions and rejecting ru
   await service.setStatus(second.sessionID, "running")
   await expect(service.delete(second.sessionID)).rejects.toMatchObject({ code: "session_busy" })
   expect(await service.get(second.sessionID)).toMatchObject({ sessionID: second.sessionID, status: "running" })
+})
+
+test("rejects deletion when a persisted execution claim is still running", async () => {
+  const directory = await makeDirectory()
+  const executionStore = createInMemoryExecutionStore()
+  const service = createNexumSessionService({ executionStore })
+  const session = await service.create({ directory })
+  await executionStore.claim({ executionID: "execution-delete", sessionID: session.sessionID, mode: "prompt", maxAttempts: 3 })
+
+  await expect(service.delete(session.sessionID)).rejects.toMatchObject({ code: "session_busy" })
+  expect(await service.get(session.sessionID)).toMatchObject({ sessionID: session.sessionID })
 })
 
 test("delegates a configured atomic delete after validating session state", async () => {
