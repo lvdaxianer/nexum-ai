@@ -160,6 +160,33 @@ test("creates a Session with the requested Agent mode through Protocol", async (
   expect(await sessionService.get(body.data.id)).toMatchObject({ mode: "plan" })
 })
 
+test("preserves the opaque Session extension context through Protocol", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-extension-context-"))
+  directories.push(directory)
+  const sessionService = createNexumSessionService()
+  const server = await startNexumServer({ port: 0, sessionService })
+  servers.push(server)
+  const extensionContext = { tenant: { key: "tenant-a" }, project: "project-a", dimensions: ["custom"] }
+
+  const response = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ directory, extensionContext }),
+  })
+  const body = await response.json() as { data: { id: string; extensionContext: Record<string, unknown> } }
+
+  expect(response.status).toBe(200)
+  expect(body.data.extensionContext).toEqual(extensionContext)
+  await expect(sessionService.get(body.data.id)).resolves.toMatchObject({ extensionContext })
+
+  const invalid = await fetch(new URL("/api/nexum/session", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ directory, extensionContext: ["not-an-object"] }),
+  })
+  expect(invalid.status).toBe(400)
+})
+
 test("creates, lists, updates, and clears a Session prompt through Protocol", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-session-prompt-"))
   directories.push(directory)

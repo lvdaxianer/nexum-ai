@@ -5,7 +5,16 @@
  * @date 2026-11-19
  */
 
-import { createSqliteRuntime, type NexumDefaultRuntime, type NexumPersistence, type NexumSessionSkillRuntime, type NexumSessionSkillState } from "@nexum/application"
+import {
+  createSqliteRuntime,
+  NexumPluginRuntimeError,
+  type NexumApplicationPluginRegistry,
+  type NexumDefaultRuntime,
+  type NexumPersistence,
+  type NexumPluginRuntime,
+  type NexumSessionSkillRuntime,
+  type NexumSessionSkillState,
+} from "@nexum/application"
 import {
   NexumModelConfigError,
   NexumPermissionError,
@@ -23,6 +32,7 @@ import {
   requireNexumLocale,
   NexumSkillInvocationError,
   NexumSkillRegistryError,
+  NexumPluginInvocationError,
   McpError,
   canCancelSessionStatus,
   nexumAnyToolAction,
@@ -105,6 +115,7 @@ const NEXUM_FEATURES = [
   "context_compaction",
   "project_context",
   "skill",
+  "plugin",
   "role_prompt",
   "locale",
   "mcp",
@@ -128,6 +139,7 @@ const NEXUM_CAPABILITIES = [
     status: "enabled",
     operations: ["list", "detail", "register", "refresh", "validate", "unregister", "remove", "activate", "session_list", "session_enable", "session_disable"],
   },
+  { id: "plugin", version: "1", status: "enabled", operations: ["list", "detail", "activate", "deactivate"] },
   { id: "role_prompt", version: "1", status: "enabled", operations: ["get", "update", "reset"] },
   { id: "locale", version: "1", status: "enabled", operations: ["get", "update"] },
   { id: "memory", version: "1", status: "disabled", operations: ["search", "upsert", "remove"] },
@@ -224,6 +236,9 @@ export interface NexumServerOptions {
   readonly skillRegistryFile?: string
   readonly skillInvocation?: NexumSkillInvocationPort
   readonly skillRoots?: readonly string[]
+  readonly pluginRoots?: readonly string[]
+  readonly pluginRegistry?: NexumApplicationPluginRegistry
+  readonly pluginRuntime?: NexumPluginRuntime
   readonly mcp?: McpRegistry
   readonly mcpOAuth?: McpOAuthControlPort
   readonly mcpConfigStore?: McpServerConfigStore
@@ -280,6 +295,8 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
       ...(options.skillRegistry ? { skillRegistry: options.skillRegistry } : {}),
       ...(options.skillRegistryFile ? { skillRegistryFile: options.skillRegistryFile } : {}),
       ...(options.skillInvocation ? { skillInvocation: options.skillInvocation } : {}),
+      ...(options.pluginRegistry ? { pluginRegistry: options.pluginRegistry } : {}),
+      ...(options.pluginRuntime ? { pluginRuntime: options.pluginRuntime } : {}),
       ...(options.codingLoop ? { codingLoop: options.codingLoop } : {}),
       ...(options.sessionTitleGenerator ? { sessionTitleGenerator: options.sessionTitleGenerator } : {}),
       ...(options.modelTimeoutMs !== undefined ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
@@ -289,6 +306,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
       ...(options.persistence ? { persistence: options.persistence } : {}),
       ...(options.databasePath ? { databasePath: options.databasePath } : {}),
       skillRoots: options.skillRoots ?? [resolve(process.cwd(), "skills")],
+      pluginRoots: options.pluginRoots ?? [resolve(process.cwd(), "plugins")],
     }))
   const ownsRuntime = options.runtime === undefined
   const sessionService = runtime.sessionService
@@ -306,6 +324,8 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   await skillRegistry.refresh()
   await runtime.mcpReady
   const skillInvocation = runtime.skillInvocation
+  const pluginRegistry = runtime.pluginRegistry
+  const pluginRuntime = runtime.pluginRuntime
   const sessionSkillRuntime = runtime.sessionSkillRuntime
   const sessionSkillBindingStore = runtime.persistence.sessionSkillBindingStore
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS
@@ -354,6 +374,8 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   providerCatalog,
                   skillRegistry,
                   skillInvocation,
+                  pluginRegistry,
+                  pluginRuntime,
                   sessionSkillRuntime,
                   sessionSkillBindingStore,
                   mcp,
@@ -490,6 +512,8 @@ async function handleRequest(
   providerCatalog?: NexumProviderCatalogPort,
   skillRegistry?: NexumSkillRegistry,
   skillInvocation?: NexumSkillInvocationPort,
+  pluginRegistry?: NexumApplicationPluginRegistry,
+  pluginRuntime?: NexumPluginRuntime,
   sessionSkillRuntime?: NexumSessionSkillRuntime,
   sessionSkillBindingStore?: NexumSessionSkillBindingStore,
   mcp?: McpPort,
@@ -540,6 +564,34 @@ async function handleRequest(
     if (request.method === "GET") return getLocale(localeStore, traceId)
     if (request.method === "PUT") return updateLocale(request, localeStore, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 或 PUT 请求", traceId)
+  }
+
+  if (url.pathname === "/api/nexum/plugins") {
+    if (request.method !== "GET") {
+      return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 请求", traceId)
+    }
+    return listPlugins(pluginRegistry, traceId)
+  }
+
+  const pluginOperationMatch = url.pathname.match(/^\/api\/nexum\/plugins\/([^/]+)\/(activate|deactivate)$/)
+  if (pluginOperationMatch) {
+    const pluginID = decodeURIComponent(pluginOperationMatch[1]!)
+    const operation = pluginOperationMatch[2]
+    if (request.method !== "POST") {
+      return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
+    }
+    if (operation === "activate") {
+      return activatePlugin(request, pluginID, sessionService, pluginRuntime, eventHub, traceId)
+    }
+    return deactivatePlugin(request, pluginID, sessionService, pluginRegistry, pluginRuntime, eventHub, traceId)
+  }
+
+  const pluginDetailMatch = url.pathname.match(/^\/api\/nexum\/plugins\/([^/]+)$/)
+  if (pluginDetailMatch) {
+    if (request.method !== "GET") {
+      return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 请求", traceId)
+    }
+    return detailPlugin(decodeURIComponent(pluginDetailMatch[1]!), pluginRegistry, pluginRuntime, traceId)
   }
 
   const mcpOAuthAuthorizeMatch = url.pathname.match(
@@ -1219,6 +1271,212 @@ function skillInvocationErrorResponse(error: unknown, traceId: string): Response
   return errorResponse(409, "NEXUM_SKILL_PERMISSION_DENIED", "Skill 权限被拒绝", traceId)
 }
 
+/**
+ * 返回已发现的 Plugin 安全摘要。
+ *
+ * @param pluginRegistry - Application Plugin Registry
+ * @param traceId - 当前请求链路标识
+ * @returns Plugin 摘要响应
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
+async function listPlugins(
+  pluginRegistry: NexumApplicationPluginRegistry | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!pluginRegistry) return pluginRuntimeUnavailable(traceId)
+  return jsonResponse({ data: await pluginRegistry.list() }, traceId)
+}
+
+/**
+ * 返回 Plugin 摘要和当前已挂载的 Session 列表。
+ *
+ * @param pluginID - Plugin ID
+ * @param pluginRegistry - Application Plugin Registry
+ * @param pluginRuntime - Plugin Session Runtime
+ * @param traceId - 当前请求链路标识
+ * @returns Plugin 详情或稳定错误响应
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
+async function detailPlugin(
+  pluginID: string,
+  pluginRegistry: NexumApplicationPluginRegistry | undefined,
+  pluginRuntime: NexumPluginRuntime | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!pluginRegistry) return pluginRuntimeUnavailable(traceId)
+  const summary = (await pluginRegistry.list()).find((item) => item.id === pluginID)
+  if (!summary) return errorResponse(404, "NEXUM_PLUGIN_NOT_FOUND", "Plugin 不存在", traceId)
+  const activeSessions = pluginRuntime ? await pluginRuntime.listActiveSessions(pluginID) : []
+  return jsonResponse({ data: { ...summary, activeSessions } }, traceId)
+}
+
+/**
+ * 在当前 Session 激活 Plugin，并发布生命周期事件。
+ *
+ * @param request - 激活请求
+ * @param pluginID - Plugin ID
+ * @param sessionService - Session 查询服务
+ * @param pluginRuntime - Plugin Session Runtime
+ * @param eventHub - Session 事件 Hub
+ * @param traceId - 当前请求链路标识
+ * @returns 激活结果或稳定错误响应
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
+async function activatePlugin(
+  request: Request,
+  pluginID: string,
+  sessionService: NexumSessionService,
+  pluginRuntime: NexumPluginRuntime | undefined,
+  eventHub: NexumEventHub,
+  traceId: string,
+): Promise<Response> {
+  if (!pluginRuntime) return pluginRuntimeUnavailable(traceId)
+  const payload = await readJsonRequest(request)
+  if (!isRecord(payload) || typeof payload.sessionID !== "string" || !isPluginSource(payload.source)) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "sessionID 必须是字符串，source 必须是 explicit 或 automatic", traceId)
+  }
+  const session = await sessionService.get(payload.sessionID)
+  if (!session) {
+    return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+  }
+  const source = payload.source ?? "explicit"
+  try {
+    const result = await pluginRuntime.activate({
+      sessionID: payload.sessionID,
+      pluginID,
+      source,
+      ...(session.extensionContext ? { extensionContext: session.extensionContext } : {}),
+    })
+    await publishPluginLifecycle(eventHub, payload.sessionID, "plugin.activated", {
+      change: "activated",
+      pluginID,
+      status: "active",
+      source,
+    })
+    return jsonResponse({ data: { ...result, sessionID: payload.sessionID } }, traceId)
+  } catch (error) {
+    const errorCode = pluginErrorCode(error)
+    await publishPluginLifecycle(eventHub, payload.sessionID, "plugin.failed", {
+      change: "failed",
+      pluginID,
+      status: "failed",
+      ...(errorCode ? { errorCode } : {}),
+    })
+    return pluginControlErrorResponse(error, traceId)
+  }
+}
+
+/**
+ * 在当前 Session 停用 Plugin，并在能力撤销后发布事件。
+ *
+ * @param request - 停用请求
+ * @param pluginID - Plugin ID
+ * @param sessionService - Session 查询服务
+ * @param pluginRegistry - Application Plugin Registry
+ * @param pluginRuntime - Plugin Session Runtime
+ * @param eventHub - Session 事件 Hub
+ * @param traceId - 当前请求链路标识
+ * @returns 停用结果或稳定错误响应
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
+async function deactivatePlugin(
+  request: Request,
+  pluginID: string,
+  sessionService: NexumSessionService,
+  pluginRegistry: NexumApplicationPluginRegistry | undefined,
+  pluginRuntime: NexumPluginRuntime | undefined,
+  eventHub: NexumEventHub,
+  traceId: string,
+): Promise<Response> {
+  if (!pluginRegistry || !pluginRuntime) return pluginRuntimeUnavailable(traceId)
+  if (!(await pluginRegistry.get(pluginID))) {
+    return errorResponse(404, "NEXUM_PLUGIN_NOT_FOUND", "Plugin 不存在", traceId)
+  }
+  const payload = await readJsonRequest(request)
+  if (!isRecord(payload) || typeof payload.sessionID !== "string") {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "sessionID 必须是字符串", traceId)
+  }
+  if (!(await sessionService.get(payload.sessionID))) {
+    return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+  }
+  try {
+    await pluginRuntime.deactivate({ sessionID: payload.sessionID, pluginID })
+    await publishPluginLifecycle(eventHub, payload.sessionID, "plugin.deactivated", {
+      change: "deactivated",
+      pluginID,
+      status: "registered",
+    })
+    return jsonResponse({ data: { pluginID, sessionID: payload.sessionID, status: "deactivated" } }, traceId)
+  } catch (error) {
+    return pluginControlErrorResponse(error, traceId)
+  }
+}
+
+/**
+ * 把 Plugin 生命周期事件写入当前 Session 的事件流。
+ *
+ * @param eventHub - Session 事件 Hub
+ * @param sessionID - Session ID
+ * @param type - 生命周期事件类型
+ * @param data - 事件数据
+ * @returns 事件发布完成 Promise
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
+async function publishPluginLifecycle(
+  eventHub: NexumEventHub,
+  sessionID: string,
+  type: "plugin.activated" | "plugin.failed" | "plugin.deactivated",
+  data: Record<string, unknown>,
+): Promise<void> {
+  await eventHub.publish({
+    eventID: crypto.randomUUID(),
+    runID: `plugin:${data.pluginID ?? "unknown"}`,
+    type,
+    sessionID,
+    sequence: await eventHub.nextSequence(sessionID),
+    occurredAt: new Date().toISOString(),
+    data,
+  })
+}
+
+/** 将 Plugin Runtime 错误映射为 HTTP 控制面响应。 */
+function pluginControlErrorResponse(error: unknown, traceId: string): Response {
+  if (error instanceof NexumPluginRuntimeError) {
+    if (error.code === "plugin_unmount_failed") {
+      return errorResponse(409, "NEXUM_PLUGIN_DEACTIVATION_FAILED", "Plugin 停用失败", traceId)
+    }
+    return errorResponse(409, "NEXUM_PLUGIN_MOUNT_FAILED", "Plugin 挂载失败", traceId)
+  }
+  if (error instanceof NexumPluginInvocationError) {
+    if (error.code === "plugin_not_found") return errorResponse(404, "NEXUM_PLUGIN_NOT_FOUND", "Plugin 不存在", traceId)
+    if (error.code === "plugin_not_ready") return errorResponse(409, "NEXUM_PLUGIN_NOT_READY", "Plugin 当前不可激活", traceId)
+    if (error.code === "plugin_permission_denied") return errorResponse(403, "NEXUM_PLUGIN_PERMISSION_DENIED", "Plugin 权限被拒绝", traceId)
+  }
+  return errorResponse(500, "NEXUM_PLUGIN_ACTIVATION_FAILED", "Plugin 激活失败", traceId)
+}
+
+/** 提取 Plugin 控制面事件使用的稳定错误码。 */
+function pluginErrorCode(error: unknown): string | undefined {
+  if (error instanceof NexumPluginRuntimeError) return error.code
+  if (error instanceof NexumPluginInvocationError) return error.code
+  return undefined
+}
+
+/** 校验 Plugin 激活来源。 */
+function isPluginSource(input: unknown): input is "explicit" | "automatic" | undefined {
+  return input === undefined || input === "explicit" || input === "automatic"
+}
+
+/** 返回未配置 Plugin Runtime 时的稳定响应。 */
+function pluginRuntimeUnavailable(traceId: string): Response {
+  return errorResponse(503, "NEXUM_PLUGIN_RUNTIME_NOT_CONFIGURED", "Nexum Plugin Runtime 尚未配置", traceId)
+}
+
 function capabilitiesFor(mcp: McpPort | undefined) {
   if (!mcp) return [...NEXUM_CAPABILITIES]
   return NEXUM_CAPABILITIES.map((capability) =>
@@ -1610,6 +1868,7 @@ function toPublicSession(session: SessionRecord) {
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     ...(session.sessionPrompt ? { sessionPrompt: session.sessionPrompt } : {}),
+    ...(session.extensionContext ? { extensionContext: session.extensionContext } : {}),
     ...(session.promptProfile ? { promptProfile: toPublicPromptProfile(session.promptProfile) } : {}),
     ...(session.modelSnapshot ? {
       modelSnapshot: {
@@ -3150,9 +3409,10 @@ async function createSession(
     payload.directory.trim() === "" ||
     (payload.name !== undefined && typeof payload.name !== "string") ||
     (payload.mode !== undefined && payload.mode !== "plan" && payload.mode !== "build") ||
-    (payload.sessionPrompt !== undefined && !isSessionPromptInput(payload.sessionPrompt))
+    (payload.sessionPrompt !== undefined && !isSessionPromptInput(payload.sessionPrompt)) ||
+    (payload.extensionContext !== undefined && !isRecord(payload.extensionContext))
   ) {
-    return errorResponse(400, "NEXUM_INVALID_REQUEST", "directory 必须是非空字符串，mode 必须是 plan 或 build，sessionPrompt 必须是字符串或 null", traceId)
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "directory 必须是非空字符串，mode 必须是 plan 或 build，sessionPrompt 必须是字符串或 null，extensionContext 必须是对象", traceId)
   }
 
   try {
@@ -3161,6 +3421,7 @@ async function createSession(
       ...(payload.name !== undefined ? { name: payload.name } : {}),
       ...(payload.mode !== undefined ? { mode: payload.mode } : {}),
       ...(payload.sessionPrompt !== undefined ? { sessionPrompt: payload.sessionPrompt } : {}),
+      ...(payload.extensionContext !== undefined ? { extensionContext: payload.extensionContext } : {}),
       ...(modelSnapshotPort ? { modelSnapshot: await modelSnapshotPort.capture() } : {}),
     })
     return jsonResponse(
@@ -3371,6 +3632,7 @@ async function forkSession(input: NexumSessionForkRequest): Promise<Response> {
       ...(source.mode ? { mode: source.mode } : {}),
       ...(source.sessionPrompt ? { sessionPrompt: source.sessionPrompt } : {}),
       ...(source.promptProfile ? { promptProfile: source.promptProfile } : {}),
+      ...(source.extensionContext ? { extensionContext: source.extensionContext } : {}),
     })
     await input.messageStore.save(forked.sessionID, history)
     const response = toPublicSession(forked)

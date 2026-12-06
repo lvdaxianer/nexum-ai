@@ -7,6 +7,7 @@ import {
   createNexumSessionService,
   createNexumRuntime,
   createNexumSkillInvocationPort,
+  createNexumPluginInvocationPort,
   createMcpRegistry,
   McpError,
   normalizeMcpServerConfig,
@@ -17,6 +18,7 @@ import {
   type NexumModelConfigStore,
   type NexumSessionService,
   type NexumSkillInvocationPort,
+  type NexumPluginInvocationPort,
   type NexumSkillRegistry,
   type HostPort,
   type McpPort,
@@ -54,6 +56,10 @@ import {
 import { createHash } from "node:crypto"
 import { createNexumQuestionPort } from "./context.ts"
 import { createNexumSkillRegistry } from "./skill-registry.ts"
+import { createNexumPluginRegistry } from "./plugin-registry.ts"
+import { createNexumPluginRuntime } from "./plugin-runtime.ts"
+import type { NexumApplicationPluginRegistry } from "./plugin-registry.ts"
+import type { NexumPluginRuntime } from "./plugin-runtime.ts"
 import { createNexumLocalFunctionRegistry, type NexumLocalFunctionRegistry } from "./local-functions.ts"
 import { createNexumToolRegistry } from "./local-tools.ts"
 import { createNexumConfiguredAttachmentInterpreter, createNexumConfiguredCodingLoop } from "./configured-loop.ts"
@@ -100,6 +106,28 @@ export type { NexumQuestionPortOptions } from "./context.ts"
 export type { NexumSandboxOptions } from "@nexum/integrations"
 export { createNexumSkillRegistry } from "./skill-registry.ts"
 export type { NexumSkillRegistryOptions } from "./skill-registry.ts"
+export { createLocalPluginSource, createNexumPluginRegistry, NexumPluginLoaderError } from "./plugin-registry.ts"
+export type {
+  NexumApplicationPluginPackage,
+  NexumApplicationPluginRegistry,
+  NexumPluginLoaderErrorCode,
+  NexumPluginRegistryOptions,
+  NexumPluginSource,
+  NexumPluginSourceCandidate,
+} from "./plugin-registry.ts"
+export { createNexumPluginRuntime, NexumPluginRuntimeError } from "./plugin-runtime.ts"
+export type {
+  NexumActivePlugin,
+  NexumPluginEntrypoint,
+  NexumPluginHook,
+  NexumPluginMount,
+  NexumPluginMountContext,
+  NexumPluginTool,
+  NexumPluginRuntime,
+  NexumPluginRuntimeDiagnostic,
+  NexumPluginRuntimeDiagnosticCode,
+  NexumPluginRuntimeOptions,
+} from "./plugin-runtime.ts"
 export { createNexumLocalFunctionRegistry } from "./local-functions.ts"
 export type { NexumLocalFunctionRegistry } from "./local-functions.ts"
 export type { FilePersistenceOptions } from "@nexum/persistence-file"
@@ -164,6 +192,10 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly mcpReady?: Promise<void>
   readonly localFunctions?: readonly NexumLocalFunctionProvider[]
   readonly skillRoots?: readonly string[]
+  readonly pluginRoots?: readonly string[]
+  readonly pluginRegistry?: NexumApplicationPluginRegistry
+  readonly pluginRuntime?: NexumPluginRuntime
+  readonly pluginInvocation?: NexumPluginInvocationPort
   readonly codingLoop?: NexumCodingLoop
   readonly capabilities?: readonly NexumCapability[]
   readonly persistence?: NexumPersistence
@@ -180,6 +212,9 @@ export interface NexumDefaultRuntime extends NexumRuntime {
   readonly interactionStore?: NexumInteractionStore
   readonly skillRegistry: NexumSkillRegistry
   readonly skillInvocation: NexumSkillInvocationPort
+  readonly pluginRegistry: NexumApplicationPluginRegistry
+  readonly pluginRuntime: NexumPluginRuntime
+  readonly pluginInvocation: NexumPluginInvocationPort
   readonly permissionBroker: NexumPermissionBroker
   readonly questionPort: NexumQuestionPort
   readonly modelProbe: NexumModelProbePort
@@ -233,6 +268,31 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
         ? { filePath: options.skillRegistryFile }
         : { registrationStore: persistence.skillRegistrationStore }),
   })
+  const plugins = options.pluginRegistry ?? createNexumPluginRegistry({ roots: options.pluginRoots ?? [] })
+  const pluginRuntime = options.pluginRuntime ?? createNexumPluginRuntime({ registry: plugins, permission })
+  const pluginInvocation = options.pluginInvocation ?? createNexumPluginInvocationPort({
+    registry: plugins,
+    activation: pluginRuntime,
+  })
+  const pluginEvents: EventSink = {
+    ...eventHub,
+    publish: async (event) => {
+      await eventHub.publish(event)
+      const session = await sessions.get(event.sessionID)
+      await pluginRuntime.dispatch({
+        eventID: event.eventID,
+        eventType: event.type,
+        sessionID: event.sessionID,
+        ...(event.runID ? { runID: event.runID } : {}),
+        ...(event.requestId ? { requestId: event.requestId } : {}),
+        ...(event.traceId ? { traceId: event.traceId } : {}),
+        ...(event.workflowId ? { workflowId: event.workflowId } : {}),
+        ...(event.occurredAt ? { occurredAt: event.occurredAt } : {}),
+        extensionContext: session?.extensionContext ?? {},
+        ...(event.data ? { data: event.data } : {}),
+      })
+    },
+  }
   const sessionSkillRuntime = options.sessionSkillRuntime ?? createNexumSessionSkillRuntime({
     registry: skills,
     store: persistence.sessionSkillBindingStore,
@@ -253,29 +313,34 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     skillRegistry: skills,
     localFunctions,
     ...(options.mcp ? { mcp: options.mcp } : {}),
+    pluginRuntime,
   })
   const sessionToolRuntime = options.sessionToolRuntime ?? createNexumSessionToolRuntime({
     registry: skills,
     store: persistence.sessionToolBindingStore,
     providers: options.skillToolProviders,
     globalTool: tools.port,
-    events: eventHub,
+    events: pluginEvents,
   })
   const sessionToolCatalog: NexumToolCatalogResolver = {
-    resolve: async (input) => (await sessionToolRuntime.resolveCatalog(input)).definitions,
+    resolve: async (input) => [
+      ...(await sessionToolRuntime.resolveCatalog(input)).definitions,
+      ...(await pluginRuntime.listTools(input.sessionID)),
+    ],
   }
   const memory = options.memory ?? persistence.memory
   const loopOptions = {
     tool: sessionToolRuntime.port,
     permission,
     sessions,
-    events: eventHub,
+    events: pluginEvents,
     messageStore,
     executionStore,
     tools: tools.definitions,
     toolCatalog: sessionToolCatalog,
     question,
     skills: skillInvocation,
+    plugins: pluginInvocation,
     rolePrompt,
     modelSnapshotPort,
     ...(options.attachmentInterpreter ? { attachmentInterpreter: options.attachmentInterpreter } : {}),
@@ -302,7 +367,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
       : tools.ready
     : undefined
   const runtimeLoop = mcpReady ? withMcpReady(loop, mcpReady) : loop
-  const runtime = createNexumRuntime({
+  const baseRuntime = createNexumRuntime({
     sessions,
     loop: runtimeLoop,
     events: eventHub,
@@ -312,6 +377,12 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.mcpOAuth ? { mcpOAuth: options.mcpOAuth } : {}),
     ...(options.capabilities ? { capabilities: options.capabilities } : {}),
+  })
+  const closeRuntime = baseRuntime.close
+  const runtime = Object.assign(baseRuntime, {
+    close: async () => {
+      await Promise.all([pluginRuntime.close(), closeRuntime()])
+    },
   })
   return Object.assign(runtime, {
     modelConfig,
@@ -323,6 +394,9 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     interactionStore,
     skillRegistry: skills,
     skillInvocation,
+    pluginRegistry: plugins,
+    pluginRuntime,
+    pluginInvocation,
     permissionBroker: permission,
     questionPort: question,
     modelProbe,

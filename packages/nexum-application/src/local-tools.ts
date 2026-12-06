@@ -18,6 +18,7 @@ import type {
 import { NexumSkillRegistryError } from "@nexum/core"
 import { createLocalHostAdapter, createSandboxHost, type NexumSandboxOptions } from "@nexum/integrations"
 import type { NexumLocalFunctionRegistry } from "./local-functions.ts"
+import type { NexumPluginRuntime } from "./plugin-runtime.ts"
 
 /** POC 首期内置工具名称。 */
 export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry"
@@ -32,6 +33,7 @@ export interface NexumToolRegistryOptions {
   readonly skillRegistry?: NexumSkillRegistry
   readonly mcp?: McpPort
   readonly localFunctions?: NexumLocalFunctionRegistry
+  readonly pluginRuntime?: NexumPluginRuntime
 }
 
 /** 内置工具注册表和统一执行端口。 */
@@ -41,6 +43,7 @@ export interface NexumToolRegistry {
   readonly port: ToolPort
   readonly ready: Promise<void>
   readonly refresh: () => Promise<void>
+  readonly definitionsFor: (sessionID: string) => Promise<readonly ModelToolDefinition[]>
 }
 
 /**
@@ -179,6 +182,8 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
         if (options.localFunctions?.names.includes(request.toolName)) {
           return options.localFunctions.execute(request)
         }
+        const pluginResult = await options.pluginRuntime?.executeTool(request)
+        if (pluginResult) return pluginResult
         const binding = mcpBindings.get(request.toolName)
         if (binding && options.mcp) {
           return options.mcp.callTool({
@@ -194,6 +199,10 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
     },
     ready,
     refresh: refreshMcpTools,
+    definitionsFor: async (sessionID) => [
+      ...definitions,
+      ...(options.pluginRuntime ? await options.pluginRuntime.listTools(sessionID) : []),
+    ],
   }
 
   async function refreshMcpTools(): Promise<void> {

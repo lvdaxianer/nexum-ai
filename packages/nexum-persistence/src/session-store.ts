@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { basename, dirname } from "node:path"
-import { requireNexumLocale, type NexumAgentMode, type NexumPromptProfile, type SessionRecord, type SessionStore } from "@nexum/core"
+import { requireNexumLocale, type NexumAgentMode, type NexumPromptProfile, type NexumSessionExtensionContext, type SessionRecord, type SessionStore } from "@nexum/core"
 
 const sessionStatuses = new Set<SessionRecord["status"]>(["idle", "running", "completed", "failed", "cancelled"])
 
@@ -125,6 +125,7 @@ function migrateSession(value: unknown, fallbackTime: string): SessionRecord {
   const status = value.status as SessionRecord["status"]
   const mode = value.mode === "plan" || value.mode === "build" ? value.mode : ("build" satisfies NexumAgentMode)
   const sessionPrompt = typeof value.sessionPrompt === "string" && value.sessionPrompt.trim() ? value.sessionPrompt : undefined
+  const extensionContext = isRecord(value.extensionContext) ? value.extensionContext as NexumSessionExtensionContext : undefined
   const promptProfile = migratePromptProfile(value.promptProfile)
   return {
     sessionID: value.sessionID,
@@ -133,6 +134,7 @@ function migrateSession(value: unknown, fallbackTime: string): SessionRecord {
     status: status === "running" ? "idle" : status,
     mode,
     ...(sessionPrompt ? { sessionPrompt } : {}),
+    ...(extensionContext ? { extensionContext } : {}),
     ...(promptProfile ? { promptProfile } : {}),
     createdAt,
     updatedAt,

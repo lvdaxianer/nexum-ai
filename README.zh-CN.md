@@ -127,6 +127,29 @@ const adapter = createChatProtocolAdapter({
 Token、租户请求头、链路追踪和其他宿主侧传输能力，都应统一放在这个 fetcher
 边界中处理。
 
+### Session 扩展上下文与 Plugin Hook
+
+产品创建 Session 时可以传入一个 JSON 兼容对象。Nexum 会保存并原样透传给
+当前 Session 中已激活的 Plugin Hook；Nexum 不定义或解释 `tenant`、`user`、
+`project`、计费维度等字段，也不负责计算 token 消耗：
+
+```ts
+const session = await client.experimental.nexum.session.create({
+  directory: "/workspace/demo",
+  extensionContext: {
+    tenant: { key: "tenant-a" },
+    project: { key: "project-a" },
+    product: "craft",
+  },
+})
+```
+
+Plugin 通过 `nexum.plugin-hook.v1` 导出声明 Hook，并接收带版本的事件对象，
+其中包含 `sessionID`、未被 Nexum 拆解的 `extensionContext` 和事件 `data`。
+是否统计用量、如何按业务维度聚合、是否发送到其他系统，由 Plugin 或产品自行
+决定。Nexum 只提供事件传输和失败隔离边界；Hook 失败不会导致 Agent 运行失败。
+协议格式和挂载约定见 [Plugin 能力文档](docs/capabilities/plugins.md)。
+
 ## 全局角色提示词与 Session 提示词
 
 Nexum 将两层提示词分开管理：

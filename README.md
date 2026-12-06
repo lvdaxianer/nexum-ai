@@ -151,6 +151,32 @@ If `fetch` is omitted, Nexum falls back to `globalThis.fetch`. The fetcher is
 the standard integration boundary for access tokens, tenant headers, tracing,
 and other host transport concerns.
 
+### Session extension context and Plugin Hooks
+
+Products may attach one JSON-compatible object when creating a Session. Nexum
+stores and forwards this object unchanged to the active Plugin Hook; it does
+not define or interpret fields such as tenant, user, project, or billing
+dimensions, and it does not calculate token usage:
+
+```ts
+const session = await client.experimental.nexum.session.create({
+  directory: "/workspace/demo",
+  extensionContext: {
+    tenant: { key: "tenant-a" },
+    project: { key: "project-a" },
+    product: "craft",
+  },
+})
+```
+
+A Plugin declares a `nexum.plugin-hook.v1` export and receives a versioned
+event envelope with `sessionID`, the unchanged `extensionContext`, and the
+event `data`. The Plugin or product decides whether to aggregate usage, apply
+business dimensions, or send the event to another system. Nexum only provides
+the transport and failure isolation boundary; a failing Hook does not fail the
+Agent run. See [Plugin capabilities](docs/capabilities/plugins.md) for the
+manifest and mount contract.
+
 ## Use global and Session prompts
 
 Nexum keeps two prompt layers separate:
