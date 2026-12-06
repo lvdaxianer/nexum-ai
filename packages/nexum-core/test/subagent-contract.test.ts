@@ -27,4 +27,3 @@ test("subagent errors keep a stable code and optional child identity", () => {
   expect(error.code).toBe("idempotency_conflict")
   expect(error.childSessionID).toBe("child-1")
 })
-

@@ -134,4 +134,3 @@ activation requested
 - Protocol/Server 测试验证 DTO、错误码、路由、SSE 顺序和重连。
 - ChatSurface 测试验证 activation receipt、子代理列表、状态变化、child 导航、继续和 Stop。
 - 运行受影响包测试和 typecheck，最后运行根目录 `bun run check`、生成客户端检查、OpenSpec strict 校验和 secret/artifact 审计。
-

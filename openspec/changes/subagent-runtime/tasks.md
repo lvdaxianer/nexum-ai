@@ -40,4 +40,3 @@
 
 - 按项目 workflow 完成每个任务的 RED/GREEN、domain review、per-task audit 和 conventional commit。
 - 所有任务完成后运行 OpenSpec verify，归档 `subagent-runtime` change，并验证 develop 集成分支包含最终提交。
-

@@ -157,4 +157,3 @@ export interface NexumSubagentCoordinator {
 export function isNexumSubagentTerminalStatus(status: NexumSubagentStatus): boolean {
   return status === "completed" || status === "failed" || status === "cancelled" || status === "inactive"
 }
-

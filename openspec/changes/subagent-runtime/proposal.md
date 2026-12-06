@@ -32,4 +32,3 @@ Nexum 当前只有普通 Session 与用户触发的 Fork，缺少可由 Agent �
 - Chat Surface/Surface Adapter：新增子代理目录和 child Session 交互。
 - Persistence：为 memory、file、SQLite、Postgres 提供 SubagentStore 实现或组合入口。
 - Documentation：更新 API 文档、模块文档、中文说明和 OpenSpec。
-

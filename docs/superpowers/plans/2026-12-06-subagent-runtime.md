@@ -92,4 +92,3 @@
 - [ ] Run all affected package tests, `bun run check`, `git diff --check`, generated-client verification, and `openspec validate subagent-runtime --strict`.
 - [ ] Run code-review-spec, backend reliability, frontend interaction, logging-boundary, per-task audit, and final verification; record evidence in the review report.
 - [ ] Mark OpenSpec tasks complete, commit each independently verifiable task with Chinese Conventional Commit + `Refs: OpenSpec subagent-runtime task ...`, then merge into `develop`.
-

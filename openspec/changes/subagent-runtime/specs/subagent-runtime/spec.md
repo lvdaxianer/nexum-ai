@@ -109,4 +109,3 @@ The client SHALL expose a parent Session subagent catalog and SHALL render activ
 #### Scenario: Show terminal child state
 - **WHEN** the child settles successfully, fails, or is cancelled
 - **THEN** the catalog row freezes its duration, shows the matching terminal indicator, and the parent conversation retains a safe settled notification
-

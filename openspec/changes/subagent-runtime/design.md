@@ -93,4 +93,3 @@ Surface Adapter 新增 `listSubagents`、`loadSubagent`、`promptSubagent` 和 `
 ## Open Questions
 
 - 外部 Provider 接入时再定义 `external` mode 的状态可见性和不可导航语义；本期不影响本地 child 契约。
-
