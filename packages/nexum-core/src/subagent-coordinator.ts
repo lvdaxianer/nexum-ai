@@ -60,9 +60,12 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
   const maxDepth = normalizeLimit(options.maxDepth, 3)
   const maxConcurrentChildren = normalizeLimit(options.maxConcurrentChildren, 4)
   const maxRecoveryAttempts = normalizeLimit(options.maxRecoveryAttempts, 3)
+  const responseWindowMs = normalizeLimit(options.responseWindowMs, 2_000)
+  const maxMissedAttempts = normalizeLimit(options.maxMissedAttempts, 10)
   const parentAdmissions = new Map<string, Promise<unknown>>()
   const sequenceAdmissions = new Map<string, Promise<unknown>>()
   const sequences = new Map<string, number>()
+  const pendingPermissions = new Map<string, Set<string>>()
   const resultWaiters = new Map<string, Set<{
     readonly resolve: (result: NexumSubagentResult) => void
     readonly reject: (error: unknown) => void
@@ -129,6 +132,12 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       lastExecutionID: executionID,
       ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       requestHash,
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      executionEpoch: 1,
+      attempt: 0,
+      missedAttempts: 0,
+      lastEventAt: timestamp,
+      activityState: "active",
     }
     await options.store.save(entry)
     await publishLifecycle("subagent.started", entry, input)
@@ -153,6 +162,12 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       lastExecutionID: executionID,
       failureCode: undefined,
       completedAt: undefined,
+      requestId: input.requestId,
+      executionEpoch: (entry.executionEpoch ?? 1) + 1,
+      attempt: 0,
+      missedAttempts: 0,
+      lastEventAt: new Date().toISOString(),
+      activityState: "active",
     }
     await options.store.update(entry.childSessionID, updated)
     await publishLifecycle("subagent.started", updated, input)
@@ -169,13 +184,78 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     let running: NexumSubagentEntry = { ...input.entry, status: "running", updatedAt: new Date().toISOString() }
     await options.store.update(running.childSessionID, running)
     const baselineMessageCount = await options.messageStore.load(running.childSessionID).then((messages) => messages.length, () => 0)
+    const stopWatchdog = startWatchdog(running, input.executionID, input.input)
     try {
       await options.runner.run({ sessionID: running.childSessionID, text: input.text, executionID: input.executionID, ...toContext(input.input) })
       await finalizeEntry(running, input.executionID, "completed", undefined, baselineMessageCount, input.input)
     } catch (error) {
       const failureCode = error instanceof NexumSubagentError ? error.code : error instanceof Error ? error.name : "unknown"
       await finalizeEntry(running, input.executionID, "failed", failureCode, baselineMessageCount, input.input)
+    } finally {
+      stopWatchdog()
     }
+  }
+
+  function startWatchdog(entry: NexumSubagentEntry, executionID: string, context: NexumExecutionContext): () => void {
+    let stopped = false
+    void monitor()
+    return () => { stopped = true }
+
+    async function monitor(): Promise<void> {
+      const initialSequence = await options.events.lastSequence?.(entry.childSessionID) ?? 0
+      let previousSequence = initialSequence
+      let attempt = 0
+      let missedAttempts = 0
+      while (!stopped) {
+        await wait(responseWindowMs)
+        if (stopped) return
+        const current = await options.store.get(entry.childSessionID)
+        if (!current || current.lastExecutionID !== executionID || isNexumSubagentTerminalStatus(current.status)) return
+        const currentSequence = await options.events.lastSequence?.(entry.childSessionID) ?? previousSequence
+        attempt += 1
+        if (pendingPermissions.get(entry.childSessionID)?.size) {
+          missedAttempts = 0
+          const waiting = await updateActivity(current, { attempt, missedAttempts, activityState: "waiting_permission" })
+          if (waiting) await publishLifecycle("subagent.progress", waiting, context)
+          continue
+        }
+        if (currentSequence !== previousSequence) {
+          previousSequence = currentSequence
+          missedAttempts = 0
+          const active = await updateActivity(current, {
+            attempt,
+            missedAttempts,
+            lastEventAt: new Date().toISOString(),
+            activityState: "active",
+          })
+          if (active) await publishLifecycle("subagent.heartbeat", active, context)
+          continue
+        }
+        missedAttempts += 1
+        if (missedAttempts < maxMissedAttempts) {
+          const waiting = await updateActivity(current, { attempt, missedAttempts, activityState: "waiting_response" })
+          if (waiting) await publishLifecycle("subagent.progress", waiting, context)
+          continue
+        }
+        const fallback = await updateActivity(current, { attempt, missedAttempts, activityState: "fallback" })
+        if (!fallback) return
+        await publishLifecycle("subagent.fallback.started", fallback, context)
+        await options.runner.cancel(entry.childSessionID).then(() => undefined, () => undefined)
+        await finalizeEntry(fallback, executionID, "failed", "no_response_after_10_attempts", undefined, context)
+        return
+      }
+    }
+  }
+
+  async function updateActivity(
+    entry: NexumSubagentEntry,
+    patch: Partial<NexumSubagentEntry>,
+  ): Promise<NexumSubagentEntry | undefined> {
+    const current = await options.store.get(entry.childSessionID)
+    if (!current || current.lastExecutionID !== entry.lastExecutionID || isNexumSubagentTerminalStatus(current.status)) return undefined
+    const updated = { ...current, ...patch, updatedAt: new Date().toISOString() }
+    await options.store.update(entry.childSessionID, updated)
+    return updated
   }
 
   async function recover(): Promise<readonly NexumSubagentEntry[]> {
@@ -235,6 +315,13 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         ...(entry.lastExecutionID ? { executionID: entry.lastExecutionID } : {}),
         ...(entry.failureCode ? { failureCode: entry.failureCode } : {}),
         ...(entry.result?.resultID ? { resultID: entry.result.resultID } : {}),
+        ...(entry.requestId ?? context.requestId ? { requestId: entry.requestId ?? context.requestId } : {}),
+        ...(entry.executionEpoch === undefined ? {} : { executionEpoch: entry.executionEpoch }),
+        ...(entry.attempt === undefined ? {} : { attempt: entry.attempt }),
+        ...(entry.missedAttempts === undefined ? {} : { missedAttempts: entry.missedAttempts }),
+        ...(entry.lastEventAt ? { lastEventAt: entry.lastEventAt } : {}),
+        ...(entry.activityState ? { activityState: entry.activityState } : {}),
+        ...(entry.closedAt ? { closedAt: entry.closedAt } : {}),
       },
     })
   }
@@ -242,6 +329,9 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
   async function relayPermission(request: PermissionRequestSnapshot): Promise<void> {
     const entry = await options.store.get(request.sessionID)
     if (!entry) return
+    const pending = pendingPermissions.get(entry.childSessionID) ?? new Set<string>()
+    pending.add(request.id)
+    pendingPermissions.set(entry.childSessionID, pending)
     const sequence = await nextSequence(entry.parentSessionID)
     await options.events.publish({
       type: "subagent.permission.requested",
@@ -291,9 +381,9 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       result,
     }
     await options.store.update(current.childSessionID, settled)
-    resolveResultWaiters(result)
     await publishLifecycle(`subagent.${status}`, settled, context)
     await publishResultReady(settled, context)
+    resolveResultWaiters(result)
     return settled
   }
 
@@ -316,6 +406,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       status,
       ...(summary ? { summary: summary.slice(0, MAX_SUBAGENT_RESULT_LENGTH) } : {}),
       ...(failureCode ? { failureCode } : {}),
+      ...(entry.executionEpoch === undefined ? {} : { executionEpoch: entry.executionEpoch }),
       completedAt,
       version: 1,
     }
@@ -436,6 +527,9 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         requestID: input.requestID,
         decision: input.decision,
       })
+      const pending = pendingPermissions.get(entry.childSessionID)
+      pending?.delete(input.requestID)
+      if (pending?.size === 0) pendingPermissions.delete(entry.childSessionID)
       const sequence = await nextSequence(entry.parentSessionID)
       await options.events.publish({
         type: "subagent.permission.resolved",
@@ -493,6 +587,10 @@ function toContext(input: NexumSubagentStartInput): NexumExecutionContext {
 
 function normalizeLimit(value: number | undefined, fallback: number): number {
   return value === undefined ? fallback : Math.max(1, Math.floor(value))
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
 
 function subagentError(code: NexumSubagentErrorCode, message: string, childSessionID?: string): NexumSubagentError {
