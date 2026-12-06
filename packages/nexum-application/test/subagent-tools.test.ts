@@ -44,10 +44,20 @@ test("registers subagent tools and returns an async-safe activation receipt", as
     list: async () => [],
     get: async () => undefined,
     cancel: async () => { throw new Error("not used") },
+    collect: async () => ({
+      resultID: "child_fork:execution_fork",
+      parentSessionID: parent.sessionID,
+      childSessionID: "child_fork",
+      executionID: "execution_fork",
+      status: "completed",
+      summary: "完成",
+      completedAt: "2026-11-24T00:00:01.000Z",
+      version: 1,
+    }),
     recover: async () => [],
   }
   const registry = createNexumToolRegistry({ sessions, subagent: coordinator })
-  expect(registry.names).toEqual(expect.arrayContaining(["subagent", "subagent_fork"]))
+  expect(registry.names).toEqual(expect.arrayContaining(["subagent", "subagent_fork", "subagent_collect"]))
   const result = await registry.port.execute({
     sessionID: parent.sessionID,
     toolName: "subagent_fork",
@@ -58,4 +68,13 @@ test("registers subagent tools and returns an async-safe activation receipt", as
   expect(activated).toBe("fork")
   expect(result).toMatchObject({ ok: true })
   expect(JSON.parse(result.output)).toMatchObject({ childSessionID: "child_fork", mode: "one_shot" })
+  const collected = await registry.port.execute({
+    sessionID: parent.sessionID,
+    toolName: "subagent_collect",
+    action: "subagent_collect",
+    resource: "subagent_collect",
+    input: { childSessionID: "child_fork" },
+  })
+  expect(collected).toMatchObject({ ok: true })
+  expect(JSON.parse(collected.output)).toMatchObject({ childSessionID: "child_fork", status: "completed" })
 })

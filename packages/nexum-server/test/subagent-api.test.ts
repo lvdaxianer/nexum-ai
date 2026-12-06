@@ -39,6 +39,18 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
       entries.set(childSessionID, updated)
       return updated
     },
+    async collect(input) {
+      return {
+        resultID: `${input.childSessionID}:exec_001`,
+        parentSessionID: input.parentSessionID,
+        childSessionID: input.childSessionID,
+        executionID: "exec_001",
+        status: "completed",
+        summary: "完成",
+        completedAt: new Date().toISOString(),
+        version: 1,
+      }
+    },
     recover: async () => [],
   }
   const server = await startNexumServer({ port: 0, sessionService: sessions, subagentCoordinator: coordinator })
@@ -65,6 +77,10 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
 
   const cancelled = await fetch(new URL(`${prefix}/child_001/cancel`, server.url), { method: "POST" })
   expect(await cancelled.json()).toMatchObject({ data: { childSessionID: "child_001", status: "cancelled" } })
+
+  const result = await fetch(new URL(`${prefix}/child_001/result`, server.url))
+  expect(result.status).toBe(200)
+  expect(await result.json()).toMatchObject({ data: { childSessionID: "child_001", status: "completed", version: 1 } })
 
   const mismatch = await fetch(new URL(`${prefix}/unknown-child`, server.url))
   expect(mismatch.status).toBe(404)

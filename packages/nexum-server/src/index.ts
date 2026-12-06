@@ -85,6 +85,7 @@ import {
   NEXUM_SUBAGENT_BUSY,
   NEXUM_SUBAGENT_NOT_CONTINUABLE,
   NEXUM_SUBAGENT_RECOVERY_EXHAUSTED,
+  NEXUM_SUBAGENT_RESULT_PENDING,
   type NexumLocaleResponse,
   type NexumPromptProfile,
   type NexumAttachmentSummary,
@@ -171,7 +172,7 @@ const NEXUM_CAPABILITIES = [
   },
   { id: "host", version: "1", status: "enabled", operations: ["readText", "writeText", "runShell"] },
   { id: "event", version: "1", status: "enabled", operations: ["publish"] },
-  { id: "subagent", version: "1", status: "enabled", operations: ["list", "detail", "spawn", "fork", "prompt", "cancel"] },
+  { id: "subagent", version: "1", status: "enabled", operations: ["list", "detail", "spawn", "fork", "prompt", "cancel", "result"] },
 ] as const
 
 type PublishSkillUpdate = (data: NexumSkillRegistryUpdateEventData) => Promise<void>
@@ -654,7 +655,7 @@ async function handleRequest(
     return createSession(request, sessionService, modelSnapshotPort, traceId)
   }
 
-  const subagentMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/subagents(?:/([^/]+))?(?:/(prompt|cancel))?$`))
+  const subagentMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/subagents(?:/([^/]+))?(?:/(prompt|cancel|result))?$`))
   if (subagentMatch) {
     const parentSessionID = decodeURIComponent(subagentMatch[1]!)
     const childSessionID = subagentMatch[2] ? decodeURIComponent(subagentMatch[2]) : undefined
@@ -664,6 +665,7 @@ async function handleRequest(
     if (childSessionID && !operation && request.method === "GET") return getSubagent(parentSessionID, childSessionID, sessionService, subagentCoordinator, traceId)
     if (childSessionID && operation === "prompt" && request.method === "POST") return promptSubagent(request, parentSessionID, childSessionID, sessionService, subagentCoordinator, requestId, traceId)
     if (childSessionID && operation === "cancel" && request.method === "POST") return cancelSubagent(parentSessionID, childSessionID, sessionService, subagentCoordinator, traceId)
+    if (childSessionID && operation === "result" && request.method === "GET") return collectSubagent(parentSessionID, childSessionID, sessionService, subagentCoordinator, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "子代理操作方法不匹配", traceId)
   }
 
@@ -1929,6 +1931,7 @@ function toPublicSubagent(entry: NexumSubagentEntry) {
     ...(entry.lastExecutionID ? { lastExecutionID: entry.lastExecutionID } : {}),
     ...(entry.failureCode ? { failureCode: entry.failureCode } : {}),
     ...(entry.recoveryAttempts === undefined ? {} : { recoveryAttempts: entry.recoveryAttempts }),
+    ...(entry.result?.resultID ? { resultID: entry.result.resultID } : {}),
     ...elapsedSubagent(entry),
   } as const
 }
@@ -1965,6 +1968,23 @@ async function getSubagent(
   if (!entry) return errorResponse(404, NEXUM_SUBAGENT_NOT_FOUND, "子代理不存在", traceId)
   if (entry.parentSessionID !== parentSessionID) return errorResponse(404, NEXUM_SUBAGENT_PARENT_MISMATCH, "子代理不属于当前父 Session", traceId)
   return jsonResponse({ data: toPublicSubagent(entry) }, traceId)
+}
+
+/** 读取已经持久化的最终结果；读取不会重新执行 child，也不会返回 child 事件流。 */
+async function collectSubagent(
+  parentSessionID: string,
+  childSessionID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理 Runtime 尚未配置", traceId)
+  if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
+  try {
+    return jsonResponse({ data: await coordinator.collect({ parentSessionID, childSessionID }) }, traceId)
+  } catch (error) {
+    return subagentErrorResponse(error, traceId)
+  }
 }
 
 async function spawnSubagent(
@@ -2066,6 +2086,7 @@ function subagentErrorResponse(error: unknown, traceId: string): Response {
   if (error.code === "session_busy") return errorResponse(409, NEXUM_SUBAGENT_BUSY, error.message, traceId)
   if (error.code === "not_continuable") return errorResponse(409, NEXUM_SUBAGENT_NOT_CONTINUABLE, error.message, traceId)
   if (error.code === "recovery_exhausted") return errorResponse(409, NEXUM_SUBAGENT_RECOVERY_EXHAUSTED, error.message, traceId)
+  if (error.code === "result_pending") return errorResponse(409, NEXUM_SUBAGENT_RESULT_PENDING, error.message, traceId)
   if (error.code === "idempotency_conflict") return errorResponse(409, "NEXUM_IDEMPOTENCY_CONFLICT", error.message, traceId)
   return errorResponse(500, "NEXUM_SUBAGENT_FAILED", "子代理操作失败", traceId)
 }

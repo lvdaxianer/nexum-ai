@@ -22,6 +22,7 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
     "startSubagent",
     "promptSubagent",
     "cancelSubagent",
+    "getSubagentResult",
   ])
 
   const adapter: ChatProtocolAdapter = {
@@ -88,6 +89,16 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
       idempotent: false,
     }),
     cancelSubagent: async () => ({ childSessionID: "child-001", status: "cancelled" }),
+    getSubagentResult: async () => ({
+      resultID: "child-001:execution-001",
+      parentSessionID: "session-001",
+      childSessionID: "child-001",
+      executionID: "execution-001",
+      status: "completed",
+      summary: "完成",
+      completedAt: "2026-11-24T00:00:01.000Z",
+      version: 1,
+    }),
   }
 
   expect(Object.keys(adapter).sort()).toEqual([...CHAT_PROTOCOL_METHODS].sort())

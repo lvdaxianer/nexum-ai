@@ -21,6 +21,7 @@ export type {
   ChatStateSnapshot,
   ChatSubagentCatalogItem,
   ChatSubagentDetail,
+  ChatSubagentResult,
   ChatSubagentPromptInput,
   ChatSubagentStartInput,
   NexumEvent,

@@ -24,6 +24,16 @@ test("round-trips the subagent directory across SQLite reopen", async () => {
     depth: 1,
     createdAt: "2026-12-06T00:00:00.000Z",
     updatedAt: "2026-12-06T00:00:01.000Z",
+    result: {
+      resultID: "sqlite_child:execution_001",
+      parentSessionID: "sqlite_parent",
+      childSessionID: "sqlite_child",
+      executionID: "execution_001",
+      status: "completed",
+      summary: "SQLite result",
+      completedAt: "2026-12-06T00:00:02.000Z",
+      version: 1,
+    },
   }
   const first = await createSqlitePersistence({ databasePath })
   await first.subagentStore.save(entry)

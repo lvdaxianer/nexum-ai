@@ -22,6 +22,7 @@ export const NEXUM_SUBAGENT_PARENT_MISMATCH = "NEXUM_SUBAGENT_PARENT_MISMATCH" a
 export const NEXUM_SUBAGENT_BUSY = "NEXUM_SUBAGENT_BUSY" as const
 export const NEXUM_SUBAGENT_NOT_CONTINUABLE = "NEXUM_SUBAGENT_NOT_CONTINUABLE" as const
 export const NEXUM_SUBAGENT_RECOVERY_EXHAUSTED = "NEXUM_SUBAGENT_RECOVERY_EXHAUSTED" as const
+export const NEXUM_SUBAGENT_RESULT_PENDING = "NEXUM_SUBAGENT_RESULT_PENDING" as const
 export const NEXUM_ERROR_CODES = [
   NEXUM_MULTIMODAL_UNSUPPORTED,
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
@@ -42,6 +43,7 @@ export const NEXUM_ERROR_CODES = [
   NEXUM_SUBAGENT_BUSY,
   NEXUM_SUBAGENT_NOT_CONTINUABLE,
   NEXUM_SUBAGENT_RECOVERY_EXHAUSTED,
+  NEXUM_SUBAGENT_RESULT_PENDING,
 ] as const
 
 export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
@@ -117,6 +119,7 @@ export const NEXUM_EVENT_TYPES = [
   "subagent.failed",
   "subagent.cancelled",
   "subagent.inactive",
+  "subagent.result.ready",
 ] as const
 
 export type NexumEventType = (typeof NEXUM_EVENT_TYPES)[number]
@@ -192,6 +195,7 @@ export type NexumSubagentCatalogItem = {
   readonly failureCode?: string
   readonly recoveryAttempts?: number
   readonly elapsedMs?: number
+  readonly resultID?: string
 }
 
 export type NexumSubagentDetail = NexumSubagentCatalogItem & {
@@ -227,12 +231,27 @@ export type NexumSubagentCancelResponse = {
   readonly status: "cancelled" | "completed" | "failed" | "inactive"
 }
 
+/** 子代理最终结果；与 child Session 的实时事件流分离，允许断线后幂等重取。 */
+export type NexumSubagentResult = {
+  readonly resultID: string
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly executionID: string
+  readonly status: Extract<NexumSubagentStatus, "completed" | "failed" | "cancelled" | "inactive">
+  readonly summary?: string
+  readonly failureCode?: string
+  readonly completedAt: string
+  readonly version: 1
+}
+
 export type NexumSubagentEventData = {
   readonly parentSessionID: string
   readonly childSessionID: string
   readonly name: string
+  readonly label?: string
   readonly mode: NexumSubagentMode
   readonly status: NexumSubagentStatus
+  readonly depth: number
   readonly taskPreview?: string
   readonly executionID?: string
   readonly runID?: string
@@ -241,6 +260,15 @@ export type NexumSubagentEventData = {
   readonly requestId?: string
   readonly traceId?: string
   readonly workflowId?: string
+  readonly resultID?: string
+}
+
+export type NexumSubagentResultReadyEventData = {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly executionID: string
+  readonly resultID: string
+  readonly status: Extract<NexumSubagentStatus, "completed" | "failed" | "cancelled" | "inactive">
 }
 
 /**
@@ -360,6 +388,7 @@ export type NexumEventDataByType = {
   "subagent.failed": NexumSubagentEventData
   "subagent.cancelled": NexumSubagentEventData
   "subagent.inactive": NexumSubagentEventData
+  "subagent.result.ready": NexumSubagentResultReadyEventData
 }
 
 export type NexumEnvelope<T> = {

@@ -39,6 +39,7 @@ export type NexumSubagentErrorCode =
   | "idempotency_conflict"
   | "not_continuable"
   | "recovery_exhausted"
+  | "result_pending"
   | "invalid_transition"
 
 /** 子代理领域错误，供 Application 映射为公共错误。 */
@@ -80,6 +81,21 @@ export interface NexumSubagentEntry {
   readonly idempotencyKey?: string
   readonly requestHash?: string
   readonly recoveryAttempts?: number
+  /** 已结算的最终结果快照；与 child 实时事件流分离，重复读取不会重新执行 child。 */
+  readonly result?: NexumSubagentResult
+}
+
+/** 子代理最终结果的稳定、有限摘要。不会携带 child 的完整事件流或 reasoning。 */
+export interface NexumSubagentResult {
+  readonly resultID: string
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly executionID: string
+  readonly status: Extract<NexumSubagentStatus, "completed" | "failed" | "cancelled" | "inactive">
+  readonly summary?: string
+  readonly failureCode?: string
+  readonly completedAt: string
+  readonly version: 1
 }
 
 /** 返回给 Agent Tool 或 Protocol 的 activation 回执。 */
@@ -104,6 +120,7 @@ export interface NexumSubagentSummary {
   readonly runID?: string
   readonly elapsedMs?: number
   readonly failureCode?: string
+  readonly resultID?: string
   readonly requestId?: string
   readonly traceId?: string
   readonly workflowId?: string
@@ -150,6 +167,7 @@ export interface NexumSubagentCoordinator {
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
+  readonly collect: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<NexumSubagentResult>
   readonly recover: () => Promise<readonly NexumSubagentEntry[]>
 }
 

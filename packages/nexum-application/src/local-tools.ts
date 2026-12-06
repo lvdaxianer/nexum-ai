@@ -22,7 +22,7 @@ import type { NexumLocalFunctionRegistry } from "./local-functions.ts"
 import type { NexumPluginRuntime } from "./plugin-runtime.ts"
 
 /** POC 首期内置工具名称。 */
-export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry" | "subagent" | "subagent_fork"
+export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry" | "subagent" | "subagent_fork" | "subagent_collect"
 
 /** Nexum 工具注册配置。 */
 export interface NexumToolRegistryOptions {
@@ -93,7 +93,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
     "edit",
     "shell",
     ...(options.skillRegistry ? ["skill_registry" as const] : []),
-    ...(options.subagent ? ["subagent" as const, "subagent_fork" as const] : []),
+    ...(options.subagent ? ["subagent" as const, "subagent_fork" as const, "subagent_collect" as const] : []),
   ]
   const builtinDefinitions: readonly ModelToolDefinition[] = [
     {
@@ -143,7 +143,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
       },
     },
     ...(options.skillRegistry ? [skillRegistryDefinition] : []),
-    ...(options.subagent ? [subagentDefinition, subagentForkDefinition] : []),
+    ...(options.subagent ? [subagentDefinition, subagentForkDefinition, subagentCollectDefinition] : []),
   ]
   const definitions: ModelToolDefinition[] = [...builtinDefinitions]
   const mcpBindings = new Map<string, { serverID: string; toolName: string }>()
@@ -186,6 +186,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
         if (request.toolName === "subagent" || request.toolName === "subagent_fork") {
           return executeSubagentTool(options.subagent, request)
         }
+        if (request.toolName === "subagent_collect") return executeSubagentCollectTool(options.subagent, request)
         if (options.localFunctions?.names.includes(request.toolName)) {
           return options.localFunctions.execute(request)
         }
@@ -312,6 +313,17 @@ const subagentForkDefinition: ModelToolDefinition = {
   parameters: subagentParameters,
 }
 
+const subagentCollectDefinition: ModelToolDefinition = {
+  name: "subagent_collect",
+  description: "读取已完成子代理的持久化最终结果；不会把子代理实时事件或完整上下文注入当前 Session",
+  parameters: {
+    type: "object",
+    properties: { childSessionID: { type: "string", description: "要收集结果的 child Session ID" } },
+    required: ["childSessionID"],
+    additionalProperties: false,
+  },
+}
+
 function executeSubagentTool(
   coordinator: NexumSubagentCoordinator | undefined,
   request: ToolRequest,
@@ -335,6 +347,22 @@ function executeSubagentTool(
     .catch((error: unknown) => {
       if (error instanceof NexumSubagentError) return { ok: false, output: error.message, errorCode: "tool_failed" as const }
       return { ok: false, output: "子代理激活失败", errorCode: "tool_failed" as const }
+    })
+}
+
+function executeSubagentCollectTool(
+  coordinator: NexumSubagentCoordinator | undefined,
+  request: ToolRequest,
+): Promise<ToolResult> {
+  if (!coordinator) return Promise.resolve({ ok: false, output: "子代理 Runtime 未配置", errorCode: "tool_failed" })
+  if (typeof request.input.childSessionID !== "string" || !request.input.childSessionID.trim()) {
+    return Promise.resolve({ ok: false, output: "subagent_collect 工具需要 childSessionID", errorCode: "invalid_input" })
+  }
+  return coordinator.collect({ parentSessionID: request.sessionID, childSessionID: request.input.childSessionID })
+    .then((result) => ({ ok: true, output: JSON.stringify(result) }))
+    .catch((error: unknown) => {
+      if (error instanceof NexumSubagentError) return { ok: false, output: error.message, errorCode: "tool_failed" as const }
+      return { ok: false, output: "子代理最终结果读取失败", errorCode: "tool_failed" as const }
     })
 }
 

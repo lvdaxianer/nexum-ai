@@ -43,7 +43,7 @@ test("runs the parent Tool to child Session to parent summary event and catalog 
   expect(result.ok).toBe(true)
   expect(catalog[0]).toMatchObject({ childSessionID: receipt.childSessionID, status: "completed", taskPreview: "检查代码" })
   expect(child?.sessionID).toBe(receipt.childSessionID)
-  expect(events.map((event) => event.type)).toEqual(["subagent.started", "subagent.completed"])
+  expect(events.map((event) => event.type)).toEqual(["subagent.started", "subagent.completed", "subagent.result.ready"])
   expect(events.every((event) => event.sessionID === parent.sessionID)).toBe(true)
 })
 

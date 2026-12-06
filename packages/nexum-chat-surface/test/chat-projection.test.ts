@@ -310,13 +310,6 @@ test("ChatSurface projects subagent lifecycle into a parent summary without chil
   }, 2))
   expect(started).toHaveLength(1)
   expect(started[0]).toMatchObject({ childSessionID: "child_001", status: "running", taskPreview: "检查代码" })
-  expect(projectChatEvent([], event("subagent.started", {
-    parentSessionID: "session_001",
-    childSessionID: "child_001",
-    name: "reviewer",
-    mode: "continuable",
-    status: "running",
-  }, 2))).toEqual([])
   const completed = projectSubagentEvent(started, event("subagent.completed", {
     parentSessionID: "session_001",
     childSessionID: "child_001",
@@ -326,6 +319,43 @@ test("ChatSurface projects subagent lifecycle into a parent summary without chil
     elapsedMs: 1200,
   }, 3))
   expect(completed[0]).toMatchObject({ status: "completed", elapsedMs: 1200 })
+})
+
+test("ChatSurface projects subagent lifecycle into an inline chat receipt", () => {
+  const started = projectChatEvent([], event("subagent.started", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "reviewer",
+    label: "代码审查",
+    mode: "continuable",
+    taskPreview: "检查代码",
+    depth: 2,
+  }, 2))
+  expect(started).toHaveLength(1)
+  expect(started[0]).toMatchObject({
+    id: "subagent:child_001",
+    kind: "subagent",
+    title: "代码审查",
+    content: "检查代码",
+    status: "running",
+    subagentID: "child_001",
+    subagentDepth: 2,
+    at: Date.parse("2026-11-24T00:00:00.000Z"),
+  })
+
+  const completed = projectChatEvent(started, event("subagent.completed", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "reviewer",
+    mode: "continuable",
+    elapsedMs: 4200,
+  }, 3))
+  expect(completed).toHaveLength(1)
+  expect(completed[0]).toMatchObject({ id: "subagent:child_001", status: "completed", elapsedMs: 4200, content: "检查代码", title: "代码审查" })
+})
+
+test("ChatSurface ignores malformed subagent events in the chat stream", () => {
+  expect(projectChatEvent([], event("subagent.started", { parentSessionID: "session_001", childSessionID: "child_001" }, 2))).toEqual([])
 })
 
 function event(type: NexumEvent["type"], data: Record<string, unknown>, sequence: number, occurredAt = "2026-11-24T00:00:00.000Z", runID = "run_001"): NexumEvent {

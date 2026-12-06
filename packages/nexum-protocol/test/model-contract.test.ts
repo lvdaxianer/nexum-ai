@@ -87,6 +87,7 @@ test("publishes stable multimodal protocol error codes", () => {
     "NEXUM_SUBAGENT_BUSY",
     "NEXUM_SUBAGENT_NOT_CONTINUABLE",
     "NEXUM_SUBAGENT_RECOVERY_EXHAUSTED",
+    "NEXUM_SUBAGENT_RESULT_PENDING",
   ])
   expect(unsupported).toBe("NEXUM_MULTIMODAL_UNSUPPORTED")
   expect(interpretationFailed).toBe("NEXUM_ATTACHMENT_INTERPRETATION_FAILED")

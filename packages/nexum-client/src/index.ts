@@ -65,6 +65,7 @@ import {
   type NexumSubagentStartInput,
   type NexumSubagentPromptInput,
   type NexumSubagentCancelResponse,
+  type NexumSubagentResult,
 } from "@nexum/protocol"
 
 export { NEXUM_DEFAULT_LOCALE, NEXUM_SUPPORTED_LOCALES } from "@nexum/protocol"
@@ -141,6 +142,7 @@ export type {
   NexumSubagentStartInput,
   NexumSubagentPromptInput,
   NexumSubagentCancelResponse,
+  NexumSubagentResult,
 } from "@nexum/protocol"
 
 export type { NexumInteractionRecovery } from "@nexum/protocol"
@@ -444,6 +446,10 @@ export const Nexum = {
               experimentalRequest<NexumSubagentCancelResponse>(
                 `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/cancel`,
                 { method: "POST" },
+              ),
+            result: (input: { readonly parentSessionID: string; readonly childSessionID: string }) =>
+              experimentalRequest<NexumSubagentResult>(
+                `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/result`,
               ),
           },
           skill: {

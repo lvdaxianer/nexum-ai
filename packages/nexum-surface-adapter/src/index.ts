@@ -18,6 +18,7 @@ import type {
   NexumSubagentDetail,
   NexumSubagentPromptInput,
   NexumSubagentStartInput,
+  NexumSubagentResult,
 } from "@nexum/client"
 
 export type { NexumImageAttachment } from "@nexum/client"
@@ -46,6 +47,7 @@ export const CHAT_PROTOCOL_METHODS = [
   "startSubagent",
   "promptSubagent",
   "cancelSubagent",
+  "getSubagentResult",
 ] as const
 
 /** ChatSurface 协议适配器操作名。 */
@@ -121,6 +123,8 @@ export type ChatSubagentCatalogItem = NexumSubagentCatalogItem
 
 /** ChatSurface 可展示的子代理详情。 */
 export type ChatSubagentDetail = NexumSubagentDetail
+/** ChatSurface 可读取的子代理最终结果。 */
+export type ChatSubagentResult = NexumSubagentResult
 
 /** 启动子代理的请求参数。 */
 export type ChatSubagentStartInput = NexumSubagentStartInput
@@ -176,6 +180,8 @@ export interface ChatProtocolAdapter {
   promptSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID } & ChatSubagentPromptInput): Promise<NexumSubagentActivationResponse>
   /** 请求停止子代理。 */
   cancelSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID }): Promise<NexumSubagentCancelResponse>
+  /** 读取已经持久化的最终结果；不会订阅或拼接 child 的完整消息流。 */
+  getSubagentResult?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID }): Promise<ChatSubagentResult>
 }
 
 /** ChatSurface 对外暴露的稳定协议错误。 */
@@ -263,6 +269,7 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     startSubagent: (input) => readData(client.experimental.nexum.subagent.start(input)),
     promptSubagent: (input) => readData(client.experimental.nexum.subagent.prompt(input)),
     cancelSubagent: (input) => readData(client.experimental.nexum.subagent.cancel(input)),
+    getSubagentResult: (input) => readData(client.experimental.nexum.subagent.result(input)),
   }
 }
 
@@ -377,4 +384,5 @@ export type {
   NexumSubagentDetail,
   NexumSubagentPromptInput,
   NexumSubagentStartInput,
+  NexumSubagentResult,
 }

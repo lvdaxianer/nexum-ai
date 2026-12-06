@@ -45,7 +45,10 @@ test("spawns one direct child and publishes a settled parent event", async () =>
   const receipt = await fixture.coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "find facts" })
   expect(receipt).toMatchObject({ parentSessionID: parent.sessionID, name: "researcher", status: "started", idempotent: false })
   await waitForStatus(fixture.store, receipt.childSessionID, "completed")
-  expect(fixture.events.map((event) => event.type)).toEqual(["subagent.started", "subagent.completed"])
+  expect(fixture.events.map((event) => event.type)).toEqual(["subagent.started", "subagent.completed", "subagent.result.ready"])
+  const result = await fixture.coordinator.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })
+  expect(result).toMatchObject({ childSessionID: receipt.childSessionID, status: "completed", version: 1 })
+  await expect(fixture.coordinator.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })).resolves.toEqual(result)
   expect((await fixture.coordinator.list(parent.sessionID))).toHaveLength(1)
 })
 
