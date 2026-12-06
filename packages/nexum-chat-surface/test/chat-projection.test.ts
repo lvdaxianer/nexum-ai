@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { NexumEvent } from "../src/index.ts"
-import { composeChatPrompt, createFrameBatch, appendSubagentActivityLog, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, projectSubagentActivityEntry, projectSubagentEvent, rebaseSkillReferences, turnStartIDs } from "../src/chat-surface.tsx"
+import type { ChatSubagentCatalogItem } from "../src/index.ts"
+import { composeChatPrompt, createFrameBatch, appendSubagentActivityLog, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, mergeSubagentCatalog, orderChatItems, projectChatEvent, projectSubagentActivityEntry, projectSubagentEvent, rebaseSkillReferences, retainVisibleSubagents, turnStartIDs } from "../src/chat-surface.tsx"
 import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatStateSnapshot } from "../src/index.ts"
 
@@ -348,6 +349,29 @@ test("ChatSurface projects subagent lifecycle into a parent summary without chil
     elapsedMs: 1200,
   }, 3))
   expect(completed[0]).toMatchObject({ status: "completed", elapsedMs: 1200 })
+})
+
+test("ChatSurface keeps a newer subagent terminal event over a stale catalog refresh", () => {
+  const completed = projectSubagentEvent([], event("subagent.completed", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "researcher",
+    mode: "one_shot",
+    status: "completed",
+  }, 3, "2026-12-06T16:02:08.000Z"))
+  const stale = [{ ...completed[0]!, status: "running" as const, updatedAt: "2026-12-06T16:02:07.000Z" }]
+
+  expect(mergeSubagentCatalog(completed, stale)[0]).toMatchObject({ status: "completed" })
+})
+
+test("ChatSurface retires completed one-shot subagents from the active catalog", () => {
+  const items = [
+    { childSessionID: "child_running", mode: "one_shot", status: "running" },
+    { childSessionID: "child_done", mode: "one_shot", status: "completed" },
+    { childSessionID: "child_followup", mode: "continuable", status: "completed" },
+  ] as ChatSubagentCatalogItem[]
+
+  expect(retainVisibleSubagents(items).map((item) => item.childSessionID)).toEqual(["child_running", "child_followup"])
 })
 
 test("ChatSurface projects subagent lifecycle into an inline chat receipt", () => {

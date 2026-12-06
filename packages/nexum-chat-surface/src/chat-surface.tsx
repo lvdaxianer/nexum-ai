@@ -533,8 +533,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
     try {
       const nextSubagents = await adapter.listSubagents(id)
       if (isCurrent(id, currentLifecycle)) {
-        setSubagents([...nextSubagents])
-        nextSubagents.forEach((item) => {
+        setSubagents((current) => retainVisibleSubagents(mergeSubagentCatalog(current, nextSubagents)))
+        retainVisibleSubagents(nextSubagents).forEach((item) => {
           if (item.status === "starting" || item.status === "running") {
             void loadSubagentPermissions(item.childSessionID, currentLifecycle)
             void connectSubagentEvents(item.childSessionID, currentLifecycle)
@@ -708,7 +708,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         seenEventIDs.set(id, seen)
         eventSequences.set(id, event.sequence)
         if (isSubagentEvent(event)) {
-          setSubagents((current) => projectSubagentEvent(current, event))
+          setSubagents((current) => retainVisibleSubagents(projectSubagentEvent(current, event)))
           setNotice(subagentNotice(event.type, locale()))
           const childSessionID = stringValue(eventDataOf(event.data).childSessionID)
           if (childSessionID) {
@@ -1856,6 +1856,24 @@ export function projectSubagentEvent(items: readonly ChatSubagentCatalogItem[], 
   }
   if (!existing) return [...items, next]
   return items.map((item) => item.childSessionID === childSessionID ? next : item)
+}
+
+/** 合并目录刷新与实时事件，保留时间更新较新的状态。 */
+export function mergeSubagentCatalog(
+  current: readonly ChatSubagentCatalogItem[],
+  incoming: readonly ChatSubagentCatalogItem[],
+): ChatSubagentCatalogItem[] {
+  const currentByID = new Map(current.map((item) => [item.childSessionID, item]))
+  return incoming.map((item) => {
+    const previous = currentByID.get(item.childSessionID)
+    if (!previous) return item
+    return Date.parse(previous.updatedAt) > Date.parse(item.updatedAt) ? previous : item
+  })
+}
+
+/** 活动目录只保留运行中的 child 和允许继续交互的 continuable child。 */
+export function retainVisibleSubagents(items: readonly ChatSubagentCatalogItem[]): ChatSubagentCatalogItem[] {
+  return items.filter((item) => item.status === "starting" || item.status === "running" || (item.mode === "continuable" && (item.status === "completed" || item.status === "failed")))
 }
 
 function isSubagentEvent(event: NexumEvent): event is NexumEvent<SubagentEventType> {
