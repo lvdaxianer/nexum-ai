@@ -39,6 +39,7 @@ import type {
   NexumModelSnapshot,
   NexumInteractionRecoveryStatus,
   NexumEventCursor,
+  NexumSubagentCloseResponse,
 } from "../src/index.ts"
 
 test("uses Nexum protocol identity and API boundary", () => {
@@ -189,7 +190,42 @@ test("publishes typed reasoning events in the protocol contract", () => {
     "subagent.result.ready",
     "subagent.permission.requested",
     "subagent.permission.resolved",
+    "subagent.heartbeat",
+    "subagent.progress",
+    "subagent.fallback.started",
+    "subagent.close.requested",
+    "subagent.closed",
   ])
+
+  const heartbeat: NexumEvent<"subagent.heartbeat"> = {
+    eventID: "event_heartbeat_001",
+    runID: "run_001",
+    type: "subagent.heartbeat",
+    sessionID: "session_001",
+    sequence: 3,
+    occurredAt: "2026-12-06T03:00:01.000Z",
+    data: {
+      parentSessionID: "session_001",
+      childSessionID: "child_001",
+      name: "researcher",
+      mode: "one_shot",
+      status: "running",
+      depth: 1,
+      executionEpoch: 1,
+      attempt: 2,
+      missedAttempts: 0,
+      lastEventAt: "2026-12-06T03:00:01.000Z",
+    },
+  }
+  const close: NexumSubagentCloseResponse = {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    status: "closed",
+    idempotent: true,
+  }
+
+  expect(heartbeat.data?.missedAttempts).toBe(0)
+  expect(close.idempotent).toBe(true)
 
   const contextEvent: NexumEvent<"run.timeout"> = {
     eventID: "event_timeout_001",

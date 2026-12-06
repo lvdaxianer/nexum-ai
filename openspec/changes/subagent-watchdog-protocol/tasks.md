@@ -2,7 +2,7 @@
 
 ## 1. Protocol 契约
 
-- [ ] 1.1 在 `packages/nexum-protocol/src/index.ts` 增加 heartbeat、progress、fallback、close requested、closed 事件及其数据类型，扩展子代理目录/结果字段，并为每个新增字段保留父 Session、child Session、requestId、executionID、executionEpoch、attempt 和 failureCode 关联；运行 `cd packages/nexum-protocol && bun test` 验证事件类型映射和标识符测试通过。
+- [x] 1.1 在 `packages/nexum-protocol/src/index.ts` 增加 heartbeat、progress、fallback、close requested、closed 事件及其数据类型，扩展子代理目录/结果字段，并为每个新增字段保留父 Session、child Session、requestId、executionID、executionEpoch、attempt 和 failureCode 关联；运行 `cd packages/nexum-protocol && bun test` 验证事件类型映射和标识符测试通过。
 - [ ] 1.2 运行 `cd packages/client && bun run generate` 更新公共 API 客户端，随后运行 `cd packages/client && bun typecheck`，确认生成文件来自 Protocol 契约而不是手工修改。
 
 ## 2. Core watchdog 与终态结算

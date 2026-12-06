@@ -23,6 +23,7 @@ export const NEXUM_SUBAGENT_BUSY = "NEXUM_SUBAGENT_BUSY" as const
 export const NEXUM_SUBAGENT_NOT_CONTINUABLE = "NEXUM_SUBAGENT_NOT_CONTINUABLE" as const
 export const NEXUM_SUBAGENT_RECOVERY_EXHAUSTED = "NEXUM_SUBAGENT_RECOVERY_EXHAUSTED" as const
 export const NEXUM_SUBAGENT_RESULT_PENDING = "NEXUM_SUBAGENT_RESULT_PENDING" as const
+export const NEXUM_SUBAGENT_NO_RESPONSE = "NEXUM_SUBAGENT_NO_RESPONSE" as const
 export const NEXUM_ERROR_CODES = [
   NEXUM_MULTIMODAL_UNSUPPORTED,
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
@@ -44,6 +45,7 @@ export const NEXUM_ERROR_CODES = [
   NEXUM_SUBAGENT_NOT_CONTINUABLE,
   NEXUM_SUBAGENT_RECOVERY_EXHAUSTED,
   NEXUM_SUBAGENT_RESULT_PENDING,
+  NEXUM_SUBAGENT_NO_RESPONSE,
 ] as const
 
 export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
@@ -122,6 +124,11 @@ export const NEXUM_EVENT_TYPES = [
   "subagent.result.ready",
   "subagent.permission.requested",
   "subagent.permission.resolved",
+  "subagent.heartbeat",
+  "subagent.progress",
+  "subagent.fallback.started",
+  "subagent.close.requested",
+  "subagent.closed",
 ] as const
 
 export type NexumEventType = (typeof NEXUM_EVENT_TYPES)[number]
@@ -178,6 +185,8 @@ export const NEXUM_SUBAGENT_MODES = ["continuable", "one_shot"] as const
 export type NexumSubagentMode = (typeof NEXUM_SUBAGENT_MODES)[number]
 export const NEXUM_SUBAGENT_STATUSES = ["starting", "running", "completed", "failed", "cancelled", "inactive"] as const
 export type NexumSubagentStatus = (typeof NEXUM_SUBAGENT_STATUSES)[number]
+export const NEXUM_SUBAGENT_ACTIVITY_STATES = ["active", "waiting_permission", "waiting_response", "fallback", "closed"] as const
+export type NexumSubagentActivityState = (typeof NEXUM_SUBAGENT_ACTIVITY_STATES)[number]
 
 export type NexumSubagentCatalogItem = {
   readonly parentSessionID: string
@@ -196,6 +205,13 @@ export type NexumSubagentCatalogItem = {
   readonly lastExecutionID?: string
   readonly failureCode?: string
   readonly recoveryAttempts?: number
+  readonly requestId?: string
+  readonly executionEpoch?: number
+  readonly attempt?: number
+  readonly missedAttempts?: number
+  readonly lastEventAt?: string
+  readonly activityState?: NexumSubagentActivityState
+  readonly closedAt?: string
   readonly elapsedMs?: number
   readonly resultID?: string
 }
@@ -233,6 +249,14 @@ export type NexumSubagentCancelResponse = {
   readonly status: "cancelled" | "completed" | "failed" | "inactive"
 }
 
+export type NexumSubagentCloseResponse = {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly status: "closed"
+  readonly closedAt?: string
+  readonly idempotent: boolean
+}
+
 /** 子代理最终结果；与 child Session 的实时事件流分离，允许断线后幂等重取。 */
 export type NexumSubagentResult = {
   readonly resultID: string
@@ -242,6 +266,7 @@ export type NexumSubagentResult = {
   readonly status: Extract<NexumSubagentStatus, "completed" | "failed" | "cancelled" | "inactive">
   readonly summary?: string
   readonly failureCode?: string
+  readonly executionEpoch?: number
   readonly completedAt: string
   readonly version: 1
 }
@@ -263,6 +288,16 @@ export type NexumSubagentEventData = {
   readonly traceId?: string
   readonly workflowId?: string
   readonly resultID?: string
+  readonly executionEpoch?: number
+  readonly attempt?: number
+  readonly missedAttempts?: number
+  readonly lastEventAt?: string
+  readonly activityState?: NexumSubagentActivityState
+  readonly closedAt?: string
+}
+
+export type NexumSubagentClosedEventData = Omit<NexumSubagentEventData, "status"> & {
+  readonly status: "closed"
 }
 
 export type NexumSubagentResultReadyEventData = {
@@ -415,6 +450,11 @@ export type NexumEventDataByType = {
   "subagent.result.ready": NexumSubagentResultReadyEventData
   "subagent.permission.requested": NexumSubagentPermissionRequestedEventData
   "subagent.permission.resolved": NexumSubagentPermissionResolvedEventData
+  "subagent.heartbeat": NexumSubagentEventData
+  "subagent.progress": NexumSubagentEventData
+  "subagent.fallback.started": NexumSubagentEventData
+  "subagent.close.requested": NexumSubagentEventData
+  "subagent.closed": NexumSubagentClosedEventData
 }
 
 export type NexumEnvelope<T> = {
