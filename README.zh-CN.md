@@ -101,6 +101,32 @@ ChatSurface 面向宿主适配设计：宿主可以传入 Server 地址或自定
 CSS 变量覆盖样式。组件会根据容器宽度自动调整操作区，在窄容器中允许分成
 两行，不需要引入内部 Test Workbench。
 
+### ChatSurface 的认证请求标准
+
+创建 `ChatProtocolAdapter` 时传入宿主侧的认证 `fetch`。适配器发出的所有
+请求，包括权限策略的读取和更新，都会使用这个 fetcher。注入 Access Token
+时要保留调用方已有的请求头：
+
+```ts
+import type { NexumFetch } from "nexum-ai/client"
+import { createChatProtocolAdapter } from "nexum-ai/surface-adapter"
+
+const authenticatedFetch: NexumFetch = async (input, init) => {
+  const headers = new Headers(init?.headers)
+  headers.set("Authorization", `Bearer ${await getAccessToken()}`)
+  return globalThis.fetch(input, { ...init, headers })
+}
+
+const adapter = createChatProtocolAdapter({
+  baseUrl: "https://api.example.com",
+  fetch: authenticatedFetch,
+})
+```
+
+不传入 `fetch` 时，Nexum 会回退到 `globalThis.fetch`，保持默认行为。认证
+Token、租户请求头、链路追踪和其他宿主侧传输能力，都应统一放在这个 fetcher
+边界中处理。
+
 ## 全局角色提示词与 Session 提示词
 
 Nexum 将两层提示词分开管理：
