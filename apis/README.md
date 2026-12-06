@@ -15,3 +15,8 @@ and [Events](../docs/capabilities/events.md).
 The protocol package defines the authoritative schemas; this directory explains
 how an HTTP/SSE caller uses them. The public installation is still one compiled
 `nexum` package.
+
+The experimental runtime API also exposes parent-scoped subagent control. It
+returns caller-safe child summaries and uses the parent Session SSE stream for
+ordered `subagent.*` lifecycle events; child message history remains a separate
+Session resource.

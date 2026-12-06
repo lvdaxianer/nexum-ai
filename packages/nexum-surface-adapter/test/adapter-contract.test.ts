@@ -17,6 +17,11 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
     "cancelRun",
     "continueRun",
     "updateSessionPrompt",
+    "listSubagents",
+    "getSubagent",
+    "startSubagent",
+    "promptSubagent",
+    "cancelSubagent",
   ])
 
   const adapter: ChatProtocolAdapter = {
@@ -50,6 +55,39 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
     cancelRun: async () => undefined,
     continueRun: async () => undefined,
     updateSessionPrompt: async () => undefined,
+    listSubagents: async () => [],
+    getSubagent: async () => ({
+      parentSessionID: "session-001",
+      childSessionID: "child-001",
+      name: "reviewer",
+      label: "Review",
+      taskPreview: "检查代码",
+      mode: "continuable",
+      status: "completed",
+      depth: 1,
+      createdAt: "2026-11-24T00:00:00.000Z",
+      updatedAt: "2026-11-24T00:00:00.000Z",
+      elapsedMs: 100,
+    }),
+    startSubagent: async () => ({
+      parentSessionID: "session-001",
+      childSessionID: "child-001",
+      name: "reviewer",
+      mode: "continuable",
+      status: "started",
+      executionID: "execution-001",
+      idempotent: false,
+    }),
+    promptSubagent: async () => ({
+      parentSessionID: "session-001",
+      childSessionID: "child-001",
+      name: "reviewer",
+      mode: "continuable",
+      status: "started",
+      executionID: "execution-002",
+      idempotent: false,
+    }),
+    cancelSubagent: async () => ({ childSessionID: "child-001", status: "cancelled" }),
   }
 
   expect(Object.keys(adapter).sort()).toEqual([...CHAT_PROTOCOL_METHODS].sort())

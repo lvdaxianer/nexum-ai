@@ -396,6 +396,96 @@
   min-height: 0;
 }
 
+.nexum-chat-subagents {
+  border-bottom: 1px solid var(--nexum-chat-border, #e5e7eb);
+  padding: 10px 16px;
+  background: var(--nexum-chat-panel, rgba(248, 250, 252, 0.78));
+}
+
+.nexum-chat-subagents-heading,
+.nexum-chat-subagent-main,
+.nexum-chat-subagent-actions,
+.nexum-chat-subagent-followup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nexum-chat-subagents-heading {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--nexum-chat-muted, #64748b);
+  font-size: 12px;
+}
+
+.nexum-chat-subagents-list {
+  display: grid;
+  gap: 6px;
+}
+
+.nexum-chat-subagent {
+  display: grid;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--nexum-chat-border, #e5e7eb);
+  border-radius: 10px;
+  background: var(--nexum-chat-surface, #fff);
+}
+
+.nexum-chat-subagent-main {
+  min-width: 0;
+}
+
+.nexum-chat-subagent-open {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nexum-chat-subagent-open span {
+  overflow: hidden;
+  color: var(--nexum-chat-muted, #64748b);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-status {
+  font-size: 12px;
+  color: var(--nexum-chat-muted, #64748b);
+}
+
+.nexum-chat-subagent.status-running .nexum-chat-subagent-status { color: var(--nexum-chat-accent, #2563eb); }
+.nexum-chat-subagent.status-failed .nexum-chat-subagent-status,
+.nexum-chat-subagent.status-inactive .nexum-chat-subagent-status { color: var(--nexum-chat-danger, #dc2626); }
+
+.nexum-chat-subagent-main small {
+  color: var(--nexum-chat-muted, #64748b);
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-actions {
+  justify-content: flex-end;
+}
+
+.nexum-chat-subagent-followup textarea {
+  flex: 1;
+  min-height: 36px;
+  resize: vertical;
+}
+
+.nexum-chat-subagent-error {
+  margin: 8px 0 0;
+  color: var(--nexum-chat-danger, #dc2626);
+  font-size: 12px;
+}
+
 .nexum-chat-jump {
   position: absolute;
   right: 28px;

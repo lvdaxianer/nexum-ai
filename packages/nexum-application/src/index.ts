@@ -396,7 +396,9 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     : undefined
   const runtimeLoop = mcpReady ? withMcpReady(loop, mcpReady) : loop
   subagentLoop = runtimeLoop
-  const subagentRecovery = subagentCoordinator.recover()
+  const subagentRecovery = Promise.resolve()
+    .then(() => subagentCoordinator.recover())
+    .catch(() => [] as readonly NexumSubagentEntry[])
   const baseRuntime = createNexumRuntime({
     sessions,
     loop: runtimeLoop,

@@ -12,6 +12,12 @@ import type {
   NexumSessionState,
   NexumSkill,
   NexumSessionSkill,
+  NexumSubagentActivationResponse,
+  NexumSubagentCancelResponse,
+  NexumSubagentCatalogItem,
+  NexumSubagentDetail,
+  NexumSubagentPromptInput,
+  NexumSubagentStartInput,
 } from "@nexum/client"
 
 export type { NexumImageAttachment } from "@nexum/client"
@@ -35,6 +41,11 @@ export const CHAT_PROTOCOL_METHODS = [
   "cancelRun",
   "continueRun",
   "updateSessionPrompt",
+  "listSubagents",
+  "getSubagent",
+  "startSubagent",
+  "promptSubagent",
+  "cancelSubagent",
 ] as const
 
 /** ChatSurface 协议适配器操作名。 */
@@ -105,6 +116,18 @@ export type ChatQuestionCancelInput = {
   readonly requestID: string
 }
 
+/** ChatSurface 可展示的子代理目录项。 */
+export type ChatSubagentCatalogItem = NexumSubagentCatalogItem
+
+/** ChatSurface 可展示的子代理详情。 */
+export type ChatSubagentDetail = NexumSubagentDetail
+
+/** 启动子代理的请求参数。 */
+export type ChatSubagentStartInput = NexumSubagentStartInput
+
+/** 继续子代理的请求参数。 */
+export type ChatSubagentPromptInput = NexumSubagentPromptInput
+
 /** ChatSurface 与协议层之间的完整聊天能力边界。 */
 export interface ChatProtocolAdapter {
   /** 加载指定会话的一页历史消息。 */
@@ -143,6 +166,16 @@ export interface ChatProtocolAdapter {
   applyPermissionMode?(input: { readonly sessionID: ChatSessionID; readonly mode: ChatPermissionMode }): Promise<void>
   /** 读取当前全局模型名；提供后输入栏默认显示模型 chip，宿主可经 props.model 覆盖。 */
   loadModel?(): Promise<string | undefined>
+  /** 读取当前父 Session 的子代理目录。 */
+  listSubagents?(parentSessionID: ChatSessionID): Promise<readonly ChatSubagentCatalogItem[]>
+  /** 读取一个子代理的安全详情。 */
+  getSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID }): Promise<ChatSubagentDetail>
+  /** 异步启动一个子代理并立即返回 activation receipt。 */
+  startSubagent?(input: { readonly parentSessionID: ChatSessionID } & ChatSubagentStartInput): Promise<NexumSubagentActivationResponse>
+  /** 向可继续的子代理发送 follow-up Prompt。 */
+  promptSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID } & ChatSubagentPromptInput): Promise<NexumSubagentActivationResponse>
+  /** 请求停止子代理。 */
+  cancelSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID }): Promise<NexumSubagentCancelResponse>
 }
 
 /** ChatSurface 对外暴露的稳定协议错误。 */
@@ -222,6 +255,14 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
       const config = await readData(client.experimental.nexum.model.get())
       return config?.model ?? undefined
     },
+    listSubagents: async (parentSessionID) => {
+      const result = await readData(client.experimental.nexum.subagent.list({ parentSessionID }))
+      return result.subagents
+    },
+    getSubagent: (input) => readData(client.experimental.nexum.subagent.detail(input)),
+    startSubagent: (input) => readData(client.experimental.nexum.subagent.start(input)),
+    promptSubagent: (input) => readData(client.experimental.nexum.subagent.prompt(input)),
+    cancelSubagent: (input) => readData(client.experimental.nexum.subagent.cancel(input)),
   }
 }
 
@@ -330,4 +371,10 @@ export type {
   NexumSkillMention,
   NexumSkillReference,
   NexumSkill,
+  NexumSubagentActivationResponse,
+  NexumSubagentCancelResponse,
+  NexumSubagentCatalogItem,
+  NexumSubagentDetail,
+  NexumSubagentPromptInput,
+  NexumSubagentStartInput,
 }

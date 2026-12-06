@@ -100,6 +100,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       parentSessionID: input.parentSessionID,
       childSessionID: child.sessionID,
       ...(input.label ? { label: input.label } : {}),
+      taskPreview: text.slice(0, 240),
       name,
       mode,
       status: "starting",
@@ -115,6 +116,30 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     await publishLifecycle("subagent.started", entry, input)
     void runChild({ entry, input, executionID, text })
     return toReceipt(entry, false)
+  })
+
+  const prompt = (input: NexumSubagentStartInput & { readonly childSessionID: string }) => queueForParent(input.parentSessionID, async () => {
+    const entry = await options.store.get(input.childSessionID)
+    if (!entry) throw subagentError("child_not_found", "子 Session 不存在", input.childSessionID)
+    if (entry.parentSessionID !== input.parentSessionID) throw subagentError("parent_child_mismatch", "子 Session 不属于当前父 Session", input.childSessionID)
+    if (entry.mode !== "continuable") throw subagentError("not_continuable", "该子代理不支持继续执行", input.childSessionID)
+    if (entry.status === "starting" || entry.status === "running") throw subagentError("session_busy", "子代理当前正在运行", input.childSessionID)
+    const text = requirePrompt(input.text)
+    const executionID = randomUUID()
+    const updated: NexumSubagentEntry = {
+      ...entry,
+      status: "starting",
+      taskPreview: text.slice(0, 240),
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastExecutionID: executionID,
+      failureCode: undefined,
+      completedAt: undefined,
+    }
+    await options.store.update(entry.childSessionID, updated)
+    await publishLifecycle("subagent.started", updated, input)
+    void runChild({ entry: updated, input, executionID, text })
+    return toReceipt(updated, false)
   })
 
   async function runChild(input: {
@@ -193,9 +218,12 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       workflowId: context.workflowId,
       data: {
         childSessionID: entry.childSessionID,
+        parentSessionID: entry.parentSessionID,
         name: entry.name,
         mode: entry.mode,
         status: entry.status,
+        ...(entry.taskPreview ? { taskPreview: entry.taskPreview } : {}),
+        ...(entry.lastExecutionID ? { executionID: entry.lastExecutionID } : {}),
         ...(entry.failureCode ? { failureCode: entry.failureCode } : {}),
       },
     })
@@ -211,6 +239,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
   return {
     spawn: (input) => activate(input, "spawn"),
     fork: (input) => activate(input, "fork"),
+    prompt,
     list: (parentSessionID) => options.store.list(parentSessionID),
     get: (childSessionID) => options.store.get(childSessionID),
     async cancel(childSessionID) {

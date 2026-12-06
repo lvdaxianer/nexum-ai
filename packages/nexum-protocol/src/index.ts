@@ -17,6 +17,11 @@ export const NEXUM_EVENT_GAP = "NEXUM_EVENT_GAP" as const
 export const NEXUM_INTERACTION_RECOVERY_REQUIRED = "NEXUM_INTERACTION_RECOVERY_REQUIRED" as const
 export const NEXUM_INTERACTION_EXPIRED = "NEXUM_INTERACTION_EXPIRED" as const
 export const NEXUM_MODEL_SNAPSHOT_UNAVAILABLE = "NEXUM_MODEL_SNAPSHOT_UNAVAILABLE" as const
+export const NEXUM_SUBAGENT_NOT_FOUND = "NEXUM_SUBAGENT_NOT_FOUND" as const
+export const NEXUM_SUBAGENT_PARENT_MISMATCH = "NEXUM_SUBAGENT_PARENT_MISMATCH" as const
+export const NEXUM_SUBAGENT_BUSY = "NEXUM_SUBAGENT_BUSY" as const
+export const NEXUM_SUBAGENT_NOT_CONTINUABLE = "NEXUM_SUBAGENT_NOT_CONTINUABLE" as const
+export const NEXUM_SUBAGENT_RECOVERY_EXHAUSTED = "NEXUM_SUBAGENT_RECOVERY_EXHAUSTED" as const
 export const NEXUM_ERROR_CODES = [
   NEXUM_MULTIMODAL_UNSUPPORTED,
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
@@ -32,6 +37,11 @@ export const NEXUM_ERROR_CODES = [
   NEXUM_INTERACTION_RECOVERY_REQUIRED,
   NEXUM_INTERACTION_EXPIRED,
   NEXUM_MODEL_SNAPSHOT_UNAVAILABLE,
+  NEXUM_SUBAGENT_NOT_FOUND,
+  NEXUM_SUBAGENT_PARENT_MISMATCH,
+  NEXUM_SUBAGENT_BUSY,
+  NEXUM_SUBAGENT_NOT_CONTINUABLE,
+  NEXUM_SUBAGENT_RECOVERY_EXHAUSTED,
 ] as const
 
 export type NexumErrorCode = (typeof NEXUM_ERROR_CODES)[number]
@@ -102,6 +112,11 @@ export const NEXUM_EVENT_TYPES = [
   "run.timeout",
   "run.usage",
   "run.settled",
+  "subagent.started",
+  "subagent.completed",
+  "subagent.failed",
+  "subagent.cancelled",
+  "subagent.inactive",
 ] as const
 
 export type NexumEventType = (typeof NEXUM_EVENT_TYPES)[number]
@@ -152,6 +167,80 @@ export type NexumRunSettledEventData = {
   readonly elapsedMs?: number
   readonly eventCount?: number
   readonly terminalState?: string
+}
+
+export const NEXUM_SUBAGENT_MODES = ["continuable", "one_shot"] as const
+export type NexumSubagentMode = (typeof NEXUM_SUBAGENT_MODES)[number]
+export const NEXUM_SUBAGENT_STATUSES = ["starting", "running", "completed", "failed", "cancelled", "inactive"] as const
+export type NexumSubagentStatus = (typeof NEXUM_SUBAGENT_STATUSES)[number]
+
+export type NexumSubagentCatalogItem = {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly name: string
+  readonly label?: string
+  readonly taskPreview?: string
+  readonly mode: NexumSubagentMode
+  readonly status: NexumSubagentStatus
+  readonly depth: number
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly startedAt?: string
+  readonly completedAt?: string
+  readonly lastRunID?: string
+  readonly lastExecutionID?: string
+  readonly failureCode?: string
+  readonly recoveryAttempts?: number
+  readonly elapsedMs?: number
+}
+
+export type NexumSubagentDetail = NexumSubagentCatalogItem & {
+  readonly elapsedMs?: number
+}
+
+export type NexumSubagentActivationResponse = {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly name: string
+  readonly mode: NexumSubagentMode
+  readonly status: "started"
+  readonly executionID: string
+  readonly idempotent: boolean
+}
+
+export type NexumSubagentStartInput = {
+  readonly kind?: "spawn" | "fork"
+  readonly name: string
+  readonly text: string
+  readonly label?: string
+  readonly mode?: NexumSubagentMode
+  readonly idempotencyKey?: string
+}
+
+export type NexumSubagentPromptInput = {
+  readonly text: string
+  readonly idempotencyKey?: string
+}
+
+export type NexumSubagentCancelResponse = {
+  readonly childSessionID: string
+  readonly status: "cancelled" | "completed" | "failed" | "inactive"
+}
+
+export type NexumSubagentEventData = {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly name: string
+  readonly mode: NexumSubagentMode
+  readonly status: NexumSubagentStatus
+  readonly taskPreview?: string
+  readonly executionID?: string
+  readonly runID?: string
+  readonly elapsedMs?: number
+  readonly failureCode?: string
+  readonly requestId?: string
+  readonly traceId?: string
+  readonly workflowId?: string
 }
 
 /**
@@ -266,6 +355,11 @@ export type NexumEventDataByType = {
   "run.failed": NexumRunTerminalEventData
   "run.cancelled": NexumRunTerminalEventData
   "run.timeout": NexumRunTerminalEventData
+  "subagent.started": NexumSubagentEventData
+  "subagent.completed": NexumSubagentEventData
+  "subagent.failed": NexumSubagentEventData
+  "subagent.cancelled": NexumSubagentEventData
+  "subagent.inactive": NexumSubagentEventData
 }
 
 export type NexumEnvelope<T> = {

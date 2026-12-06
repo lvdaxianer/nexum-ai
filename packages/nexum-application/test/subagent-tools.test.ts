@@ -32,6 +32,15 @@ test("registers subagent tools and returns an async-safe activation receipt", as
         idempotent: false,
       }
     },
+    prompt: async (input) => ({
+      parentSessionID: input.parentSessionID,
+      childSessionID: input.childSessionID,
+      name: "worker",
+      mode: "continuable",
+      status: "started",
+      executionID: "execution_prompt",
+      idempotent: false,
+    }),
     list: async () => [],
     get: async () => undefined,
     cancel: async () => { throw new Error("not used") },

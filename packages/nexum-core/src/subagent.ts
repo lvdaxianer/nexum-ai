@@ -65,6 +65,7 @@ export interface NexumSubagentEntry {
   readonly parentSessionID: string
   readonly childSessionID: string
   readonly label?: string
+  readonly taskPreview?: string
   readonly name: string
   readonly mode: NexumSubagentMode
   readonly status: NexumSubagentStatus
@@ -145,6 +146,7 @@ export interface NexumSubagentStartInput extends NexumExecutionContext {
 export interface NexumSubagentCoordinator {
   readonly spawn: (input: NexumSubagentStartInput) => Promise<NexumSubagentActivationReceipt>
   readonly fork: (input: NexumSubagentStartInput) => Promise<NexumSubagentActivationReceipt>
+  readonly prompt: (input: NexumSubagentStartInput & { readonly childSessionID: string }) => Promise<NexumSubagentActivationReceipt>
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
