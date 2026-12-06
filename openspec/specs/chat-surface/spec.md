@@ -370,3 +370,32 @@ ChatSurface SHALL route every HTTP request, including permission policy reads, d
 
 - **WHEN** a consumer does not provide a custom fetcher
 - **THEN** permission policy requests continue to use the global fetch implementation and preserve the existing JSON/error behavior
+
+### Requirement: ChatSurface SHALL recover from event sequence gaps
+
+When an event sequence cannot be consumed continuously, the client SHALL allow ChatSurface to load the latest Session state and messages, rebuild the visible and interactive state, and resume the event stream from the snapshot high-water mark.
+
+#### Scenario: Recover an expired event cursor
+
+- **WHEN** the local cursor is 0 and the event stream delivers sequence=111 with a gap recovery callback
+- **THEN** ChatSurface loads state and messages once, does not re-apply sequence=111 from the triggering stream, and resumes SSE after the recovered sequence
+
+#### Scenario: Preserve events after the recovered snapshot
+
+- **WHEN** the snapshot covers sequence=111 and the resumed stream delivers sequence=112 and sequence=113
+- **THEN** both events are delivered exactly once and no event is skipped
+
+#### Scenario: Ignore transport connection sequence zero
+
+- **WHEN** the SSE transport sends `transport.connected` with sequence=0
+- **THEN** the control event does not advance the business cursor or trigger gap recovery
+
+#### Scenario: Recover a terminal Session
+
+- **WHEN** state/messages recovery returns a completed, failed, or cancelled Session
+- **THEN** ChatSurface removes loading/thinking state, restores input availability when applicable, and does not schedule another SSE reconnect
+
+#### Scenario: Bound recovery and retain old subscribers
+
+- **WHEN** a recovery request fails or an older subscriber omits `onGap`
+- **THEN** ChatSurface shows a clear retryable error without an automatic gap loop, while the old subscriber still receives the stable `NEXUM_EVENT_GAP` error
