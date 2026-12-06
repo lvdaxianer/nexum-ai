@@ -1,4 +1,4 @@
-import { Nexum, NexumClientError, type NexumClientOptions, type NexumResponse } from "@nexum/client"
+import { Nexum, NexumClientError, type NexumClientOptions, type NexumFetch, type NexumResponse } from "@nexum/client"
 import type {
   NexumEvent,
   NexumEventOptions,
@@ -178,6 +178,10 @@ export function normalizeChatProtocolError(error: unknown): ChatProtocolError {
 /** 创建基于 @nexum/client 的默认 ChatSurface 协议适配器。 */
 export function createChatProtocolAdapter(options: NexumClientOptions = {}): ChatProtocolAdapter {
   const client = Nexum.make(options)
+  const policyClient: PermissionPolicyClient = {
+    apiBaseUrl: resolvePolicyBaseUrl(options),
+    fetcher: options.fetch ?? globalThis.fetch,
+  }
   return {
     loadHistory: (input) => readData(client.experimental.nexum.session.messages(input)),
     loadState: (sessionID) => readData(client.experimental.nexum.session.state({ sessionID })),
@@ -212,8 +216,8 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     setMode: async (input) => {
       await readData(client.experimental.nexum.session.setMode(input))
     },
-    loadPermissionMode: (sessionID) => loadPermissionModeSnapshot(resolvePolicyBaseUrl(options), sessionID),
-    applyPermissionMode: (input) => applyPermissionMode(resolvePolicyBaseUrl(options), input.sessionID, input.mode),
+    loadPermissionMode: (sessionID) => loadPermissionModeSnapshot(policyClient, sessionID),
+    applyPermissionMode: (input) => applyPermissionMode(policyClient, input.sessionID, input.mode),
     loadModel: async () => {
       const config = await readData(client.experimental.nexum.model.get())
       return config?.model ?? undefined
@@ -247,6 +251,11 @@ export function summarizePermissionRules(rules: readonly PermissionPolicyRuleSha
 
 type PermissionPolicyRule = PermissionPolicyRuleShape & { readonly id: string }
 
+type PermissionPolicyClient = {
+  readonly apiBaseUrl: string
+  readonly fetcher: NexumFetch
+}
+
 function resolvePolicyBaseUrl(options: NexumClientOptions): string {
   const configured = options.baseUrl
   const location = (globalThis as { location?: { protocol: string; hostname: string } }).location
@@ -254,32 +263,32 @@ function resolvePolicyBaseUrl(options: NexumClientOptions): string {
   return base.replace(/\/$/, "")
 }
 
-async function loadPermissionModeSnapshot(apiBaseUrl: string, sessionID: string): Promise<ChatPermissionModeSnapshot> {
+async function loadPermissionModeSnapshot(policyClient: PermissionPolicyClient, sessionID: string): Promise<ChatPermissionModeSnapshot> {
   const query = sessionID ? `?sessionID=${encodeURIComponent(sessionID)}` : ""
-  const data = await requestPolicy<{ rules: PermissionPolicyRule[] }>(apiBaseUrl, `/api/nexum/permission/policy${query}`)
+  const data = await requestPolicy<{ rules: PermissionPolicyRule[] }>(policyClient, `/api/nexum/permission/policy${query}`)
   return summarizePermissionRules(data.rules)
 }
 
-async function applyPermissionMode(apiBaseUrl: string, sessionID: string, mode: ChatPermissionMode): Promise<void> {
+async function applyPermissionMode(policyClient: PermissionPolicyClient, sessionID: string, mode: ChatPermissionMode): Promise<void> {
   const query = sessionID ? `?sessionID=${encodeURIComponent(sessionID)}` : ""
-  const data = await requestPolicy<{ rules: PermissionPolicyRule[] }>(apiBaseUrl, `/api/nexum/permission/policy${query}`)
+  const data = await requestPolicy<{ rules: PermissionPolicyRule[] }>(policyClient, `/api/nexum/permission/policy${query}`)
   const global = data.rules.filter((rule) => rule.scope === "global")
   await Promise.all(global.map((rule) =>
-    requestPolicy(apiBaseUrl, `/api/nexum/permission/policy/${encodeURIComponent(rule.id)}`, { method: "DELETE" }),
+    requestPolicy(policyClient, `/api/nexum/permission/policy/${encodeURIComponent(rule.id)}`, { method: "DELETE" }),
   ))
-  if (mode !== "ask") await createPermissionPolicyRule(apiBaseUrl, ANY_TOOL_ACTION, "allow")
-  if (mode === "balanced") await Promise.all(DANGEROUS_ASK_RESOURCES.map((resource) => createPermissionPolicyRule(apiBaseUrl, resource, "ask")))
+  if (mode !== "ask") await createPermissionPolicyRule(policyClient, ANY_TOOL_ACTION, "allow")
+  if (mode === "balanced") await Promise.all(DANGEROUS_ASK_RESOURCES.map((resource) => createPermissionPolicyRule(policyClient, resource, "ask")))
 }
 
-async function createPermissionPolicyRule(apiBaseUrl: string, resource: string, effect: "allow" | "ask"): Promise<void> {
-  await requestPolicy(apiBaseUrl, "/api/nexum/permission/policy", {
+async function createPermissionPolicyRule(policyClient: PermissionPolicyClient, resource: string, effect: "allow" | "ask"): Promise<void> {
+  await requestPolicy(policyClient, "/api/nexum/permission/policy", {
     method: "POST",
     body: JSON.stringify({ action: ANY_TOOL_ACTION, resource, effect, scope: "global" }),
   })
 }
 
-async function requestPolicy<T>(apiBaseUrl: string, path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+async function requestPolicy<T>(policyClient: PermissionPolicyClient, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await policyClient.fetcher(`${policyClient.apiBaseUrl}${path}`, {
     ...init,
     headers: { "content-type": "application/json", ...(init.headers ?? {}) },
   })
