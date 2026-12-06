@@ -2476,10 +2476,14 @@ export type {
   NexumSubagentErrorCode,
   NexumSubagentMode,
   NexumSubagentRunner,
+  NexumSubagentStartInput,
   NexumSubagentStatus,
   NexumSubagentStore,
   NexumSubagentSummary,
+  NexumSubagentCoordinator,
 } from "./subagent.js"
+export { createNexumSubagentCoordinator } from "./subagent-coordinator.js"
+export type { NexumSubagentCoordinatorOptions } from "./subagent-coordinator.js"
 export {
   normalizeNexumHostResource,
   type HostPort,
