@@ -35,8 +35,12 @@ const child = (childSessionID: string, name: string, label: string, taskPreview:
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const waitAbort = (signal?: AbortSignal) => new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()))
 
-/** 父 Session 流：只发 subagent.* 摘要事件。 */
+/** 父 Session 流：reasoning + subagent.* 摘要事件 + 收尾文本。 */
 async function* parentStream(input: { readonly signal?: AbortSignal }): AsyncIterable<NexumEvent> {
+  await sleep(300)
+  yield childEvents(sessionID, "assistant.reasoning", { content: "先梳理 core 模块的改动范围，确认哪些部分适合并行处理。" })
+  await sleep(700)
+  yield childEvents(sessionID, "assistant.reasoning", { content: "审查和冒烟测试互不依赖，可以派生两个子代理同时进行。" })
   await sleep(400)
   yield childEvents(sessionID, "subagent.started", { ...child("child_review", "reviewer", "Core 审查", "审查 packages/nexum-core 的子代理协调器改动", 1) })
   await sleep(500)
@@ -45,6 +49,9 @@ async function* parentStream(input: { readonly signal?: AbortSignal }): AsyncIte
   yield childEvents(sessionID, "subagent.completed", { ...child("child_review", "reviewer", "Core 审查", "", 1), elapsedMs: 5600 })
   await sleep(1200)
   yield childEvents(sessionID, "subagent.failed", { ...child("child_smoke", "smoke-tester", "冒烟测试", "", 1), failureCode: "recovery_exhausted", elapsedMs: 6400 })
+  await sleep(400)
+  yield childEvents(sessionID, "assistant.text", { content: "两个子代理都已结束：Core 审查通过但建议补充 fencing，冒烟测试失败已保留现场日志。" })
+  yield childEvents(sessionID, "run.settled", { result: "completed" })
   await waitAbort(input.signal)
 }
 
@@ -97,7 +104,21 @@ const adapter: ChatProtocolAdapter = {
     return {
       messages: [
         { index: 1, message: { role: "user", content: "同时审查 core 模块改动，并跑一次冒烟测试。" } },
-        { index: 2, message: { role: "assistant", content: "好的，我派生两个子代理并行处理。" } },
+        {
+          index: 2,
+          message: {
+            role: "assistant",
+            content: [
+              "好的，我派生两个子代理并行处理。先给你一份模块结构：",
+              "",
+              "| 模块 | 职责 | 规模 | 验证方式 |",
+              "| --- | --- | --- | --- |",
+              "| ├── application/ | 用例编排：AuthApplicationService、TodoApplicationService、Command/Query 对象 | 19 个文件 | 实际读取 |",
+              "| ├── infrastructure/ | 技术实现：JPA 适配器 + Spring Data、JWT、事件发布 | 适配器与配置类 | 实际读取 |",
+              "| └── interfaces/rest/ | HTTP 入口：AuthController、TodoController、请求/响应 DTO | Controller 类 | 实际读取 |",
+            ].join("\n"),
+          },
+        },
       ],
       total: 2,
       hasMore: false,

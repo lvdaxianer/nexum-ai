@@ -391,9 +391,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [subagentPermissions, setSubagentPermissions] = createSignal<Record<string, readonly ChatSubagentPermission[]>>({})
   /** 每个 child 的实时消息尾巴（压缩条目，最多 20 条），驱动宽屏弹框与窄屏手风琴。 */
   const [subagentActivityLog, setSubagentActivityLog] = createSignal<Record<string, readonly ChatSubagentActivityEntry[]>>({})
-  /** 当前展开实时消息的 child Session ID，宽屏弹框与窄屏手风琴共用，同时只开一个。 */
+  /** 当前展开实时消息的 child Session ID，宽屏抽屉与窄屏手风琴共用，同时只开一个。 */
   const [subagentLiveTarget, setSubagentLiveTarget] = createSignal("")
-  const [subagentLiveTop, setSubagentLiveTop] = createSignal(96)
   const [attachment, setAttachment] = createSignal<AttachmentContext | undefined>()
   const [attachmentFile, setAttachmentFile] = createSignal<File | undefined>()
   const [fileBusy, setFileBusy] = createSignal(false)
@@ -572,18 +571,14 @@ export function ChatSurface(props: ChatSurfaceProps) {
     }
   }
 
-  /** 宽屏弹框与窄屏手风琴共用的实时消息开关；打开时确保 child 观察流已连接。 */
-  function toggleSubagentLive(childSessionID: string, anchor?: HTMLElement) {
+  /** 宽屏抽屉与窄屏手风琴共用的实时消息开关；打开时确保 child 观察流已连接。 */
+  function toggleSubagentLive(childSessionID: string) {
     if (subagentLiveTarget() === childSessionID) {
       setSubagentLiveTarget("")
       return
     }
     setSubagentLiveTarget(childSessionID)
     void connectSubagentEvents(childSessionID, lifecycle)
-    if (!anchor || !surfaceRoot) return
-    const rootRect = surfaceRoot.getBoundingClientRect()
-    const anchorRect = anchor.getBoundingClientRect()
-    setSubagentLiveTop(Math.max(56, Math.min(anchorRect.top - rootRect.top, rootRect.height - 360)))
   }
 
   /** 面板与弹框共用的停止子代理入口。 */
@@ -1681,7 +1676,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
                   <button type="button" class="nexum-chat-button is-danger" onClick={() => setCancelConfirmOpen(true)}>{copy("cancelRun")}</button>
                 </Show>
               </Show>
-              <button type="button" class="nexum-chat-primary" aria-label={copy("send")} disabled={!props.sessionID || !prompt().trim() || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} onClick={() => void sendPrompt()}>{busy() ? copy("sending") : copy("send")}</button>
+              <button type="button" class="nexum-chat-primary is-send" aria-label={copy("send")} disabled={!props.sessionID || !prompt().trim() || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} onClick={() => void sendPrompt()}>{busy() ? "…" : "↑"}</button>
             </div>
           </div>
         </div>
@@ -1697,17 +1692,16 @@ export function ChatSurface(props: ChatSurfaceProps) {
         liveTarget={subagentLiveTarget()}
         onToggleLive={toggleSubagentLive}
       />
-      </div>
-      <SubagentLivePopover
+      <SubagentLiveDrawer
         item={subagents().find((item) => item.childSessionID === subagentLiveTarget())}
         entries={subagentActivityLog()[subagentLiveTarget()] ?? []}
-        top={subagentLiveTop()}
         locale={locale()}
         stopping={subagentBusy() === `cancel:${subagentLiveTarget()}`}
         onClose={() => setSubagentLiveTarget("")}
         onCancel={(childSessionID) => void cancelSubagentRun(childSessionID)}
         onOpenFull={(childSessionID) => void openSubagent(childSessionID)}
       />
+      </div>
     </section>
   )
 }
@@ -1725,7 +1719,7 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
           </Show>
           <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
         </div>
-        <div class="nexum-chat-user-meta">{props.item.localTime} · {statusLabel(props.item.status, props.locale)}</div>
+        <div class="nexum-chat-user-meta">{props.item.localTime}</div>
       </article>
     </Match>
     <Match when={props.item.kind === "assistant"}>
@@ -1757,7 +1751,7 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
     <Match when={props.item.kind === "execution"}>
       <article class={`nexum-chat-item chat-message execution status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
         <div class="nexum-chat-execution act-row">
-          <span class="nexum-chat-exec-icon" aria-hidden="true">{execIcon(props.item.status)}</span>
+          <span class="nexum-chat-status-dot" aria-hidden="true" />
           <strong>{props.item.title}</strong>
           <span>{props.item.content}</span>
           <em>{statusLabel(props.item.status, props.locale)}</em>
@@ -1772,7 +1766,7 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
         style={(props.item.subagentDepth ?? 1) > 1 ? { "margin-left": `${((props.item.subagentDepth ?? 1) - 1) * 18}px` } : undefined}
       >
         <button type="button" class="nexum-chat-subagent-receipt" title={chatSurfaceText(props.locale, "subagentOpen")} onClick={() => props.item.subagentID && props.onOpenSubagent?.(props.item.subagentID)}>
-          <span class="nexum-chat-subagent-icon" aria-hidden="true">{execIcon(props.item.status)}</span>
+          <span class="nexum-chat-status-dot" aria-hidden="true" />
           <span class="nexum-chat-subagent-receipt-main">
             <strong>{props.item.title}</strong>
             <span>{props.subagentActivity || props.item.content}</span>
@@ -1956,7 +1950,7 @@ function SubagentPanel(props: {
   readonly onPromptChange: (value: string) => void
   readonly onPromptTargetChange: (value: string) => void
   readonly onOpen: (childSessionID: string) => void | Promise<void>
-  readonly onToggleLive: (childSessionID: string, anchor?: HTMLElement) => void
+  readonly onToggleLive: (childSessionID: string) => void
   readonly onPrompt: (childSessionID: string) => void | Promise<void>
   readonly onCancel: (childSessionID: string) => void | Promise<void>
   readonly onPermission: (childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") => void | Promise<void>
@@ -1976,7 +1970,7 @@ function SubagentPanel(props: {
             return (
               <article class={`nexum-chat-subagent status-${item.status}`} data-child-session-id={item.childSessionID} style={item.depth > 1 ? { "margin-left": `${(item.depth - 1) * 18}px` } : undefined}>
                 <div class="nexum-chat-subagent-main">
-                  <button type="button" class="nexum-chat-subagent-open" data-subagent-live aria-expanded={props.liveTarget === item.childSessionID} onClick={(event) => props.onToggleLive(item.childSessionID, event.currentTarget)}>
+                  <button type="button" class="nexum-chat-subagent-open" data-subagent-live aria-expanded={props.liveTarget === item.childSessionID} onClick={() => props.onToggleLive(item.childSessionID)}>
                     <strong>{item.label || item.name}</strong>
                     <span>{props.results[item.childSessionID]?.summary ? item.taskPreview || item.name : props.activity[item.childSessionID] || item.taskPreview || item.name}</span>
                   </button>
@@ -2044,7 +2038,7 @@ function SubagentRail(props: {
   readonly results: Readonly<Record<string, ChatSubagentResult>>
   readonly locale: string
   readonly liveTarget: string
-  readonly onToggleLive: (childSessionID: string, anchor?: HTMLElement) => void
+  readonly onToggleLive: (childSessionID: string) => void
 }) {
   return (
     <Show when={props.items.length > 0}>
@@ -2058,7 +2052,7 @@ function SubagentRail(props: {
               classList={{ "is-active": props.liveTarget === item.childSessionID }}
               data-child-session-id={item.childSessionID}
               data-subagent-live
-              onClick={(event) => props.onToggleLive(item.childSessionID, event.currentTarget)}
+              onClick={() => props.onToggleLive(item.childSessionID)}
             >
               <span class="nexum-chat-subagent-rail-dot" aria-hidden="true" />
               <span class="nexum-chat-subagent-rail-info">
@@ -2075,11 +2069,10 @@ function SubagentRail(props: {
   )
 }
 
-/** 宽屏的实时消息弹框；锚定在右侧栏附近，同时只展示一个 child。 */
-function SubagentLivePopover(props: {
+/** 宽屏的实时消息抽屉：位于聊天列与右侧栏之间，全高展示选中 child 的实时消息。 */
+function SubagentLiveDrawer(props: {
   readonly item: ChatSubagentCatalogItem | undefined
   readonly entries: readonly ChatSubagentActivityEntry[]
-  readonly top: number
   readonly locale: string
   readonly stopping: boolean
   readonly onClose: () => void
@@ -2089,12 +2082,12 @@ function SubagentLivePopover(props: {
   return (
     <Show when={props.item}>
       {(item) => (
-        <div class="nexum-chat-subagent-popover" role="dialog" aria-label={item().label || item().name} data-subagent-live style={{ top: `${props.top}px` }}>
-          <div class="nexum-chat-subagent-popover-header">
+        <div class="nexum-chat-subagent-drawer" role="dialog" aria-label={item().label || item().name} data-subagent-live>
+          <div class="nexum-chat-subagent-drawer-header">
             <span class={`nexum-chat-subagent-rail-dot status-${item().status}`} aria-hidden="true" />
             <strong>{item().label || item().name}</strong>
-            <em>{subagentStatusLabel(item().status, props.locale)}</em>
-            <button type="button" class="nexum-chat-subagent-popover-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
+            <em class={`status-${item().status}`}>{subagentStatusLabel(item().status, props.locale)}</em>
+            <button type="button" class="nexum-chat-subagent-drawer-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
           </div>
           <SubagentLiveTail entries={props.entries} locale={props.locale} />
           <div class="nexum-chat-subagent-live-footer">
@@ -2167,11 +2160,6 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
   const [userOpen, setUserOpen] = createSignal(false)
   const open = () => (touched() ? userOpen() : live())
   const chars = () => (props.item.content ?? "").length
-  const elapsedLabel = () => {
-    const ms = props.item.elapsedMs
-    if (ms === undefined) return ""
-    return chatSurfaceText(props.locale, "thinkingElapsed", { value: Math.max(1, Math.round(ms / 1000)) })
-  }
   let copyElement: HTMLDivElement | undefined
   const copyScrollBatch = createFrameBatch(() => {
     if (copyElement) copyElement.scrollTop = copyElement.scrollHeight
@@ -2187,22 +2175,24 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
   })
   onCleanup(() => copyScrollBatch.clear())
   return (
-    <details
-      class={`nexum-chat-reasoning reasoning-fold ${live() ? "is-live" : ""} ${chars() === 0 ? "is-empty" : ""}`}
-      open={open()}
-    >
-      <summary onClick={(event) => { event.preventDefault(); setTouched(true); setUserOpen(!open()) }}>
+    <div class={`nexum-chat-reasoning ${live() ? "is-live" : ""} ${chars() === 0 ? "is-empty" : ""}`}>
+      <button type="button" class="nexum-chat-reasoning-head" aria-expanded={open()} onClick={() => { setTouched(true); setUserOpen(!open()) }}>
+        <span class="nexum-chat-reasoning-dot" aria-hidden="true" />
         <Show
           when={live()}
-          fallback={<span>{chatSurfaceText(props.locale, "thinkingLive", { count: chars() })}{elapsedLabel()} · {props.item.localTime}</span>}
+          fallback={<span>{props.item.elapsedMs !== undefined ? chatSurfaceText(props.locale, "thinkingDone", { value: Math.max(1, Math.round((props.item.elapsedMs ?? 0) / 1000)) }) : `${chatSurfaceText(props.locale, "thinking")} · ${chatSurfaceText(props.locale, "thinkingLive", { count: chars() })}`}</span>}
         >
           <span>{chatSurfaceText(props.locale, "thinkingLive", { count: chars() })}</span>
         </Show>
-      </summary>
-      <Show when={chars() > 0} fallback={<div class="reasoning-copy reasoning-empty-copy">{chatSurfaceText(props.locale, "thinkingEmpty")}</div>}>
-        <div class="reasoning-copy" ref={(element) => (copyElement = element)}>{props.item.content}</div>
-      </Show>
-    </details>
+      </button>
+      <div class="nexum-chat-reasoning-fold" classList={{ "is-open": open() }}>
+        <div class="nexum-chat-reasoning-fold-inner">
+          <Show when={chars() > 0} fallback={<div class="reasoning-copy reasoning-empty-copy">{chatSurfaceText(props.locale, "thinkingEmpty")}</div>}>
+            <div class="reasoning-copy" ref={(element) => (copyElement = element)}>{props.item.content}</div>
+          </Show>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -2397,7 +2387,7 @@ function formatTokenCount(value: number): string {
 }
 
 function formatLocalTime(value = new Date().toISOString()): string {
-  return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
 }
 
 function statusLabel(value: SurfaceStatus | ChatStatus, locale?: string): string {
@@ -2419,13 +2409,6 @@ function statusLabel(value: SurfaceStatus | ChatStatus, locale?: string): string
 
 function statusPillClass(value: SurfaceStatus): string {
   return value.replace(/\s+/g, "-")
-}
-
-function execIcon(value: ChatStatus): string {
-  if (value === "running" || value === "streaming") return "●"
-  if (value === "failed") return "✗"
-  if (value === "cancelled") return "—"
-  return "✓"
 }
 
 function thinkingChatItem(id: string, locale?: string): ChatItem {
