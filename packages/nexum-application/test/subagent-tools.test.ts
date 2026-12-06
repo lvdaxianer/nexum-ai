@@ -1,0 +1,52 @@
+import { expect, test } from "bun:test"
+import type { NexumSubagentCoordinator } from "@nexum/core"
+import { createNexumSessionService } from "../../nexum-core/test/test-ports.ts"
+import { createNexumToolRegistry } from "../src/local-tools.ts"
+
+test("registers subagent tools and returns an async-safe activation receipt", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const parent = await sessions.create({ directory: "/tmp/nexum-application", name: "parent" })
+  let activated: "spawn" | "fork" | undefined
+  const coordinator: NexumSubagentCoordinator = {
+    spawn: async (input) => {
+      activated = "spawn"
+      return {
+        parentSessionID: input.parentSessionID,
+        childSessionID: "child_spawn",
+        name: input.name,
+        mode: input.mode ?? "continuable",
+        status: "started",
+        executionID: "execution_spawn",
+        idempotent: false,
+      }
+    },
+    fork: async (input) => {
+      activated = "fork"
+      return {
+        parentSessionID: input.parentSessionID,
+        childSessionID: "child_fork",
+        name: input.name,
+        mode: input.mode ?? "continuable",
+        status: "started",
+        executionID: "execution_fork",
+        idempotent: false,
+      }
+    },
+    list: async () => [],
+    get: async () => undefined,
+    cancel: async () => { throw new Error("not used") },
+    recover: async () => [],
+  }
+  const registry = createNexumToolRegistry({ sessions, subagent: coordinator })
+  expect(registry.names).toEqual(expect.arrayContaining(["subagent", "subagent_fork"]))
+  const result = await registry.port.execute({
+    sessionID: parent.sessionID,
+    toolName: "subagent_fork",
+    action: "subagent_fork",
+    resource: "subagent_fork",
+    input: { name: "forker", text: "continue this", mode: "one_shot" },
+  })
+  expect(activated).toBe("fork")
+  expect(result).toMatchObject({ ok: true })
+  expect(JSON.parse(result.output)).toMatchObject({ childSessionID: "child_fork", mode: "one_shot" })
+})

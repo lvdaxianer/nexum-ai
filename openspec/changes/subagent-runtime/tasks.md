@@ -10,9 +10,9 @@
 
 ## 2. Application Runtime 与 Agent Tool
 
-- [ ] 2.1 在 `packages/nexum-application/src/subagent-runtime.ts` 组装 Core coordinator 与现有 Session/Message/Execution/Event ports，并实现启动恢复；添加 Application 测试验证 Runtime 只创建一个 coordinator，恢复不重复创建 child。
-- [ ] 2.2 在 `packages/nexum-application/src/local-tools.ts` 注册 `subagent` 和 `subagent_fork` 的定义与执行绑定；测试工具参数、权限边界、activation receipt、父 Session 校验和异步返回。
-- [ ] 2.3 更新 `packages/nexum-application/src/index.ts`、Runtime options 和默认 capabilities，导出子代理只读 runtime 端口；验证已有普通 Session/Fork、Tool catalog 和 loop replacement 测试不回归。
+- [x] 2.1 在 `packages/nexum-application/src/subagent-runtime.ts` 组装 Core coordinator 与现有 Session/Message/Execution/Event ports，并实现启动恢复；添加 Application 测试验证 Runtime 只创建一个 coordinator，恢复不重复创建 child。
+- [x] 2.2 在 `packages/nexum-application/src/local-tools.ts` 注册 `subagent` 和 `subagent_fork` 的定义与执行绑定；测试工具参数、权限边界、activation receipt、父 Session 校验和异步返回。
+- [x] 2.3 更新 `packages/nexum-application/src/index.ts`、Runtime options 和默认 capabilities，导出子代理只读 runtime 端口；验证已有普通 Session/Fork、Tool catalog 和 loop replacement 测试不回归。
 - [ ] 2.4 在 `packages/nexum-application/README.md` 和 `docs/modules/nexum-application.md` 记录子代理的组合方式、Core/Protocol/Application 依赖边界和恢复语义；验证文档链接与示例命令有效。
 
 ## 3. Protocol、Server 与 Client 契约

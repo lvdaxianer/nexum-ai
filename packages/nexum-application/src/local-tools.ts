@@ -10,18 +10,19 @@ import type {
   McpPort,
   ModelToolDefinition,
   NexumSessionService,
+  NexumSubagentCoordinator,
   NexumSkillRegistry,
   ToolPort,
   ToolRequest,
   ToolResult,
 } from "@nexum/core"
-import { NexumSkillRegistryError } from "@nexum/core"
+import { NexumSkillRegistryError, NexumSubagentError } from "@nexum/core"
 import { createLocalHostAdapter, createSandboxHost, type NexumSandboxOptions } from "@nexum/integrations"
 import type { NexumLocalFunctionRegistry } from "./local-functions.ts"
 import type { NexumPluginRuntime } from "./plugin-runtime.ts"
 
 /** POC 首期内置工具名称。 */
-export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry"
+export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry" | "subagent" | "subagent_fork"
 
 /** Nexum 工具注册配置。 */
 export interface NexumToolRegistryOptions {
@@ -34,6 +35,7 @@ export interface NexumToolRegistryOptions {
   readonly mcp?: McpPort
   readonly localFunctions?: NexumLocalFunctionRegistry
   readonly pluginRuntime?: NexumPluginRuntime
+  readonly subagent?: NexumSubagentCoordinator
 }
 
 /** 内置工具注册表和统一执行端口。 */
@@ -91,6 +93,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
     "edit",
     "shell",
     ...(options.skillRegistry ? ["skill_registry" as const] : []),
+    ...(options.subagent ? ["subagent" as const, "subagent_fork" as const] : []),
   ]
   const builtinDefinitions: readonly ModelToolDefinition[] = [
     {
@@ -140,6 +143,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
       },
     },
     ...(options.skillRegistry ? [skillRegistryDefinition] : []),
+    ...(options.subagent ? [subagentDefinition, subagentForkDefinition] : []),
   ]
   const definitions: ModelToolDefinition[] = [...builtinDefinitions]
   const mcpBindings = new Map<string, { serverID: string; toolName: string }>()
@@ -178,6 +182,9 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
           return options.skillRegistry
             ? executeSkillRegistryTool(options.skillRegistry, request)
             : { ok: false, output: "Skill 注册表未配置" }
+        }
+        if (request.toolName === "subagent" || request.toolName === "subagent_fork") {
+          return executeSubagentTool(options.subagent, request)
         }
         if (options.localFunctions?.names.includes(request.toolName)) {
           return options.localFunctions.execute(request)
@@ -278,6 +285,57 @@ const skillRegistryDefinition: ModelToolDefinition = {
     required: ["operation"],
     additionalProperties: false,
   },
+}
+
+const subagentParameters = {
+  type: "object" as const,
+  properties: {
+    name: { type: "string", description: "子代理名称" },
+    text: { type: "string", description: "子代理要完成的任务" },
+    label: { type: "string", description: "可选的 UI 展示标签" },
+    mode: { type: "string", enum: ["continuable", "one_shot"], description: "是否允许后续继续" },
+    idempotencyKey: { type: "string", description: "重试时复用的幂等键" },
+  },
+  required: ["name", "text"],
+  additionalProperties: false,
+}
+
+const subagentDefinition: ModelToolDefinition = {
+  name: "subagent",
+  description: "启动一个独立的本地子代理处理任务，并立即返回 activation receipt",
+  parameters: subagentParameters,
+}
+
+const subagentForkDefinition: ModelToolDefinition = {
+  name: "subagent_fork",
+  description: "从当前 Session 历史创建一个独立子代理并立即返回 activation receipt",
+  parameters: subagentParameters,
+}
+
+function executeSubagentTool(
+  coordinator: NexumSubagentCoordinator | undefined,
+  request: ToolRequest,
+): Promise<ToolResult> {
+  if (!coordinator) return Promise.resolve({ ok: false, output: "子代理 Runtime 未配置", errorCode: "tool_failed" })
+  const input = request.input
+  if (typeof input.name !== "string" || typeof input.text !== "string") {
+    return Promise.resolve({ ok: false, output: "子代理工具需要 name 和 text", errorCode: "invalid_input" })
+  }
+  const activation = {
+    parentSessionID: request.sessionID,
+    name: input.name,
+    text: input.text,
+    ...(typeof input.label === "string" ? { label: input.label } : {}),
+    ...(input.mode === "continuable" ? { mode: "continuable" as const } : input.mode === "one_shot" ? { mode: "one_shot" as const } : {}),
+    ...(typeof input.idempotencyKey === "string" ? { idempotencyKey: input.idempotencyKey } : {}),
+  }
+  const activate = request.toolName === "subagent_fork" ? coordinator.fork : coordinator.spawn
+  return activate(activation)
+    .then((receipt) => ({ ok: true, output: JSON.stringify(receipt) }))
+    .catch((error: unknown) => {
+      if (error instanceof NexumSubagentError) return { ok: false, output: error.message, errorCode: "tool_failed" as const }
+      return { ok: false, output: "子代理激活失败", errorCode: "tool_failed" as const }
+    })
 }
 
 async function executeSkillRegistryTool(registry: NexumSkillRegistry, request: ToolRequest): Promise<ToolResult> {
