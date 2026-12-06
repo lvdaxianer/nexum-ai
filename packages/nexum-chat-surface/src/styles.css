@@ -1028,7 +1028,13 @@
 }
 
 .nexum-chat-item {
-  margin: 0 auto 16px;
+  margin: 0 auto 8px;
+}
+
+/* 回合之间留白大于回合内条目间距，形成视觉分组 */
+.nexum-chat-item.is-turn-start,
+.nexum-chat-item.user {
+  margin-top: 14px;
 }
 
 /* 仅首次出现的条目播放入场动画；流式更新会重挂载节点，不重复播放 */
@@ -1324,10 +1330,9 @@
 
 /* ===== 思考过程：扁平折叠行 + 引用式展开 ===== */
 
-/* 思考与执行条目缩进对齐 Agent 正文（26px 头像 + 12px 间距 + 2px 偏移） */
-.nexum-chat-item.reasoning,
-.nexum-chat-item.execution {
-  margin-left: 40px;
+/* 回合内后续条目缩进对齐正文（26px 头像 + 12px 间距） */
+.nexum-chat-turn-continuation {
+  margin-left: 38px;
 }
 
 .nexum-chat-reasoning {

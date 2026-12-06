@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NexumEvent } from "../src/index.ts"
-import { composeChatPrompt, createFrameBatch, appendSubagentActivityLog, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, projectSubagentActivityEntry, projectSubagentEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
+import { composeChatPrompt, createFrameBatch, appendSubagentActivityLog, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, projectSubagentActivityEntry, projectSubagentEvent, rebaseSkillReferences, turnStartIDs } from "../src/chat-surface.tsx"
 import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatStateSnapshot } from "../src/index.ts"
 
@@ -417,6 +417,29 @@ test("ChatSurface coalesces and caps the subagent live activity log", () => {
   for (let sequence = 5; sequence < 30; sequence += 1) log = appendSubagentActivityLog(log, "child_001", entry(sequence, "tool"))
   expect(log.child_001).toHaveLength(20)
   expect(log.child_001?.at(-1)?.id).toBe("child_001:29")
+})
+
+test("ChatSurface groups consecutive agent items into one turn with a single header", () => {
+  const items = [
+    { id: "user:1", kind: "user", title: "你", content: "介绍下自己", status: "completed", localTime: "10:00" },
+    { id: "exec:attempt", kind: "execution", title: "模型尝试", status: "completed", localTime: "10:00", runID: "run_1" },
+    { id: "reasoning:1", kind: "reasoning", title: "模型思考", status: "completed", localTime: "10:00", runID: "run_1" },
+    { id: "assistant:1", kind: "assistant", title: "Agent", content: "你好", status: "completed", localTime: "10:00", runID: "run_1" },
+    { id: "status:settled", kind: "status", title: "运行已结算", status: "completed", localTime: "10:01" },
+    { id: "subagent:child", kind: "subagent", title: "审查", status: "running", localTime: "10:02", runID: "run_2" },
+  ] satisfies ChatItem[]
+
+  expect([...turnStartIDs(items)]).toEqual(["exec:attempt", "subagent:child"])
+})
+
+test("ChatSurface starts a new turn when the run changes between adjacent agent items", () => {
+  const items = [
+    { id: "assistant:old", kind: "assistant", title: "Agent", content: "上一轮回答", status: "completed", localTime: "10:00", runID: "run_1" },
+    { id: "reasoning:new", kind: "reasoning", title: "模型思考", status: "streaming", localTime: "10:05", runID: "run_2" },
+    { id: "assistant:no-run", kind: "assistant", title: "Agent", content: "无 run 归属", status: "completed", localTime: "10:06" },
+  ] satisfies ChatItem[]
+
+  expect([...turnStartIDs(items)]).toEqual(["assistant:old", "reasoning:new", "assistant:no-run"])
 })
 
 function event(type: NexumEvent["type"], data: Record<string, unknown>, sequence: number, occurredAt = "2026-11-24T00:00:00.000Z", runID = "run_001"): NexumEvent {

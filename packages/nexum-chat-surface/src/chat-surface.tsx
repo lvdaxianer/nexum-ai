@@ -60,6 +60,8 @@ export type ChatItem = {
   readonly subagentID?: string
   /** 子代理嵌套深度，用于消息流内联 receipt 的缩进。 */
   readonly subagentDepth?: number
+  /** 条目所属的运行：同一 run 的连续 agent 条目渲染为一个回合。 */
+  readonly runID?: string
   /** 排序时间戳（ms）：历史项为 0，事件项取 occurredAt，本地乐观项取发送时刻。 */
   readonly at?: number
 }
@@ -426,6 +428,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
   })
 
   const inputLocked = createMemo(() => ["running", "retrying", "awaiting permission", "awaiting question"].includes(status()))
+  const orderedChatItems = createMemo(() => orderChatItems(chatItems()))
+  const agentTurnStarts = createMemo(() => turnStartIDs(orderedChatItems()))
   const sessionPromptDirty = createMemo(() => sessionPromptDraft() !== sessionPrompt())
   const skillSuggestions = createMemo(() => {
     if (suggestionsDismissed()) return []
@@ -1502,7 +1506,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               <div class="nexum-chat-error" role="alert"><span>{historyError()}</span><button type="button" onClick={() => void initialize(props.sessionID, lifecycle)}>{copy("retry")}</button></div>
             </Show>
             <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? copy("sessionReady") : copy("waitingSession")}</strong><p>{props.sessionID ? copy("sessionReadyHint") : copy("waitingSessionHint")}</p></div>}>
-              <For each={orderChatItems(chatItems())}>{(item) => <ChatItemView item={item} isNew={markItemNew(item.id)} locale={locale()} subagentActivity={item.subagentID ? subagentActivity()[item.subagentID] : undefined} onOpenSubagent={(childSessionID) => void openSubagent(childSessionID)} />}</For>
+              <For each={orderedChatItems()}>{(item) => <ChatItemView item={item} isNew={markItemNew(item.id)} locale={locale()} turnStart={agentTurnStarts().has(item.id)} subagentActivity={item.subagentID ? subagentActivity()[item.subagentID] : undefined} onOpenSubagent={(childSessionID) => void openSubagent(childSessionID)} />}</For>
             </Show>
           </div>
         </div>
@@ -1706,7 +1710,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   )
 }
 
-function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean; readonly locale?: string; readonly subagentActivity?: string; readonly onOpenSubagent?: (childSessionID: string) => void }) {
+function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean; readonly locale?: string; readonly turnStart?: boolean; readonly subagentActivity?: string; readonly onOpenSubagent?: (childSessionID: string) => void }) {
   return <Switch>
     <Match when={props.item.kind === "user"}>
       <article class={`nexum-chat-item chat-message user status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
@@ -1722,60 +1726,29 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
         <div class="nexum-chat-user-meta">{props.item.localTime}</div>
       </article>
     </Match>
-    <Match when={props.item.kind === "assistant"}>
-      <article class={`nexum-chat-item chat-message assistant status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
-        <div class="nexum-chat-turn">
-          <div class="nexum-chat-avatar" aria-hidden="true">N</div>
+    <Match when={AGENT_TURN_KINDS.has(props.item.kind)}>
+      <article
+        class={`nexum-chat-item chat-message ${props.item.kind} status-${props.item.status}`}
+        classList={{ "is-new": props.isNew, "is-turn-start": props.turnStart !== false }}
+        style={props.item.kind === "subagent" && (props.item.subagentDepth ?? 1) > 1 ? { "margin-left": `${((props.item.subagentDepth ?? 1) - 1) * 18}px` } : undefined}
+      >
+        <div class={props.turnStart === false ? "nexum-chat-turn-continuation" : "nexum-chat-turn"}>
+          <Show when={props.turnStart !== false}>
+            <div class="nexum-chat-avatar" aria-hidden="true">N</div>
+          </Show>
           <div class="nexum-chat-turn-main">
-            <div class="nexum-chat-turn-label">
-              <strong>{props.item.title}</strong>
-              <span>{props.item.localTime}</span>
-              <Show when={props.item.status === "streaming"}>
-                <span class="nexum-chat-turn-state is-live">{chatSurfaceText(props.locale, "outputLive")}</span>
-              </Show>
-            </div>
-            <MarkdownView class="nexum-chat-copy" content={props.item.content ?? ""} />
-            <Show when={props.item.status === "streaming"}>
-              <span class="nexum-chat-cursor" aria-hidden="true" />
+            <Show when={props.turnStart !== false}>
+              <div class="nexum-chat-turn-label">
+                <strong>Agent</strong>
+                <span>{props.item.localTime}</span>
+                <Show when={props.item.kind === "assistant" && props.item.status === "streaming"}>
+                  <span class="nexum-chat-turn-state is-live">{chatSurfaceText(props.locale, "outputLive")}</span>
+                </Show>
+              </div>
             </Show>
-            <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
+            <AgentItemBody item={props.item} locale={props.locale} subagentActivity={props.subagentActivity} onOpenSubagent={props.onOpenSubagent} />
           </div>
         </div>
-      </article>
-    </Match>
-    <Match when={props.item.kind === "reasoning"}>
-      <article class={`nexum-chat-item chat-message reasoning status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
-        <ReasoningView item={props.item} locale={props.locale} />
-      </article>
-    </Match>
-    <Match when={props.item.kind === "execution"}>
-      <article class={`nexum-chat-item chat-message execution status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
-        <div class="nexum-chat-execution act-row">
-          <span class="nexum-chat-status-dot" aria-hidden="true" />
-          <strong>{props.item.title}</strong>
-          <span>{props.item.content}</span>
-          <em>{statusLabel(props.item.status, props.locale)}</em>
-          <Show when={props.item.detail}><details><summary>{chatSurfaceText(props.locale, "viewDetails")}</summary><pre>{props.item.detail}</pre></details></Show>
-        </div>
-      </article>
-    </Match>
-    <Match when={props.item.kind === "subagent"}>
-      <article
-        class={`nexum-chat-item chat-message subagent status-${props.item.status}`}
-        classList={{ "is-new": props.isNew }}
-        style={(props.item.subagentDepth ?? 1) > 1 ? { "margin-left": `${((props.item.subagentDepth ?? 1) - 1) * 18}px` } : undefined}
-      >
-        <button type="button" class="nexum-chat-subagent-receipt" title={chatSurfaceText(props.locale, "subagentOpen")} onClick={() => props.item.subagentID && props.onOpenSubagent?.(props.item.subagentID)}>
-          <span class="nexum-chat-status-dot" aria-hidden="true" />
-          <span class="nexum-chat-subagent-receipt-main">
-            <strong>{props.item.title}</strong>
-            <span>{props.subagentActivity || props.item.content}</span>
-          </span>
-          <em>{statusLabel(props.item.status, props.locale)}</em>
-          <Show when={props.item.elapsedMs !== undefined}>
-            <small>{formatElapsed(props.item.elapsedMs ?? 0)}</small>
-          </Show>
-        </button>
       </article>
     </Match>
     <Match when={props.item.kind === "status"}>
@@ -1795,7 +1768,64 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
   </Switch>
 }
 
+/** 回合内单个条目的正文：思考折叠行、执行记录、子代理 receipt 或 Markdown 输出。 */
+function AgentItemBody(props: { readonly item: ChatItem; readonly locale?: string; readonly subagentActivity?: string; readonly onOpenSubagent?: (childSessionID: string) => void }) {
+  return <Switch>
+    <Match when={props.item.kind === "assistant"}>
+      <MarkdownView class="nexum-chat-copy" content={props.item.content ?? ""} />
+      <Show when={props.item.status === "streaming"}>
+        <span class="nexum-chat-cursor" aria-hidden="true" />
+      </Show>
+      <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
+    </Match>
+    <Match when={props.item.kind === "reasoning"}>
+      <ReasoningView item={props.item} locale={props.locale} />
+    </Match>
+    <Match when={props.item.kind === "execution"}>
+      <div class="nexum-chat-execution act-row">
+        <span class="nexum-chat-status-dot" aria-hidden="true" />
+        <strong>{props.item.title}</strong>
+        <span>{props.item.content}</span>
+        <em>{statusLabel(props.item.status, props.locale)}</em>
+        <Show when={props.item.detail}><details><summary>{chatSurfaceText(props.locale, "viewDetails")}</summary><pre>{props.item.detail}</pre></details></Show>
+      </div>
+    </Match>
+    <Match when={props.item.kind === "subagent"}>
+      <button type="button" class="nexum-chat-subagent-receipt" title={chatSurfaceText(props.locale, "subagentOpen")} onClick={() => props.item.subagentID && props.onOpenSubagent?.(props.item.subagentID)}>
+        <span class="nexum-chat-status-dot" aria-hidden="true" />
+        <span class="nexum-chat-subagent-receipt-main">
+          <strong>{props.item.title}</strong>
+          <span>{props.subagentActivity || props.item.content}</span>
+        </span>
+        <em>{statusLabel(props.item.status, props.locale)}</em>
+        <Show when={props.item.elapsedMs !== undefined}>
+          <small>{formatElapsed(props.item.elapsedMs ?? 0)}</small>
+        </Show>
+      </button>
+    </Match>
+  </Switch>
+}
+
 type SubagentEventType = "subagent.started" | "subagent.completed" | "subagent.failed" | "subagent.cancelled" | "subagent.inactive"
+
+const AGENT_TURN_KINDS: ReadonlySet<ChatItemKind> = new Set(["reasoning", "execution", "assistant", "subagent"])
+
+/** 标记每个 Agent 回合的第一个条目：回合头（头像与名称）只挂在它上面，后续条目缩进跟随。 */
+export function turnStartIDs(items: readonly ChatItem[]): ReadonlySet<string> {
+  const starts = new Set<string>()
+  let previous: ChatItem | undefined
+  for (const item of items) {
+    const agentSide = AGENT_TURN_KINDS.has(item.kind)
+    const sameTurn = agentSide
+      && previous !== undefined
+      && AGENT_TURN_KINDS.has(previous.kind)
+      && item.runID !== undefined
+      && item.runID === previous.runID
+    if (agentSide && !sameTurn) starts.add(item.id)
+    previous = item
+  }
+  return starts
+}
 
 /** 子代理面板只消费 parent summary event，不把 child transcript 混入父聊天流。 */
 export function projectSubagentEvent(items: readonly ChatSubagentCatalogItem[], event: NexumEvent): ChatSubagentCatalogItem[] {
@@ -2198,17 +2228,24 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
 
 export function historyItemsFromMessages(messages: NexumSessionMessages["messages"], locale = "zh-CN"): ChatItem[] {
   // 历史项统一 at=0：稳定排序时全部位于任何实时项之前，页间相对顺序由数组合并保持。
+  // 工具结果沿用上一个 assistant 消息的 runID，与同回合的工具调用渲染在一起。
+  let lastAssistantRunID: string | undefined
   return messages.reduce<ChatItem[]>((items, entry) => {
     const message = entry.message
-    if (message.role === "user") return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, chatSurfaceText(locale, "history"), message.skills ?? [], message.attachments?.[0]?.name), at: 0 }]
+    if (message.role === "user") {
+      lastAssistantRunID = undefined
+      return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, chatSurfaceText(locale, "history"), message.skills ?? [], message.attachments?.[0]?.name), at: 0 }]
+    }
     if (message.role === "assistant") {
       const next = [...items]
-      if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: chatSurfaceText(locale, "thinking"), content: message.reasoningContent, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 })
-      if (message.content !== undefined) next.push({ id: `history:assistant:${entry.index}`, kind: "assistant", title: "Agent", content: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 })
-      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `${chatSurfaceText(locale, "toolCall")} · ${toolCall.name}`, content: chatSurfaceText(locale, "historyToolCall"), detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }))
+      const runID = `history:${entry.index}`
+      lastAssistantRunID = runID
+      if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: chatSurfaceText(locale, "thinking"), content: message.reasoningContent, status: "completed", localTime: chatSurfaceText(locale, "history"), runID, at: 0 })
+      if (message.content !== undefined) next.push({ id: `history:assistant:${entry.index}`, kind: "assistant", title: "Agent", content: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), runID, at: 0 })
+      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `${chatSurfaceText(locale, "toolCall")} · ${toolCall.name}`, content: chatSurfaceText(locale, "historyToolCall"), detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: chatSurfaceText(locale, "history"), runID, at: 0 }))
       return next
     }
-    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: chatSurfaceText(locale, "toolResult"), content: compactSummary(message.content) || chatSurfaceText(locale, "toolCompleted"), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }]
+    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: chatSurfaceText(locale, "toolResult"), content: compactSummary(message.content) || chatSurfaceText(locale, "toolCompleted"), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), runID: lastAssistantRunID ?? `history:${entry.index}`, at: 0 }]
     return [...items, { id: `history:system:${entry.index}`, kind: "execution", title: message.sourceID === "context:summary" ? chatSurfaceText(locale, "contextCompaction") : chatSurfaceText(locale, "projectContextLoaded"), content: message.sourceID === "context:summary" ? chatSurfaceText(locale, "contextCompactionCompleted") : chatSurfaceText(locale, "projectContextDescription"), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }]
   }, [])
 }
@@ -2297,7 +2334,12 @@ export function projectChatEvent(items: ChatItem[], event: NexumEvent, locale = 
   const at = Date.parse(event.occurredAt)
   const next = projectChatEventChanges(items, event, locale)
   if (Number.isNaN(at)) return next
-  return next.map((item) => (existingIDs.has(item.id) || item.at !== undefined ? item : { ...item, at }))
+  return next.map((item) => {
+    if (existingIDs.has(item.id)) return item
+    const stamped = item.at !== undefined ? item : { ...item, at }
+    // 新建条目统一盖上事件所属 run：同一 run 的连续 agent 条目渲染为一个回合。
+    return AGENT_TURN_KINDS.has(item.kind) && item.runID === undefined ? { ...stamped, runID: event.runID } : stamped
+  })
 }
 
 function projectChatEventChanges(items: ChatItem[], event: NexumEvent, locale = "zh-CN"): ChatItem[] {
