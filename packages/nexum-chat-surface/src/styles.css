@@ -1029,6 +1029,10 @@
 
 .nexum-chat-item {
   margin: 0 auto 8px;
+  /* 离屏消息跳过布局与绘制；单个条目的变化也不会波及兄弟节点的布局。
+     contain-intrinsic-size 提供估算高度，避免滚动条抖动。 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
 }
 
 /* 回合之间留白大于回合内条目间距，形成视觉分组 */
@@ -1201,6 +1205,11 @@
   line-height: 1.75;
   font-size: var(--nexum-chat-fs-copy);
   overflow-wrap: anywhere;
+}
+
+/* 流式期间的纯文本形态：与 Markdown 排版保持相同字阶行高，结算切换时不跳版 */
+.nexum-chat-copy.is-plain {
+  white-space: pre-wrap;
 }
 
 .nexum-chat-copy p,

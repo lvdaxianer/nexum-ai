@@ -1879,8 +1879,14 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
 function AgentItemBody(props: { readonly item: ChatItem; readonly locale?: string; readonly subagentActivity?: string; readonly onOpenSubagent?: (childSessionID: string) => void }) {
   return <Switch>
     <Match when={props.item.kind === "assistant"}>
-      <MarkdownView class="nexum-chat-copy" content={props.item.content ?? ""} />
-      <Show when={props.item.status === "streaming"}>
+      {/* 流式期间渲染纯文本节点（textContent 级更新），避免每帧全量重解析
+          Markdown 并替换 innerHTML 导致整条消息子树重排重绘；结算后一次性
+          切换为排版后的 Markdown。 */}
+      <Show
+        when={props.item.status === "streaming"}
+        fallback={<MarkdownView class="nexum-chat-copy" content={props.item.content ?? ""} />}
+      >
+        <div class="nexum-chat-copy is-plain">{props.item.content}</div>
         <span class="nexum-chat-cursor" aria-hidden="true" />
       </Show>
       <Show when={props.item.skillIDs?.length}><div class="nexum-chat-chips"><For each={props.item.skillIDs}>{(id) => <span class="nexum-chat-chip">@{id}</span>}</For></div></Show>
@@ -2280,13 +2286,17 @@ function SubagentLiveDrawer(props: {
   )
 }
 
-/** 实时消息尾巴：宽屏弹框与窄屏手风琴共用，新条目到达时自动滚到底部。 */
+/** 实时消息尾巴：宽屏弹框与窄屏手风琴共用，新条目到达时按帧合批滚动到底部。 */
 function SubagentLiveTail(props: { readonly entries: readonly ChatSubagentActivityEntry[]; readonly locale: string }) {
   let body: HTMLDivElement | undefined
-  createEffect(() => {
-    props.entries.length
+  const scrollBatch = createFrameBatch(() => {
     if (body) body.scrollTop = body.scrollHeight
   })
+  createEffect(() => {
+    props.entries.length
+    scrollBatch.push(undefined)
+  })
+  onCleanup(() => scrollBatch.clear())
   return (
     <div class="nexum-chat-subagent-live-body" ref={(element) => (body = element)}>
       <Show when={props.entries.length > 0} fallback={<p class="nexum-chat-subagent-live-empty">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
