@@ -659,6 +659,10 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         if (current.status === "running") {
           throw new NexumSessionError("session_busy", "Session 当前正在运行", sessionID)
         }
+        // 活动执行声明存在时拒绝删除，避免数据库清理与后台写入竞争。
+        if (await hasRunningExecution(options.executionStore, sessionID)) {
+          throw new NexumSessionError("session_busy", "Session 当前存在活动执行", sessionID)
+        }
         if (options.atomicDelete) {
           await options.atomicDelete(sessionID)
           await options.executionStore?.deleteSession(sessionID)
@@ -670,6 +674,22 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       })
     },
   }
+}
+
+/**
+ * 检查 Session 是否存在仍处于运行状态的执行声明。
+ *
+ * @param executionStore - 执行声明存储端口
+ * @param sessionID - 待检查的 Session 标识
+ * @returns 存在活动执行声明时返回 true，否则返回 false
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-07
+ */
+async function hasRunningExecution(executionStore: NexumExecutionStore | undefined, sessionID: string): Promise<boolean> {
+  // 未配置执行存储时没有可检查的持久化执行声明。
+  if (!executionStore) return false
+  const executions = await executionStore.list()
+  return executions.some((execution) => execution.sessionID === sessionID && execution.status === "running")
 }
 
 function normalizeSessionName(name: string | undefined, directory: string): string {
