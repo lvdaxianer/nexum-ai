@@ -77,10 +77,78 @@ test("copies parent history for fork and enforces depth", async () => {
   await expect(forkCoordinator.spawn({ parentSessionID: child!.childSessionID, name: "nested", text: "too deep" })).rejects.toMatchObject({ code: "depth_exceeded" })
 })
 
+test("recovers continuable children without changing the parent Session", async () => {
+  const fixture = createFixture()
+  const parent = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const child = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "child" })
+  await fixture.store.save({
+    parentSessionID: parent.sessionID,
+    childSessionID: child.sessionID,
+    name: child.name,
+    mode: "continuable",
+    status: "running",
+    depth: 1,
+    createdAt: child.createdAt,
+    updatedAt: child.updatedAt,
+    lastExecutionID: "execution_recover",
+  })
+  const recoverableRunner: NexumSubagentRunner = {
+    ...fixture.runner,
+    canContinue: async () => true,
+    continue: async (sessionID) => {
+      await fixture.sessions.setStatus(sessionID, "running")
+      return fixture.sessions.setStatus(sessionID, "completed")
+    },
+  }
+  const coordinator = createNexumSubagentCoordinator({
+    store: fixture.store,
+    runner: recoverableRunner,
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async (event) => { fixture.events.push(event as RuntimeEvent) } },
+    maxRecoveryAttempts: 2,
+  })
+  const recovered = await coordinator.recover()
+  expect(recovered).toMatchObject([{ status: "completed", recoveryAttempts: 1 }])
+  expect((await fixture.sessions.get(parent.sessionID))?.status).toBe("idle")
+})
+
+test("marks children inactive when continuation is impossible or exhausted", async () => {
+  const fixture = createFixture()
+  const parent = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const child = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "child" })
+  const exhausted = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "exhausted" })
+  await fixture.store.save(createInterruptedEntry(parent.sessionID, child.sessionID, child.name))
+  await fixture.store.save({ ...createInterruptedEntry(parent.sessionID, exhausted.sessionID, exhausted.name), recoveryAttempts: 2 })
+  const coordinator = createNexumSubagentCoordinator({
+    store: fixture.store,
+    runner: { ...fixture.runner, canContinue: async () => false },
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async () => undefined },
+    maxRecoveryAttempts: 2,
+  })
+  const recovered = await coordinator.recover()
+  expect(recovered.map((entry) => entry.failureCode).sort()).toEqual(["not_continuable", "recovery_exhausted"])
+  expect(recovered.every((entry) => entry.status === "inactive")).toBe(true)
+})
+
 async function waitForStatus(store: { get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined> }, childSessionID: string, status: NexumSubagentEntry["status"]): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if ((await store.get(childSessionID))?.status === status) return
     await new Promise((resolve) => setTimeout(resolve, 1))
   }
   throw new Error(`子代理未进入 ${status}`)
+}
+
+function createInterruptedEntry(parentSessionID: string, childSessionID: string, name: string): NexumSubagentEntry {
+  return {
+    parentSessionID,
+    childSessionID,
+    name,
+    mode: "continuable",
+    status: "running",
+    depth: 1,
+    createdAt: "2026-12-06T00:00:00.000Z",
+    updatedAt: "2026-12-06T00:00:01.000Z",
+    lastExecutionID: "execution_recover",
+  }
 }

@@ -5,7 +5,7 @@
 - [x] 1.1 在 `packages/nexum-core/src/subagent.ts` 定义 parent-child catalog、mode、status、activation receipt、summary event 和 `NexumSubagentStore`/`NexumSubagentRunner` 端口，并从 `packages/nexum-core/src/index.ts` 导出；用 Core typecheck 和类型边界测试验证 Core 不依赖 Application、Protocol 或 UI。
 - [x] 1.2 在 `packages/nexum-persistence/src` 增加通用 SubagentStore persistence contract，并在 memory、file、SQLite、Postgres adapter 中实现 list/get/save/update/delete；为每个 adapter 添加 round-trip 测试，验证进程重启后 parent-child 目录和状态可恢复。
 - [x] 1.3 在 `packages/nexum-core/src/subagent-coordinator.ts` 实现 create/spawn/fork、直接子目录、深度限制、状态迁移和幂等 activation；先写 `packages/nexum-core/test/subagent-coordinator.test.ts` 的失败测试，再实现并验证重复请求不创建第二个 child。
-- [ ] 1.4 实现 child execution claim、cancel、settled summary 和 recovery scan；在 `packages/nexum-core/test/subagent-recovery.test.ts` 覆盖可继续历史、不可继续历史、恢复次数耗尽、父子 claim 隔离和 child 失败不污染 parent。
+- [x] 1.4 实现 child execution claim、cancel、settled summary 和 recovery scan；在 `packages/nexum-core/test/subagent-coordinator.test.ts` 覆盖可继续历史、不可继续历史、恢复次数耗尽、父子 claim 隔离和 child 失败不污染 parent。
 - [ ] 1.5 为 Core 子代理状态机补齐稳定错误码、safe summary 和 trace correlation 字段；运行 `cd packages/nexum-core && bun test && bun run typecheck && bunx oxlint src test` 验证。
 
 ## 2. Application Runtime 与 Agent Tool

@@ -71,6 +71,7 @@ export interface NexumSubagentEntry {
   readonly failureCode?: string
   readonly idempotencyKey?: string
   readonly requestHash?: string
+  readonly recoveryAttempts?: number
 }
 
 /** 返回给 Agent Tool 或 Protocol 的 activation 回执。 */
@@ -119,6 +120,7 @@ export interface NexumSubagentRunner {
   } & NexumExecutionContext) => Promise<SessionRecord>
   readonly cancel: (sessionID: string) => Promise<SessionRecord>
   readonly canContinue?: (sessionID: string) => Promise<boolean>
+  readonly continue?: (sessionID: string, context?: NexumExecutionContext) => Promise<SessionRecord>
   readonly sessions: NexumSessionService
 }
 
@@ -139,6 +141,7 @@ export interface NexumSubagentCoordinator {
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
+  readonly recover: () => Promise<readonly NexumSubagentEntry[]>
 }
 
 /** 判断子代理是否已经离开可运行状态。 */

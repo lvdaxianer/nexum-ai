@@ -36,12 +36,14 @@ export interface NexumSubagentCoordinatorOptions {
   }
   readonly maxDepth?: number
   readonly maxConcurrentChildren?: number
+  readonly maxRecoveryAttempts?: number
 }
 
 /** 创建 Core 子代理协调器；激活只写入目录并异步运行，不阻塞父 Agent。 */
 export function createNexumSubagentCoordinator(options: NexumSubagentCoordinatorOptions): NexumSubagentCoordinator {
   const maxDepth = normalizeLimit(options.maxDepth, 3)
   const maxConcurrentChildren = normalizeLimit(options.maxConcurrentChildren, 4)
+  const maxRecoveryAttempts = normalizeLimit(options.maxRecoveryAttempts, 3)
   const parentAdmissions = new Map<string, Promise<unknown>>()
   const sequences = new Map<string, number>()
 
@@ -131,6 +133,49 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     }
   }
 
+  async function recover(): Promise<readonly NexumSubagentEntry[]> {
+    const candidates = (await options.runner.sessions.list())
+      .map((session) => session.sessionID)
+      .map((childSessionID) => options.store.get(childSessionID))
+    const entries = (await Promise.all(candidates)).filter((entry): entry is NexumSubagentEntry => Boolean(entry))
+    return Promise.all(entries.filter((entry) => entry.status === "starting" || entry.status === "running").map(recoverEntry))
+  }
+
+  async function recoverEntry(entry: NexumSubagentEntry): Promise<NexumSubagentEntry> {
+    const attempts = entry.recoveryAttempts ?? 0
+    if (attempts >= maxRecoveryAttempts) return markInactive(entry, "recovery_exhausted")
+    if (!options.runner.canContinue || !(await options.runner.canContinue(entry.childSessionID)) || !options.runner.continue) {
+      return markInactive(entry, "not_continuable")
+    }
+    const recovering: NexumSubagentEntry = {
+      ...entry,
+      status: "running",
+      recoveryAttempts: attempts + 1,
+      updatedAt: new Date().toISOString(),
+    }
+    await options.store.update(entry.childSessionID, recovering)
+    try {
+      await options.runner.continue(entry.childSessionID)
+      const completed: NexumSubagentEntry = { ...recovering, status: "completed", completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+      await options.store.update(entry.childSessionID, completed)
+      await publishLifecycle("subagent.completed", completed, {})
+      return completed
+    } catch (error) {
+      const failureCode = error instanceof Error ? error.name : "unknown"
+      const failed: NexumSubagentEntry = { ...recovering, status: "failed", failureCode, completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+      await options.store.update(entry.childSessionID, failed)
+      await publishLifecycle("subagent.failed", failed, {})
+      return failed
+    }
+  }
+
+  async function markInactive(entry: NexumSubagentEntry, failureCode: "not_continuable" | "recovery_exhausted"): Promise<NexumSubagentEntry> {
+    const inactive: NexumSubagentEntry = { ...entry, status: "inactive", failureCode, completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+    await options.store.update(entry.childSessionID, inactive)
+    await publishLifecycle("subagent.inactive", inactive, {})
+    return inactive
+  }
+
   async function publishLifecycle(type: string, entry: NexumSubagentEntry, context: NexumExecutionContext): Promise<void> {
     const sequence = await nextSequence(entry.parentSessionID)
     await options.events.publish({
@@ -170,8 +215,10 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       await options.runner.cancel(childSessionID)
       const cancelled: NexumSubagentEntry = { ...entry, status: "cancelled", completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
       await options.store.update(childSessionID, cancelled)
+      await publishLifecycle("subagent.cancelled", cancelled, {})
       return cancelled
     },
+    recover,
   }
 
   function toReceipt(entry: NexumSubagentEntry, idempotent: boolean): NexumSubagentActivationReceipt {
