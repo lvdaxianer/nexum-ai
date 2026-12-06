@@ -2465,6 +2465,22 @@ export type {
 } from "./plugin-invocation.js"
 export type { MemoryItem, MemoryPort, MemoryQuery } from "./memory.js"
 export {
+  NEXUM_SUBAGENT_MODES,
+  NEXUM_SUBAGENT_STATUSES,
+  NexumSubagentError,
+  isNexumSubagentTerminalStatus,
+} from "./subagent.js"
+export type {
+  NexumSubagentActivationReceipt,
+  NexumSubagentEntry,
+  NexumSubagentErrorCode,
+  NexumSubagentMode,
+  NexumSubagentRunner,
+  NexumSubagentStatus,
+  NexumSubagentStore,
+  NexumSubagentSummary,
+} from "./subagent.js"
+export {
   normalizeNexumHostResource,
   type HostPort,
   type HostReadInput,
