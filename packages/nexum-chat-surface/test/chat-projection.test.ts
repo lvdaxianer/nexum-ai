@@ -460,13 +460,22 @@ test("ChatSurface projects subagent lifecycle into an inline chat receipt", () =
   expect(resultReady).toHaveLength(1)
   expect(resultReady[0]).toMatchObject({ id: "subagent:child_001", status: "completed", eventType: "subagent.result.ready" })
 
-  const closed = projectChatEvent(resultReady, event("subagent.closed", {
+  const lateHeartbeat = projectChatEvent(resultReady, event("subagent.heartbeat", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "reviewer",
+    mode: "continuable",
+    activityState: "active",
+  }, 5))
+  expect(lateHeartbeat[0]).toMatchObject({ id: "subagent:child_001", status: "completed" })
+
+  const closed = projectChatEvent(lateHeartbeat, event("subagent.closed", {
     parentSessionID: "session_001",
     childSessionID: "child_001",
     name: "reviewer",
     mode: "continuable",
     status: "closed",
-  }, 5))
+  }, 6))
   expect(closed).toEqual([])
 })
 

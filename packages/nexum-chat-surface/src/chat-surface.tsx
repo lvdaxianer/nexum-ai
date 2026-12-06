@@ -2027,18 +2027,18 @@ function subagentStatusFromEvent(type: SubagentEventType, fallback: ChatSubagent
 }
 
 /** 消息流内联 receipt 复用 ChatStatus 词表：inactive 视为已停止。 */
-function subagentReceiptStatus(type: SubagentEventType): ChatStatus {
+function subagentReceiptStatus(type: SubagentEventType, fallback: ChatStatus = "running"): ChatStatus {
   if (type === "subagent.completed") return "completed"
   if (type === "subagent.failed") return "failed"
   if (type === "subagent.cancelled" || type === "subagent.inactive") return "cancelled"
-  return "running"
+  return type === "subagent.started" || type === "subagent.fallback.started" ? "running" : fallback
 }
 
-function subagentResultReceiptStatus(status: string): ChatStatus {
+function subagentResultReceiptStatus(status: string, fallback: ChatStatus = "running"): ChatStatus {
   if (status === "completed") return "completed"
   if (status === "failed") return "failed"
   if (status === "cancelled" || status === "inactive") return "cancelled"
-  return "running"
+  return fallback
 }
 
 function childActivityFromEvent(type: string, data: Record<string, unknown>, locale?: string): string | undefined {
@@ -2567,7 +2567,9 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent, locale = 
   if (isSubagentResultReadyEvent(event)) {
     const childSessionID = value("childSessionID")
     if (!childSessionID) return items
-    return updateChatItem(items, `subagent:${childSessionID}`, { status: subagentResultReceiptStatus(value("status")), eventType: event.type, localTime: timestamp })
+    const existing = items.find((item) => item.id === `subagent:${childSessionID}`)
+    if (!existing) return items
+    return updateChatItem(items, existing.id, { status: subagentResultReceiptStatus(value("status"), existing.status), eventType: event.type, localTime: timestamp })
   }
   if (isSubagentEvent(event)) {
     const childSessionID = value("childSessionID")
@@ -2585,7 +2587,7 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent, locale = 
       subagentID: childSessionID,
       subagentDepth: numberValue(data.depth, existing?.subagentDepth ?? 1),
       ...(elapsedMs !== undefined ? { elapsedMs } : {}),
-      status: subagentReceiptStatus(event.type),
+      status: subagentReceiptStatus(event.type, existing?.status),
       localTime: existing?.localTime ?? timestamp,
       eventType: event.type,
     })
