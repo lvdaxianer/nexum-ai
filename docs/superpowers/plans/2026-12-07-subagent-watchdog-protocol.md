@@ -36,6 +36,8 @@ cd packages/nexum-protocol && bun test
 cd ../client && bun run generate && bun typecheck
 ```
 
+> 当前仓库没有 `packages/client` 或 `generate` 脚本；实际客户端目录是 `packages/nexum-client`，它直接依赖 `@nexum/protocol`。若该目录结构保持不变，使用 `cd packages/nexum-client && bun test && bun typecheck` 替代生成步骤。
+
 ## 2. Core watchdog and close lifecycle
 
 **Files:**
