@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NexumEvent } from "../src/index.ts"
-import { composeChatPrompt, createFrameBatch, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
+import { composeChatPrompt, createFrameBatch, historyItemsFromMessages, mergeHistoryItems, mergePendingChatItems, orderChatItems, projectChatEvent, projectSubagentEvent, rebaseSkillReferences } from "../src/chat-surface.tsx"
 import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatStateSnapshot } from "../src/index.ts"
 
@@ -296,6 +296,36 @@ test("ChatSurface orders delayed earlier-run events before a newly sent message"
 
 test("ChatSurface does not render a Session name event as chat content", () => {
   expect(projectChatEvent([], event("session.name.updated", { name: "权限配置整理", updatedAt: "2026-12-02T03:00:00.000Z" }, 1))).toEqual([])
+})
+
+test("ChatSurface projects subagent lifecycle into a parent summary without child transcript", () => {
+  const started = projectSubagentEvent([], event("subagent.started", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "reviewer",
+    mode: "continuable",
+    status: "running",
+    taskPreview: "检查代码",
+    depth: 1,
+  }, 2))
+  expect(started).toHaveLength(1)
+  expect(started[0]).toMatchObject({ childSessionID: "child_001", status: "running", taskPreview: "检查代码" })
+  expect(projectChatEvent([], event("subagent.started", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "reviewer",
+    mode: "continuable",
+    status: "running",
+  }, 2))).toEqual([])
+  const completed = projectSubagentEvent(started, event("subagent.completed", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "reviewer",
+    mode: "continuable",
+    status: "completed",
+    elapsedMs: 1200,
+  }, 3))
+  expect(completed[0]).toMatchObject({ status: "completed", elapsedMs: 1200 })
 })
 
 function event(type: NexumEvent["type"], data: Record<string, unknown>, sequence: number, occurredAt = "2026-11-24T00:00:00.000Z", runID = "run_001"): NexumEvent {

@@ -33,6 +33,7 @@ import {
   NexumSkillInvocationError,
   NexumSkillRegistryError,
   NexumPluginInvocationError,
+  NexumSubagentError,
   McpError,
   canCancelSessionStatus,
   nexumAnyToolAction,
@@ -70,6 +71,8 @@ import {
   type McpServerConfig,
   type RuntimeEvent,
   type NexumSessionTitleGenerator,
+  type NexumSubagentCoordinator,
+  type NexumSubagentEntry,
 } from "@nexum/core"
 import {
   NEXUM_EVENT_TYPES,
@@ -77,6 +80,11 @@ import {
   NEXUM_ATTACHMENT_INTERPRETATION_FAILED,
   NEXUM_MULTIMODAL_UNSUPPORTED,
   NEXUM_INVALID_LOCALE,
+  NEXUM_SUBAGENT_NOT_FOUND,
+  NEXUM_SUBAGENT_PARENT_MISMATCH,
+  NEXUM_SUBAGENT_BUSY,
+  NEXUM_SUBAGENT_NOT_CONTINUABLE,
+  NEXUM_SUBAGENT_RECOVERY_EXHAUSTED,
   type NexumLocaleResponse,
   type NexumPromptProfile,
   type NexumAttachmentSummary,
@@ -88,6 +96,7 @@ import {
   type NexumSessionSkillDisableResult,
   type NexumSessionMessages,
   type NexumWorkflowToolCatalog,
+  type NexumSubagentStartInput,
 } from "@nexum/protocol"
 import { basename, resolve } from "node:path"
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
@@ -119,6 +128,7 @@ const NEXUM_FEATURES = [
   "role_prompt",
   "locale",
   "mcp",
+  "subagent",
 ] as const
 const NEXUM_CAPABILITIES = [
   { id: "model", version: "1", status: "enabled", operations: ["prompt", "catalog"] },
@@ -161,6 +171,7 @@ const NEXUM_CAPABILITIES = [
   },
   { id: "host", version: "1", status: "enabled", operations: ["readText", "writeText", "runShell"] },
   { id: "event", version: "1", status: "enabled", operations: ["publish"] },
+  { id: "subagent", version: "1", status: "enabled", operations: ["list", "detail", "spawn", "fork", "prompt", "cancel"] },
 ] as const
 
 type PublishSkillUpdate = (data: NexumSkillRegistryUpdateEventData) => Promise<void>
@@ -218,6 +229,7 @@ export interface NexumServerOptions {
   readonly messageStore?: MessageStore
   readonly interactionStore?: NexumInteractionStore
   readonly codingLoop?: NexumCodingLoop
+  readonly subagentCoordinator?: NexumSubagentCoordinator
   readonly sessionTitleGenerator?: NexumSessionTitleGenerator
   readonly permissionBroker?: NexumPermissionBroker
   /**
@@ -298,6 +310,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
       ...(options.pluginRegistry ? { pluginRegistry: options.pluginRegistry } : {}),
       ...(options.pluginRuntime ? { pluginRuntime: options.pluginRuntime } : {}),
       ...(options.codingLoop ? { codingLoop: options.codingLoop } : {}),
+      ...(options.subagentCoordinator ? { subagentCoordinator: options.subagentCoordinator } : {}),
       ...(options.sessionTitleGenerator ? { sessionTitleGenerator: options.sessionTitleGenerator } : {}),
       ...(options.modelTimeoutMs !== undefined ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
       ...(options.runTimeoutMs !== undefined ? { runTimeoutMs: options.runTimeoutMs } : {}),
@@ -330,6 +343,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   const sessionSkillBindingStore = runtime.persistence.sessionSkillBindingStore
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS
   const codingLoop = runtime.codingLoop
+  const subagentCoordinator = runtime.subagentCoordinator
   const sessionTitleGenerator = options.sessionTitleGenerator ?? runtime.sessionTitleGenerator
   await codingLoop.recover?.()
   const mcp = options.mcp ?? runtime.mcp
@@ -362,6 +376,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   runtimeInteractionStore,
                   localeStore,
                   codingLoop,
+                  subagentCoordinator,
                   sessionTitleGenerator,
                   runtime.executionStore,
                   runtime.persistence.idempotencyStore,
@@ -500,6 +515,7 @@ async function handleRequest(
   interactionStore: NexumInteractionStore | undefined,
   localeStore: NexumLocaleStore,
   codingLoop?: NexumCodingLoop,
+  subagentCoordinator?: NexumSubagentCoordinator,
   sessionTitleGenerator?: NexumSessionTitleGenerator,
   executionStore?: NexumExecutionStore,
   idempotencyStore?: NexumIdempotencyStore,
@@ -636,6 +652,19 @@ async function handleRequest(
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
     return createSession(request, sessionService, modelSnapshotPort, traceId)
+  }
+
+  const subagentMatch = url.pathname.match(new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/session/([^/]+)/subagents(?:/([^/]+))?(?:/(prompt|cancel))?$`))
+  if (subagentMatch) {
+    const parentSessionID = decodeURIComponent(subagentMatch[1]!)
+    const childSessionID = subagentMatch[2] ? decodeURIComponent(subagentMatch[2]) : undefined
+    const operation = subagentMatch[3]
+    if (!childSessionID && request.method === "GET") return listSubagents(parentSessionID, sessionService, subagentCoordinator, traceId)
+    if (!childSessionID && request.method === "POST") return spawnSubagent(request, parentSessionID, sessionService, subagentCoordinator, requestId, traceId)
+    if (childSessionID && !operation && request.method === "GET") return getSubagent(parentSessionID, childSessionID, sessionService, subagentCoordinator, traceId)
+    if (childSessionID && operation === "prompt" && request.method === "POST") return promptSubagent(request, parentSessionID, childSessionID, sessionService, subagentCoordinator, requestId, traceId)
+    if (childSessionID && operation === "cancel" && request.method === "POST") return cancelSubagent(parentSessionID, childSessionID, sessionService, subagentCoordinator, traceId)
+    return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "子代理操作方法不匹配", traceId)
   }
 
   const recoveryMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/recovery$/)
@@ -1879,6 +1908,166 @@ function toPublicSession(session: SessionRecord) {
       },
     } : {}),
   } as const
+}
+
+/** 将 Core 子代理目录项降为 caller-safe 的 Protocol DTO。 */
+function toPublicSubagent(entry: NexumSubagentEntry) {
+  return {
+    parentSessionID: entry.parentSessionID,
+    childSessionID: entry.childSessionID,
+    name: entry.name,
+    ...(entry.label ? { label: entry.label } : {}),
+    ...(entry.taskPreview ? { taskPreview: entry.taskPreview } : {}),
+    mode: entry.mode,
+    status: entry.status,
+    depth: entry.depth,
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
+    ...(entry.startedAt ? { startedAt: entry.startedAt } : {}),
+    ...(entry.completedAt ? { completedAt: entry.completedAt } : {}),
+    ...(entry.lastRunID ? { lastRunID: entry.lastRunID } : {}),
+    ...(entry.lastExecutionID ? { lastExecutionID: entry.lastExecutionID } : {}),
+    ...(entry.failureCode ? { failureCode: entry.failureCode } : {}),
+    ...(entry.recoveryAttempts === undefined ? {} : { recoveryAttempts: entry.recoveryAttempts }),
+    ...elapsedSubagent(entry),
+  } as const
+}
+
+/** 计算已结算子代理的安全耗时，不暴露内部执行细节。 */
+function elapsedSubagent(entry: NexumSubagentEntry): { readonly elapsedMs?: number } {
+  if (!entry.startedAt) return {}
+  const end = entry.completedAt ? Date.parse(entry.completedAt) : Date.now()
+  const start = Date.parse(entry.startedAt)
+  return Number.isFinite(start) && Number.isFinite(end) ? { elapsedMs: Math.max(0, end - start) } : {}
+}
+
+async function listSubagents(
+  parentSessionID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理 Runtime 尚未配置", traceId)
+  if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
+  return jsonResponse({ data: { parentSessionID, subagents: (await coordinator.list(parentSessionID)).map(toPublicSubagent) } }, traceId)
+}
+
+async function getSubagent(
+  parentSessionID: string,
+  childSessionID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理 Runtime 尚未配置", traceId)
+  if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
+  const entry = await coordinator.get(childSessionID)
+  if (!entry) return errorResponse(404, NEXUM_SUBAGENT_NOT_FOUND, "子代理不存在", traceId)
+  if (entry.parentSessionID !== parentSessionID) return errorResponse(404, NEXUM_SUBAGENT_PARENT_MISMATCH, "子代理不属于当前父 Session", traceId)
+  return jsonResponse({ data: toPublicSubagent(entry) }, traceId)
+}
+
+async function spawnSubagent(
+  request: Request,
+  parentSessionID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  requestId: string | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理 Runtime 尚未配置", traceId)
+  const payload = await readJsonRequest(request)
+  const input = parseSubagentStartInput(payload, request.headers.get(IDEMPOTENCY_KEY_HEADER))
+  if (!input) return errorResponse(400, "NEXUM_INVALID_REQUEST", "子代理启动参数无效", traceId)
+  try {
+    const receipt = input.kind === "fork"
+      ? await coordinator.fork({ ...input, parentSessionID, requestId, traceId })
+      : await coordinator.spawn({ ...input, parentSessionID, requestId, traceId })
+    return jsonResponse({ data: receipt }, traceId)
+  } catch (error) {
+    return subagentErrorResponse(error, traceId)
+  }
+}
+
+async function promptSubagent(
+  request: Request,
+  parentSessionID: string,
+  childSessionID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  requestId: string | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理 Runtime 尚未配置", traceId)
+  if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
+  const entry = await coordinator.get(childSessionID)
+  const payload = await readJsonRequest(request)
+  if (!entry || entry.parentSessionID !== parentSessionID) return errorResponse(404, NEXUM_SUBAGENT_PARENT_MISMATCH, "子代理不属于当前父 Session", traceId)
+  if (!isRecord(payload) || typeof payload.text !== "string") return errorResponse(400, "NEXUM_INVALID_REQUEST", "text 必须是非空字符串", traceId)
+  const idempotencyKey = typeof payload.idempotencyKey === "string" ? payload.idempotencyKey : request.headers.get(IDEMPOTENCY_KEY_HEADER) ?? undefined
+  try {
+    const receipt = await coordinator.prompt({
+      parentSessionID,
+      childSessionID,
+      name: entry.name,
+      text: payload.text,
+      ...(entry.label ? { label: entry.label } : {}),
+      mode: entry.mode,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+      requestId,
+      traceId,
+    })
+    return jsonResponse({ data: receipt }, traceId)
+  } catch (error) {
+    return subagentErrorResponse(error, traceId)
+  }
+}
+
+async function cancelSubagent(
+  parentSessionID: string,
+  childSessionID: string,
+  sessionService: NexumSessionService,
+  coordinator: NexumSubagentCoordinator | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!coordinator) return errorResponse(503, "NEXUM_SUBAGENT_NOT_CONFIGURED", "子代理 Runtime 尚未配置", traceId)
+  if (!(await sessionService.get(parentSessionID))) return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "父 Session 不存在", traceId)
+  const current = await coordinator.get(childSessionID)
+  if (!current || current.parentSessionID !== parentSessionID) return errorResponse(404, NEXUM_SUBAGENT_PARENT_MISMATCH, "子代理不属于当前父 Session", traceId)
+  try {
+    const entry = await coordinator.cancel(childSessionID)
+    return jsonResponse({ data: { childSessionID, status: entry.status } }, traceId)
+  } catch (error) {
+    return subagentErrorResponse(error, traceId)
+  }
+}
+
+function parseSubagentStartInput(value: unknown, headerKey: string | null): NexumSubagentStartInput | undefined {
+  if (!isRecord(value) || typeof value.name !== "string" || typeof value.text !== "string") return undefined
+  if (value.kind !== undefined && value.kind !== "spawn" && value.kind !== "fork") return undefined
+  if (value.mode !== undefined && value.mode !== "continuable" && value.mode !== "one_shot") return undefined
+  if (value.label !== undefined && typeof value.label !== "string") return undefined
+  if (value.idempotencyKey !== undefined && typeof value.idempotencyKey !== "string") return undefined
+  return {
+    name: value.name,
+    text: value.text,
+    ...(value.kind ? { kind: value.kind } : {}),
+    ...(value.label ? { label: value.label } : {}),
+    ...(value.mode ? { mode: value.mode } : {}),
+    ...(value.idempotencyKey || headerKey ? { idempotencyKey: value.idempotencyKey ?? headerKey! } : {}),
+  }
+}
+
+function subagentErrorResponse(error: unknown, traceId: string): Response {
+  if (!(error instanceof NexumSubagentError)) return errorResponse(500, "NEXUM_SUBAGENT_FAILED", "子代理操作失败", traceId)
+  if (error.code === "invalid_prompt") return errorResponse(400, "NEXUM_INVALID_REQUEST", error.message, traceId)
+  if (error.code === "parent_not_found" || error.code === "child_not_found") return errorResponse(404, NEXUM_SUBAGENT_NOT_FOUND, error.message, traceId)
+  if (error.code === "parent_child_mismatch") return errorResponse(404, NEXUM_SUBAGENT_PARENT_MISMATCH, error.message, traceId)
+  if (error.code === "session_busy") return errorResponse(409, NEXUM_SUBAGENT_BUSY, error.message, traceId)
+  if (error.code === "not_continuable") return errorResponse(409, NEXUM_SUBAGENT_NOT_CONTINUABLE, error.message, traceId)
+  if (error.code === "recovery_exhausted") return errorResponse(409, NEXUM_SUBAGENT_RECOVERY_EXHAUSTED, error.message, traceId)
+  if (error.code === "idempotency_conflict") return errorResponse(409, "NEXUM_IDEMPOTENCY_CONFLICT", error.message, traceId)
+  return errorResponse(500, "NEXUM_SUBAGENT_FAILED", "子代理操作失败", traceId)
 }
 
 /** 返回 Session 的安全 canonical 消息分页。 */

@@ -1,0 +1,50 @@
+/** Nexum Application 对 Core 子代理协调器的组合适配。 */
+
+import {
+  createNexumSubagentCoordinator,
+  NexumRunError,
+  type EventSink,
+  type MessageStore,
+  type NexumCodingLoop,
+  type NexumSessionService,
+  type NexumSubagentCoordinator,
+  type NexumSubagentStore,
+} from "@nexum/core"
+
+/** Application 层创建子代理 Runtime 所需的持久化、事件和 Loop 端口。 */
+export interface NexumSubagentRuntimeOptions {
+  readonly store: NexumSubagentStore
+  readonly sessions: NexumSessionService
+  readonly messageStore: MessageStore
+  readonly events: EventSink
+  readonly codingLoop: () => NexumCodingLoop
+  readonly maxDepth?: number
+  readonly maxConcurrentChildren?: number
+  readonly maxRecoveryAttempts?: number
+}
+
+/** 组合 Core coordinator，并把实际模型执行延迟到 Coding Loop 完成创建后。 */
+export function createNexumSubagentRuntime(options: NexumSubagentRuntimeOptions): NexumSubagentCoordinator {
+  return createNexumSubagentCoordinator({
+    store: options.store,
+    messageStore: options.messageStore,
+    events: options.events,
+    maxDepth: options.maxDepth,
+    maxConcurrentChildren: options.maxConcurrentChildren,
+    maxRecoveryAttempts: options.maxRecoveryAttempts,
+    runner: {
+      sessions: options.sessions,
+      run: (input) => options.codingLoop().run(input),
+      cancel: (sessionID) => options.codingLoop().cancel(sessionID),
+      canContinue: async (sessionID) => {
+        const canContinue = options.codingLoop().canContinue
+        return canContinue ? canContinue(sessionID) : false
+      },
+      continue: async (sessionID) => {
+        const continuation = options.codingLoop().continue
+        if (!continuation) throw new NexumRunError("not_continuable", "子代理没有可继续的历史", sessionID)
+        return continuation(sessionID)
+      },
+    },
+  })
+}

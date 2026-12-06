@@ -14,7 +14,7 @@ import {
   createPostgresRolePromptStore,
   createPostgresSkillRegistrationStore,
 } from "./record-stores.ts"
-import { createPostgresExecutionStore, createPostgresInteractionStore, createPostgresMessageStore, createPostgresSessionStore } from "./stores.ts"
+import { createPostgresExecutionStore, createPostgresInteractionStore, createPostgresMessageStore, createPostgresSessionStore, createPostgresSubagentStore } from "./stores.ts"
 import { createPostgresSessionSkillBindingStore } from "./session-skill-binding-store.ts"
 import { createPostgresSessionToolBindingStore } from "./session-tool-binding-store.ts"
 import { createPostgresIdempotencyStore } from "./idempotency-store.ts"
@@ -54,6 +54,7 @@ export async function createPostgresPersistence(options: PostgresPersistenceOpti
       localeStore: createPostgresLocaleStore(database, options.locale),
       mcpConfigStore: createPostgresMcpServerConfigStore(database),
       mcpCredentialStore: createPostgresMcpCredentialStore(database),
+      subagentStore: createPostgresSubagentStore(database),
       atomicDelete: (sessionID) => atomicDeletePostgresSession(database, sessionID),
       close: database.close,
     }

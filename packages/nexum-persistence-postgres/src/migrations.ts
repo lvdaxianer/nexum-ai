@@ -101,9 +101,22 @@ const IDEMPOTENCY_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS nexum_idempotency_scope ON nexum_idempotency (scope)
 `
 const IDEMPOTENCY_SCHEMA_CHECKSUM = createHash("sha256").update(IDEMPOTENCY_SCHEMA_SQL).digest("hex")
+const SUBAGENT_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS nexum_subagent (
+    child_session_id TEXT PRIMARY KEY REFERENCES nexum_session(id) ON DELETE CASCADE,
+    parent_session_id TEXT NOT NULL REFERENCES nexum_session(id) ON DELETE CASCADE,
+    idempotency_key TEXT,
+    status TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    payload JSONB NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS nexum_subagent_parent_session_id ON nexum_subagent (parent_session_id, updated_at DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS nexum_subagent_parent_idempotency ON nexum_subagent (parent_session_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+`
+const SUBAGENT_SCHEMA_CHECKSUM = createHash("sha256").update(SUBAGENT_SCHEMA_SQL).digest("hex")
 
 /** 当前适配器支持的 PostgreSQL schema 版本。 */
-export const POSTGRES_SCHEMA_VERSION = 2
+export const POSTGRES_SCHEMA_VERSION = 3
 
 /** 首版 PostgreSQL schema migration。 */
 const POSTGRES_MIGRATIONS = [{
@@ -111,9 +124,13 @@ const POSTGRES_MIGRATIONS = [{
   checksum: INITIAL_SCHEMA_CHECKSUM,
   sql: INITIAL_SCHEMA_SQL,
 }, {
-  version: POSTGRES_SCHEMA_VERSION,
+  version: 2,
   checksum: IDEMPOTENCY_SCHEMA_CHECKSUM,
   sql: IDEMPOTENCY_SCHEMA_SQL,
+}, {
+  version: POSTGRES_SCHEMA_VERSION,
+  checksum: SUBAGENT_SCHEMA_CHECKSUM,
+  sql: SUBAGENT_SCHEMA_SQL,
 }] as const
 
 interface MigrationRow {

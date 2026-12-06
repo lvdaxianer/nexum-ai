@@ -82,6 +82,27 @@ Session-scoped; global Skill registration remains Runtime-scoped, and explicit
 Application is the layer that composes these pieces. Server maps the result to
 Protocol; a UI must not depend on Application's internal composition objects.
 
+## Subagent runtime
+
+Application composes Core's `NexumSubagentCoordinator` and registers the local
+`subagent` and `subagent_fork` tools. A tool returns an activation receipt as
+soon as the child is admitted; Core owns parent/child validation, depth and
+concurrency limits, idempotency, cancellation, and recovery. The child keeps
+its own Session history and event stream. The parent receives only safe
+`subagent.*` summary events, so a ChatSurface never copies the child transcript
+into the parent conversation.
+
+File, SQLite, and PostgreSQL runtime creators wire their corresponding
+Persistence subagent store. Startup recovery scans `starting` and `running`
+entries asynchronously and retries only within the configured recovery budget.
+Children that cannot continue or exhaust the budget become `inactive`; the
+parent Session is not failed. Recovery is best effort and does not delay Server
+readiness.
+
+This preserves the dependency boundary: Schema feeds Core and Protocol, Core
+and Protocol feed Server, and Client/ChatSurface use Protocol APIs without
+depending on Core, stores, or child transcript internals.
+
 ## Choosing a Runtime creator
 
 Use `createEmbeddedRuntime()` for in-process experiments and short-lived tasks,

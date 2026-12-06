@@ -42,6 +42,11 @@ test("default adapter maps Nexum HTTP and SSE operations to the ChatSurface cont
   await adapter.cancelQuestion({ sessionID: "session_001", requestID: "question_001" })
   await adapter.cancelRun("session_001")
   await adapter.continueRun("session_001")
+  await adapter.listSubagents!("session_001")
+  await adapter.getSubagent!({ parentSessionID: "session_001", childSessionID: "child_001" })
+  await adapter.startSubagent!({ parentSessionID: "session_001", kind: "spawn", name: "reviewer", text: "检查代码", mode: "continuable" })
+  await adapter.promptSubagent!({ parentSessionID: "session_001", childSessionID: "child_001", text: "继续" })
+  await adapter.cancelSubagent!({ parentSessionID: "session_001", childSessionID: "child_001" })
 
   expect(history.snapshotID).toBe("snapshot_001")
   expect(state.session.id).toBe("session_001")
@@ -60,10 +65,17 @@ test("default adapter maps Nexum HTTP and SSE operations to the ChatSurface cont
     ["POST", "/api/nexum/session/session_001/question/question_001/cancel"],
     ["POST", "/api/nexum/session/session_001/cancel"],
     ["POST", "/api/experimental/nexum/session/session_001/continue"],
+    ["GET", "/api/experimental/nexum/session/session_001/subagents"],
+    ["GET", "/api/experimental/nexum/session/session_001/subagents/child_001"],
+    ["POST", "/api/experimental/nexum/session/session_001/subagents"],
+    ["POST", "/api/experimental/nexum/session/session_001/subagents/child_001/prompt"],
+    ["POST", "/api/experimental/nexum/session/session_001/subagents/child_001/cancel"],
   ])
   expect(new URL(requests[0]!.url).search).toBe("?before=10&limit=20&snapshot=snapshot_001")
   expect(new URL(requests[2]!.url).search).toBe("?afterSequence=7")
   expect(await requests[7]?.json()).toEqual({ text: "看图", skills: [], attachments: [{ name: "diagram.png", mime: "image/png", base64: "AQID" }] })
+  expect(await requests[15]?.json()).toEqual({ kind: "spawn", name: "reviewer", text: "检查代码", mode: "continuable" })
+  expect(await requests[16]?.json()).toEqual({ text: "继续" })
 })
 
 test("default adapter keeps stable Nexum error details", async () => {
@@ -109,5 +121,12 @@ function responseData(request: Request) {
     }
   }
   if (request.url.includes("/skills")) return []
+  if (request.url.endsWith("/subagents")) return { parentSessionID: "session_001", subagents: [] }
+  if (request.url.includes("/subagents/child_001") && request.url.endsWith("/prompt")) {
+    return { parentSessionID: "session_001", childSessionID: "child_001", name: "reviewer", mode: "continuable", status: "started", executionID: "execution_001", idempotent: false }
+  }
+  if (request.url.includes("/subagents/child_001") && request.url.endsWith("/cancel")) return { childSessionID: "child_001", status: "cancelled" }
+  if (request.url.includes("/subagents/child_001")) return { parentSessionID: "session_001", childSessionID: "child_001", name: "reviewer", mode: "continuable", status: "completed", depth: 1, createdAt: "2026-11-24T00:00:00.000Z", updatedAt: "2026-11-24T00:00:00.000Z" }
+  if (request.url.includes("/subagents")) return { parentSessionID: "session_001", childSessionID: "child_001", name: "reviewer", mode: "continuable", status: "started", executionID: "execution_001", idempotent: false }
   return { status: "accepted" }
 }

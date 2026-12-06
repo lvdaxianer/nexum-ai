@@ -21,6 +21,8 @@ execute a Session, persist data, or render UI.
 | `NexumEvent` | `eventID`, `runID`, `sessionID`, `sequence`, `type`, `data` | Runtime event envelope |
 | `NexumRolePrompt` | `prompt`, `source`, `updatedAt` | Role prompt snapshot |
 | `NexumPermission`, `NexumQuestion` | request ID, Session ID, interaction data | Human-in-the-loop requests |
+| `NexumSubagentCatalogItem`, `NexumSubagentDetail` | parent/child IDs, name, mode, status, depth, safe timing | Parent Session subagent directory |
+| `NexumSubagentEventData` | parent/child IDs, mode/status, execution/run correlation | Caller-safe subagent lifecycle summary |
 
 ## How it is used
 
@@ -46,6 +48,7 @@ use the same event envelope and keep `eventID`, `sessionID`, `sequence`, and
 | `NexumPermissionPolicyRule` | Server, Client, CLI | Policy lookup and management |
 | `NexumCapabilities` | Server, Client, Surfaces | Feature discovery and UI switches |
 | `NexumSkill`, `NexumModelConfig`, `NexumRolePrompt` | Server, Client, Surfaces | Skill, model, and role configuration |
+| `NexumSubagent*` | Core, Server, Client, Chat Surface | Experimental child activation, follow-up, cancellation, and lifecycle display |
 
 Protocol only describes data. Use Client or HTTP/SSE to create Sessions,
 persist messages, and execute the model.

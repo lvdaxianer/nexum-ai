@@ -17,6 +17,7 @@ import {
   createSqliteSkillRegistrationStore,
   createSqliteSessionSkillBindingStore,
   createSqliteSessionToolBindingStore,
+  createSqliteSubagentStore,
 } from "./store.ts"
 import { createSqliteLocaleStore } from "./locale-store.ts"
 
@@ -56,9 +57,10 @@ function composeSqlitePersistence(database: NexumSqliteDatabase, initialLocale: 
     sessionToolBindingStore: createSqliteSessionToolBindingStore(database.database),
     mcpConfigStore: createSqliteMcpServerConfigStore(database.database),
     mcpCredentialStore: createSqliteMcpCredentialStore(database.database),
+    subagentStore: createSqliteSubagentStore(database.database),
     atomicDelete: async (sessionID) => {
       database.transaction(() => {
-        database.database.query("DELETE FROM nexum_record WHERE (namespace IN ('session', 'message') AND record_key = $sessionID) OR (namespace IN ('interaction', 'execution', 'session-tool-binding', 'session-skill-binding') AND (record_key = $sessionID OR json_extract(payload, '$.sessionID') = $sessionID))").run({ $sessionID: sessionID })
+        database.database.query("DELETE FROM nexum_record WHERE (namespace IN ('session', 'message') AND record_key = $sessionID) OR (namespace IN ('interaction', 'execution', 'session-tool-binding', 'session-skill-binding', 'subagent') AND (record_key = $sessionID OR json_extract(payload, '$.sessionID') = $sessionID OR json_extract(payload, '$.parentSessionID') = $sessionID))").run({ $sessionID: sessionID })
         void eventHub.delete(sessionID)
       })
     },

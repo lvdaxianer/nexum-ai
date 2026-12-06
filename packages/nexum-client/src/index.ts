@@ -59,6 +59,12 @@ import {
   type NexumPluginActivationResult,
   type NexumPluginDeactivationResult,
   type NexumPluginDetail,
+  type NexumSubagentCatalogItem,
+  type NexumSubagentDetail,
+  type NexumSubagentActivationResponse,
+  type NexumSubagentStartInput,
+  type NexumSubagentPromptInput,
+  type NexumSubagentCancelResponse,
 } from "@nexum/protocol"
 
 export { NEXUM_DEFAULT_LOCALE, NEXUM_SUPPORTED_LOCALES } from "@nexum/protocol"
@@ -129,6 +135,12 @@ export type {
   NexumPluginActivationResult,
   NexumPluginDeactivationResult,
   NexumPluginDetail,
+  NexumSubagentCatalogItem,
+  NexumSubagentDetail,
+  NexumSubagentActivationResponse,
+  NexumSubagentStartInput,
+  NexumSubagentPromptInput,
+  NexumSubagentCancelResponse,
 } from "@nexum/protocol"
 
 export type { NexumInteractionRecovery } from "@nexum/protocol"
@@ -395,6 +407,44 @@ export const Nexum = {
                   { method: "POST" },
                 ),
             },
+          },
+          subagent: {
+            list: (input: { readonly parentSessionID: string }) =>
+              experimentalRequest<{ readonly parentSessionID: string; readonly subagents: readonly NexumSubagentCatalogItem[] }>(
+                `/session/${encodeURIComponent(input.parentSessionID)}/subagents`,
+              ),
+            detail: (input: { readonly parentSessionID: string; readonly childSessionID: string }) =>
+              experimentalRequest<NexumSubagentDetail>(
+                `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}`,
+              ),
+            start: (input: { readonly parentSessionID: string } & NexumSubagentStartInput) =>
+              experimentalRequest<NexumSubagentActivationResponse>(
+                `/session/${encodeURIComponent(input.parentSessionID)}/subagents`,
+                {
+                  method: "POST",
+                  body: JSON.stringify({
+                    kind: input.kind,
+                    name: input.name,
+                    text: input.text,
+                    ...(input.label === undefined ? {} : { label: input.label }),
+                    ...(input.mode === undefined ? {} : { mode: input.mode }),
+                    ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+                  }),
+                },
+              ),
+            prompt: (input: { readonly parentSessionID: string; readonly childSessionID: string } & NexumSubagentPromptInput) =>
+              experimentalRequest<NexumSubagentActivationResponse>(
+                `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/prompt`,
+                {
+                  method: "POST",
+                  body: JSON.stringify({ text: input.text, ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }) }),
+                },
+              ),
+            cancel: (input: { readonly parentSessionID: string; readonly childSessionID: string }) =>
+              experimentalRequest<NexumSubagentCancelResponse>(
+                `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/cancel`,
+                { method: "POST" },
+              ),
           },
           skill: {
             list: () => request<readonly NexumSkill[]>("/skills"),

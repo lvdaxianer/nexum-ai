@@ -36,6 +36,8 @@ import {
   type NexumSessionSkillBindingStore,
   type NexumSessionToolBinding,
   type NexumSessionToolBindingStore,
+  type NexumSubagentEntry,
+  type NexumSubagentStore,
   type SessionRecord,
   type SessionStore,
 } from "@nexum/core"
@@ -128,6 +130,35 @@ export function createSqliteExecutionStore(database: Database): NexumExecutionSt
       readRecords<NexumExecutionRecord>(database, "execution")
         .filter((record) => record.sessionID === sessionID)
         .forEach((record) => deleteRecord(database, "execution", record.executionID))
+    },
+  }
+}
+
+/** 创建使用 SQLite 记录表保存 parent-child 子代理目录的 Store。 */
+export function createSqliteSubagentStore(database: Database): NexumSubagentStore {
+  return {
+    async list(parentSessionID) {
+      return readRecords<NexumSubagentEntry>(database, "subagent")
+        .filter((entry) => entry.parentSessionID === parentSessionID)
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.childSessionID.localeCompare(right.childSessionID))
+    },
+    async get(childSessionID) {
+      return readRecord<NexumSubagentEntry>(database, "subagent", childSessionID)
+    },
+    async getByIdempotency(parentSessionID, idempotencyKey) {
+      return readRecords<NexumSubagentEntry>(database, "subagent").find(
+        (entry) => entry.parentSessionID === parentSessionID && entry.idempotencyKey === idempotencyKey,
+      )
+    },
+    async save(entry) {
+      writeRecord(database, "subagent", entry.childSessionID, entry)
+    },
+    async update(childSessionID, entry) {
+      if (!readRecord<NexumSubagentEntry>(database, "subagent", childSessionID)) throw new Error("子代理目录项不存在")
+      writeRecord(database, "subagent", childSessionID, entry)
+    },
+    async delete(childSessionID) {
+      deleteRecord(database, "subagent", childSessionID)
     },
   }
 }

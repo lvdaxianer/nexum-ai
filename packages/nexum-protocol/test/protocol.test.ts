@@ -181,6 +181,11 @@ test("publishes typed reasoning events in the protocol contract", () => {
     "run.timeout",
     "run.usage",
     "run.settled",
+    "subagent.started",
+    "subagent.completed",
+    "subagent.failed",
+    "subagent.cancelled",
+    "subagent.inactive",
   ])
 
   const contextEvent: NexumEvent<"run.timeout"> = {

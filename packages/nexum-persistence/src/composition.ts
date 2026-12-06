@@ -17,6 +17,7 @@ import type {
   NexumSkillRegistrationStore,
   NexumSessionSkillBindingStore,
   NexumSessionToolBindingStore,
+  NexumSubagentStore,
   SessionStore,
 } from "@nexum/core"
 import { createFileInteractionStore, createInMemoryInteractionStore } from "./interaction-store.ts"
@@ -40,6 +41,7 @@ import { createFileIdempotencyStore, createInMemoryIdempotencyStore } from "./id
 import { createFileSessionToolBindingStore, createInMemorySessionToolBindingStore } from "./session-tool-binding-store.ts"
 import { createFileSessionSkillBindingStore, createInMemorySessionSkillBindingStore } from "./session-skill-binding-store.ts"
 import { createFileLocaleStore, createInMemoryLocaleStore } from "./locale-store.ts"
+import { createFileSubagentStore, createInMemorySubagentStore } from "./subagent-store.ts"
 
 /** Runtime 需要的完整持久化能力组合。 */
 export interface NexumPersistence {
@@ -59,6 +61,7 @@ export interface NexumPersistence {
   readonly localeStore: NexumLocaleStore
   readonly mcpConfigStore: McpServerConfigStore
   readonly mcpCredentialStore: McpCredentialStore
+  readonly subagentStore: NexumSubagentStore
   readonly atomicDelete?: (sessionID: string) => Promise<void>
 }
 
@@ -81,6 +84,7 @@ export interface FilePersistenceOptions {
   readonly sessionToolBindingFile?: string
   readonly sessionSkillBindingFile?: string
   readonly localeFile?: string
+  readonly subagentFile?: string
   readonly locale?: NexumLocale
 }
 
@@ -124,6 +128,7 @@ export function createFilePersistence(options: FilePersistenceOptions = {}): Nex
     mcpCredentialStore: createFileMcpCredentialStore({
       filePath: options.mcpCredentialFile ?? join(directory, "mcp-credentials.json"),
     }),
+    subagentStore: createFileSubagentStore({ filePath: options.subagentFile ?? join(directory, "subagents.json") }),
   }
 }
 
@@ -153,5 +158,6 @@ export function createMemoryPersistence(options: { readonly locale?: NexumLocale
     localeStore: createInMemoryLocaleStore(options.locale),
     mcpConfigStore: createInMemoryMcpServerConfigStore(),
     mcpCredentialStore: createInMemoryMcpCredentialStore(),
+    subagentStore: createInMemorySubagentStore(),
   }
 }

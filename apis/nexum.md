@@ -155,6 +155,11 @@ supported: create a new Session after changing the global locale.
 | `DELETE` | `/api/nexum/session/{sessionID}/skills/{skillID}` | Disable this Session's Skill binding |
 | `GET` | `/api/experimental/nexum/session/{sessionID}/messages` | Read paginated canonical history |
 | `POST` | `/api/experimental/nexum/session/{sessionID}/fork` | Create an independent Session from canonical history |
+| `GET` | `/api/experimental/nexum/session/{sessionID}/subagents` | List caller-safe child summaries |
+| `POST` | `/api/experimental/nexum/session/{sessionID}/subagents` | Spawn or fork a child Session and return an activation receipt |
+| `GET` | `/api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}` | Read one child summary/detail |
+| `POST` | `/api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}/prompt` | Send a follow-up Prompt to a continuable child |
+| `POST` | `/api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}/cancel` | Request child cancellation |
 
 ### Create
 
@@ -287,6 +292,37 @@ action and refresh the Session list after success.
 `prompt` returns an accepted result before the run finishes. Use SSE and a
 terminal event to determine completion; do not treat the HTTP response as the
 final answer.
+
+## Experimental subagents
+
+Subagents are parent-scoped child Sessions. The start body is JSON with a
+non-empty `name` and `text`; `kind` is `spawn` (default) or `fork`, `mode` is
+`continuable` (default) or `one_shot`, and `label`/`idempotencyKey` are
+optional. The response is immediate and contains `parentSessionID`,
+`childSessionID`, `name`, `mode`, `status: "started"`, `executionID`, and an
+`idempotent` flag. The child continues asynchronously on its own Session.
+
+`prompt` accepts `{ "text": "...", "idempotencyKey": "..." }` and only works
+for a continuable child. `cancel` is idempotent for an already terminal child.
+Use the list/detail routes after reconnect or refresh; they expose status,
+depth, task preview, safe timestamps, elapsed time, failure code, and recovery
+attempt count, but never filesystem paths, credentials, request hashes, or raw
+exceptions.
+
+The parent Session's SSE stream carries `subagent.started`, then one terminal
+`subagent.completed`, `subagent.failed`, `subagent.cancelled`, or
+`subagent.inactive` event. Each event keeps the parent `sessionID` and includes
+safe `parentSessionID`/`childSessionID` correlation plus `eventID`, `sequence`,
+`runID`, `executionID`, and optional `traceId`. Clients must deduplicate by
+`eventID`, reject older `sequence` values, and reconnect using the parent
+cursor. Child transcript events are available only on the child Session's own
+SSE stream.
+
+Common control errors are `NEXUM_SUBAGENT_NOT_FOUND`,
+`NEXUM_SUBAGENT_PARENT_MISMATCH`, `NEXUM_SUBAGENT_BUSY`,
+`NEXUM_SUBAGENT_NOT_CONTINUABLE`, and `NEXUM_SUBAGENT_RECOVERY_EXHAUSTED`.
+They are stable caller-facing codes; internal stack traces and storage details
+are not returned.
 
 ### Prompt request contract
 

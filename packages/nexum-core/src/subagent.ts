@@ -1,0 +1,159 @@
+/**
+ * Nexum Core 的本地子代理领域契约与生命周期辅助函数。
+ *
+ * 该模块只描述可持久化的安全状态和执行端口，不依赖 Protocol、Server 或 UI。
+ *
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-06
+ */
+
+import type { NexumExecutionContext, NexumSessionService, SessionRecord } from "./index.js"
+
+/** 本期支持的本地子代理模式。 */
+export const NEXUM_SUBAGENT_MODES = ["continuable", "one_shot"] as const
+
+/** 本地子代理模式。 */
+export type NexumSubagentMode = (typeof NEXUM_SUBAGENT_MODES)[number]
+
+/** 子代理生命周期状态。 */
+export const NEXUM_SUBAGENT_STATUSES = [
+  "starting",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+  "inactive",
+] as const
+
+/** 子代理生命周期状态。 */
+export type NexumSubagentStatus = (typeof NEXUM_SUBAGENT_STATUSES)[number]
+
+/** 子代理领域错误码。 */
+export type NexumSubagentErrorCode =
+  | "invalid_prompt"
+  | "parent_not_found"
+  | "child_not_found"
+  | "parent_child_mismatch"
+  | "depth_exceeded"
+  | "session_busy"
+  | "idempotency_conflict"
+  | "not_continuable"
+  | "recovery_exhausted"
+  | "invalid_transition"
+
+/** 子代理领域错误，供 Application 映射为公共错误。 */
+export class NexumSubagentError extends Error {
+  /**
+   * 创建一个携带稳定错误码的子代理领域错误。
+   *
+   * @param code 子代理错误码
+   * @param message 面向调用方的安全消息
+   * @param childSessionID 可选的 child Session 标识
+   */
+  constructor(
+    readonly code: NexumSubagentErrorCode,
+    message: string,
+    readonly childSessionID?: string,
+  ) {
+    super(message)
+    this.name = "NexumSubagentError"
+  }
+}
+
+/** 可持久化的直接子代理目录项。 */
+export interface NexumSubagentEntry {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly label?: string
+  readonly taskPreview?: string
+  readonly name: string
+  readonly mode: NexumSubagentMode
+  readonly status: NexumSubagentStatus
+  readonly depth: number
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly startedAt?: string
+  readonly completedAt?: string
+  readonly lastRunID?: string
+  readonly lastExecutionID?: string
+  readonly failureCode?: string
+  readonly idempotencyKey?: string
+  readonly requestHash?: string
+  readonly recoveryAttempts?: number
+}
+
+/** 返回给 Agent Tool 或 Protocol 的 activation 回执。 */
+export interface NexumSubagentActivationReceipt {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly name: string
+  readonly mode: NexumSubagentMode
+  readonly status: "started"
+  readonly executionID: string
+  readonly idempotent: boolean
+}
+
+/** 父 Session 可安全展示的子代理结算摘要。 */
+export interface NexumSubagentSummary {
+  readonly parentSessionID: string
+  readonly childSessionID: string
+  readonly name: string
+  readonly mode: NexumSubagentMode
+  readonly status: Extract<NexumSubagentStatus, "completed" | "failed" | "cancelled" | "inactive">
+  readonly executionID?: string
+  readonly runID?: string
+  readonly elapsedMs?: number
+  readonly failureCode?: string
+  readonly requestId?: string
+  readonly traceId?: string
+  readonly workflowId?: string
+}
+
+/** 子代理持久化查询与更新端口。 */
+export interface NexumSubagentStore {
+  readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
+  readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
+  readonly getByIdempotency: (parentSessionID: string, idempotencyKey: string) => Promise<NexumSubagentEntry | undefined>
+  readonly save: (entry: NexumSubagentEntry) => Promise<void>
+  readonly update: (childSessionID: string, entry: NexumSubagentEntry) => Promise<void>
+  readonly delete: (childSessionID: string) => Promise<void>
+}
+
+/** 子代理实际执行所需的最小 Runner 端口。 */
+export interface NexumSubagentRunner {
+  readonly run: (input: {
+    readonly sessionID: string
+    readonly text: string
+    readonly executionID: string
+  } & NexumExecutionContext) => Promise<SessionRecord>
+  readonly cancel: (sessionID: string) => Promise<SessionRecord>
+  readonly canContinue?: (sessionID: string) => Promise<boolean>
+  readonly continue?: (sessionID: string, context?: NexumExecutionContext) => Promise<SessionRecord>
+  readonly sessions: NexumSessionService
+}
+
+/** 启动一个直接子代理所需的业务输入。 */
+export interface NexumSubagentStartInput extends NexumExecutionContext {
+  readonly parentSessionID: string
+  readonly text: string
+  readonly name: string
+  readonly label?: string
+  readonly mode?: NexumSubagentMode
+  readonly idempotencyKey?: string
+}
+
+/** Core 子代理协调器，对上层暴露异步激活和只读目录查询。 */
+export interface NexumSubagentCoordinator {
+  readonly spawn: (input: NexumSubagentStartInput) => Promise<NexumSubagentActivationReceipt>
+  readonly fork: (input: NexumSubagentStartInput) => Promise<NexumSubagentActivationReceipt>
+  readonly prompt: (input: NexumSubagentStartInput & { readonly childSessionID: string }) => Promise<NexumSubagentActivationReceipt>
+  readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
+  readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
+  readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
+  readonly recover: () => Promise<readonly NexumSubagentEntry[]>
+}
+
+/** 判断子代理是否已经离开可运行状态。 */
+export function isNexumSubagentTerminalStatus(status: NexumSubagentStatus): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled" || status === "inactive"
+}

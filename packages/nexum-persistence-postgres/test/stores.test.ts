@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import type { NexumInteractionRecord, NexumExecutionRecord, SessionRecord } from "@nexum/core"
+import type { NexumInteractionRecord, NexumExecutionRecord, NexumSubagentEntry, SessionRecord } from "@nexum/core"
 import { createPostgresDatabase } from "../src/database.ts"
 import { migratePostgresDatabase } from "../src/migrations.ts"
 import {
@@ -8,6 +8,7 @@ import {
   createPostgresInteractionStore,
   createPostgresMessageStore,
   createPostgresSessionStore,
+  createPostgresSubagentStore,
 } from "../src/stores.ts"
 
 const testDatabaseUrl = process.env.NEXUM_TEST_POSTGRES_URL
@@ -50,6 +51,7 @@ describe("PostgreSQL core stores", () => {
       const messageStore = createPostgresMessageStore(database)
       const interactionStore = await createPostgresInteractionStore(database)
       const executionStore = createPostgresExecutionStore(database)
+      const subagentStore = createPostgresSubagentStore(database)
 
       await sessionStore.save(session)
       expect(await sessionStore.get(sessionID)).toEqual(session)
@@ -73,7 +75,27 @@ describe("PostgreSQL core stores", () => {
       const settled = await executionStore.settle(executionID, "completed")
       expect(settled.status).toBe("completed")
       expect((await executionStore.get(executionID))?.status).toBe("completed")
+
+      const subagent: NexumSubagentEntry = {
+        parentSessionID: sessionID,
+        childSessionID: `${sessionID}-child`,
+        name: "researcher",
+        mode: "continuable",
+        status: "running",
+        depth: 1,
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+        idempotencyKey: "activation_001",
+      }
+      const childSession: SessionRecord = { ...session, sessionID: subagent.childSessionID }
+      await sessionStore.save(childSession)
+      await subagentStore.save(subagent)
+      expect(await subagentStore.getByIdempotency(sessionID, "activation_001")).toEqual(subagent)
+      expect(await subagentStore.list(sessionID)).toEqual([subagent])
+      await subagentStore.update(subagent.childSessionID, { ...subagent, status: "completed" })
+      expect((await subagentStore.get(subagent.childSessionID))?.status).toBe("completed")
     } finally {
+      await database.query((sql) => sql`delete from nexum_session where id = ${`${sessionID}-child`}`)
       await database.query((sql) => sql`delete from nexum_session where id = ${sessionID}`)
       await database.close()
     }

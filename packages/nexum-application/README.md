@@ -28,6 +28,23 @@ Plugin Hook 使用 Session 级扩展上下文作为产品适配边界。创建 S
 
 Application 不负责 UI 和 HTTP 传输。需要服务端时再组合 `nexum-ai/server`，需要客户端时组合 `nexum-ai/client`；持久化实现见 `nexum-ai/persistence/memory`、`nexum-ai/persistence/file` 和 `nexum-ai/persistence/sqlite`。
 
+## 子代理 Runtime
+
+Application 通过 Core 的 `NexumSubagentCoordinator` 组合子代理能力，默认注册
+`subagent` 和 `subagent_fork` 两个本地 Tool。Tool 只负责校验并异步提交
+activation receipt；子代理目录、父子关系、并发限制、幂等键、取消和恢复由
+Core 负责，子代理自己的事件仍写入 child Session，而父 Session 只接收安全的
+`subagent.*` summary event。
+
+`createLocalRuntime`、`createSqliteRuntime` 和 `createPostgresRuntime` 使用对应
+Persistence 的子代理 Store。启动时 Application 会异步扫描 `starting`/`running`
+条目并执行有限次数恢复；不可继续或超过尝试次数的条目会变成 `inactive`，不会
+把父 Session 标记为失败。恢复是 best-effort 的后台动作，不会阻塞 Server 就绪。
+
+依赖方向保持为 Schema → Core/Protocol → Server；Application 只做组合，Client
+和 ChatSurface 通过 Protocol/Client 的 API 操作子代理，不直接依赖 Core、Store
+或 child transcript。
+
 运行约束：`model`、工作目录和敏感能力由宿主提供；生产服务应使用可恢复的文件或 SQLite Persistence，不要把内存状态当作重启恢复方案。
 
 仓库内开发：`bun test --cwd packages/nexum-application`、`bun run --cwd packages/nexum-application typecheck`。

@@ -49,6 +49,9 @@ import {
   type NexumSkillToolProvider,
   type NexumToolCatalogResolver,
   type NexumRuntime,
+  type NexumSubagentCoordinator,
+  type NexumSubagentEntry,
+  type NexumSubagentStore,
   type ModelMessage,
   type ContextCompactionPort,
   type SessionStore,
@@ -65,6 +68,7 @@ import { createNexumToolRegistry } from "./local-tools.ts"
 import { createNexumConfiguredAttachmentInterpreter, createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 import { createNexumSessionTitleGenerator } from "./session-title.ts"
 import { createNexumSessionToolRuntime, type NexumSessionToolRuntime } from "./session-tool-runtime.ts"
+import { createNexumSubagentRuntime } from "./subagent-runtime.ts"
 import {
   createNexumSessionSkillInvocationPort,
   createNexumSessionSkillRuntime,
@@ -137,6 +141,8 @@ export { createNexumToolRegistry } from "./local-tools.ts"
 export { createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 export { createNexumConfiguredAttachmentInterpreter } from "./configured-loop.ts"
 export { createNexumSessionTitleGenerator } from "./session-title.ts"
+export { createNexumSubagentRuntime } from "./subagent-runtime.ts"
+export type { NexumSubagentRuntimeOptions } from "./subagent-runtime.ts"
 export { createNexumEventHub, NexumEventStoreError } from "@nexum/persistence"
 export type { NexumEventHub, NexumEventHubOptions, NexumEventSubscriptionOptions } from "@nexum/persistence"
 
@@ -168,6 +174,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly sessionStore?: SessionStore
   readonly messageStore?: MessageStore
   readonly executionStore?: NexumExecutionStore
+  readonly subagentStore?: NexumSubagentStore
   readonly interactionStore?: NexumInteractionStore
   readonly eventHub?: NexumEventHub
   readonly permissionBroker?: NexumPermissionBroker
@@ -197,6 +204,10 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly pluginRuntime?: NexumPluginRuntime
   readonly pluginInvocation?: NexumPluginInvocationPort
   readonly codingLoop?: NexumCodingLoop
+  readonly subagentCoordinator?: NexumSubagentCoordinator
+  readonly maxSubagentDepth?: number
+  readonly maxSubagentConcurrentChildren?: number
+  readonly maxSubagentRecoveryAttempts?: number
   readonly capabilities?: readonly NexumCapability[]
   readonly persistence?: NexumPersistence
   readonly skillRegistrationStore?: NexumSkillRegistrationStore
@@ -228,6 +239,8 @@ export interface NexumDefaultRuntime extends NexumRuntime {
   readonly mcpConfigStore?: McpServerConfigStore
   readonly persistence: NexumPersistence
   readonly modelSnapshotPort: NexumModelSnapshotPort
+  readonly subagentCoordinator: NexumSubagentCoordinator
+  readonly subagentRecovery: Promise<readonly NexumSubagentEntry[]>
 }
 
 const MCP_OAUTH_REDIRECT_URL = "http://127.0.0.1/oauth/callback"
@@ -293,6 +306,20 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
       })
     },
   }
+  let subagentLoop: NexumCodingLoop | undefined
+  const subagentCoordinator = options.subagentCoordinator ?? createNexumSubagentRuntime({
+    store: options.subagentStore ?? persistence.subagentStore,
+    sessions,
+    messageStore,
+    events: pluginEvents,
+    codingLoop: () => {
+      if (!subagentLoop) throw new Error("子代理 Coding Loop 尚未完成初始化")
+      return subagentLoop
+    },
+    maxDepth: options.maxSubagentDepth,
+    maxConcurrentChildren: options.maxSubagentConcurrentChildren,
+    maxRecoveryAttempts: options.maxSubagentRecoveryAttempts,
+  })
   const sessionSkillRuntime = options.sessionSkillRuntime ?? createNexumSessionSkillRuntime({
     registry: skills,
     store: persistence.sessionSkillBindingStore,
@@ -312,6 +339,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     shellCleanupTimeoutMs: options.shellCleanupTimeoutMs,
     skillRegistry: skills,
     localFunctions,
+    subagent: subagentCoordinator,
     ...(options.mcp ? { mcp: options.mcp } : {}),
     pluginRuntime,
   })
@@ -367,6 +395,10 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
       : tools.ready
     : undefined
   const runtimeLoop = mcpReady ? withMcpReady(loop, mcpReady) : loop
+  subagentLoop = runtimeLoop
+  const subagentRecovery = Promise.resolve()
+    .then(() => subagentCoordinator.recover())
+    .catch(() => [] as readonly NexumSubagentEntry[])
   const baseRuntime = createNexumRuntime({
     sessions,
     loop: runtimeLoop,
@@ -410,6 +442,8 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     modelSnapshotPort,
     ...(mcpReady ? { mcpReady } : {}),
     ...(options.mcpConfigStore ? { mcpConfigStore: options.mcpConfigStore } : {}),
+    subagentCoordinator,
+    subagentRecovery,
   })
 }
 
@@ -440,6 +474,7 @@ export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefa
     mcpConfigFile: options.mcpConfigFile,
     mcpCredentialFile: options.mcpCredentialFile,
     executionFile: options.executionFile,
+    subagentFile: options.subagentFile,
     sessionToolBindingFile: options.sessionToolBindingFile,
     localeFile: options.localeFile,
   })
