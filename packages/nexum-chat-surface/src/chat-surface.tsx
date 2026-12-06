@@ -799,6 +799,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         if (isSubagentResultReadyEvent(event)) {
           const childSessionID = stringValue(eventDataOf(event.data).childSessionID)
           if (childSessionID) void loadSubagentResult(childSessionID, currentLifecycle)
+          eventBatch.push({ event, id, currentLifecycle })
           continue
         }
         if (event.type === "run.usage") {
@@ -2033,6 +2034,13 @@ function subagentReceiptStatus(type: SubagentEventType): ChatStatus {
   return "running"
 }
 
+function subagentResultReceiptStatus(status: string): ChatStatus {
+  if (status === "completed") return "completed"
+  if (status === "failed") return "failed"
+  if (status === "cancelled" || status === "inactive") return "cancelled"
+  return "running"
+}
+
 function childActivityFromEvent(type: string, data: Record<string, unknown>, locale?: string): string | undefined {
   if (type === "permission.requested") return chatSurfaceText(locale, "subagentWaitingPermission")
   if (type === "assistant.text") return compactSummary(stringValue(data.content)) || chatSurfaceText(locale, "outputLive")
@@ -2556,6 +2564,11 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent, locale = 
   if (event.type === "permission.requested") return upsertChatItem(items, { id: `permission:${value("requestID")}`, kind: "execution", title: `${chatSurfaceText(locale, "permissionRequest")} · ${value("action") || chatSurfaceText(locale, "toolCall")}`, content: value("reason") || chatSurfaceText(locale, "waitingPermission"), detail, status: "waiting", localTime: timestamp, eventType: event.type })
   if (event.type === "question.request") return upsertChatItem(items, { id: `question:${value("requestID")}`, kind: "execution", title: chatSurfaceText(locale, "questionRequest"), content: chatSurfaceText(locale, "waitingQuestion"), detail, status: "waiting", localTime: timestamp, eventType: event.type })
   if (event.type === "question.result" || event.type === "question.cancelled") return updateChatItem(items, `question:${value("requestID")}`, { status: event.type === "question.result" ? "completed" : "cancelled", content: event.type === "question.result" ? chatSurfaceText(locale, "questionSubmitted") : chatSurfaceText(locale, "questionCancelled"), localTime: timestamp })
+  if (isSubagentResultReadyEvent(event)) {
+    const childSessionID = value("childSessionID")
+    if (!childSessionID) return items
+    return updateChatItem(items, `subagent:${childSessionID}`, { status: subagentResultReceiptStatus(value("status")), eventType: event.type, localTime: timestamp })
+  }
   if (isSubagentEvent(event)) {
     const childSessionID = value("childSessionID")
     if (event.type === "subagent.closed") return items.filter((item) => item.id !== `subagent:${childSessionID}`)
