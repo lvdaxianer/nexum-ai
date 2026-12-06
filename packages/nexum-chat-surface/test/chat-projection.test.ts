@@ -153,6 +153,28 @@ test("ChatSurface merges pending state without removing an existing user message
   ])
 })
 
+test("ChatSurface stamps snapshot-restored pending items so later events sort after them", () => {
+  const state = {
+    session: { id: "session_001", name: "测试", directory: "/tmp/nexum", status: "idle", mode: "build", createdAt: "2026-11-26T00:00:00.000Z", updatedAt: "2026-11-26T00:00:00.000Z" },
+    canContinue: false,
+    canCancel: false,
+    pendingPermissions: [{ id: "permission_001", sessionID: "session_001", action: "shell", resource: "bun test" }],
+    pendingQuestions: [],
+    lastSequence: 0,
+  } satisfies ChatStateSnapshot
+
+  const merged = mergePendingChatItems([], state)
+  // 无 at 会被 orderChatItems 排到最后，导致运行结束后批准的权限卡片出现在运行完成标记之后
+  expect(typeof merged[0]?.at).toBe("number")
+
+  const settleAt = (merged[0]?.at ?? 0) + 1000
+  const settled = projectChatEvent(merged as ChatItem[], event("run.settled", { result: "completed" }, 9, new Date(settleAt).toISOString()))
+  expect(orderChatItems(settled).map((item) => item.id)).toEqual(["permission:permission_001", "run:run_001:settled"])
+
+  // 重复合并保持首次排序时间戳稳定
+  expect(mergePendingChatItems(merged, state)[0]?.at).toBe(merged[0]?.at)
+})
+
 test("ChatSurface reconciles the optimistic user message with history without duplicating it", () => {
   const prompt = composeChatPrompt("能告诉我文件内容吗", { name: "notes.md", text: "正文" })
   const current = [

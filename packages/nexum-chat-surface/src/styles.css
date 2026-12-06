@@ -1292,6 +1292,9 @@
   max-width: 100%;
   margin: 10px 0;
   border-collapse: collapse;
+  /* 表格不继承正文的 anywhere 断词，避免 application/ 这类词被从中间折断；
+     列宽不够时表格整体横向滚动。 */
+  overflow-wrap: normal;
 }
 
 .nexum-chat-copy thead th {

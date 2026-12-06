@@ -2264,7 +2264,13 @@ function parseChatPrompt(content: string): { readonly text: string; readonly fil
  */
 export function mergePendingChatItems(items: readonly ChatItem[], state: ChatStateSnapshot, locale = "zh-CN"): ChatItem[] {
   const existingIDs = new Set(items.map((item) => item.id))
-  const pending = [...state.pendingPermissions.map((request) => permissionChatItem(request, locale)), ...state.pendingQuestions.map((request) => questionChatItem(request, locale))]
+  // 快照恢复出的待处理交互按合并时刻排序：无 at 会被 orderChatItems 排到最后，
+  // 导致运行结束后批准的权限卡片出现在运行完成标记之后。
+  const at = Date.now()
+  const pending = [
+    ...state.pendingPermissions.map((request) => ({ ...permissionChatItem(request, locale), at })),
+    ...state.pendingQuestions.map((request) => ({ ...questionChatItem(request, locale), at })),
+  ]
   return [...items, ...pending.filter((item) => !existingIDs.has(item.id))]
 }
 
