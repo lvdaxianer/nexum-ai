@@ -57,6 +57,27 @@ test("permission mode loading falls back to the default fetch", async () => {
   }
 })
 
+test("default fetch keeps its global receiver when called through the policy client", async () => {
+  const defaultFetch = globalThis.fetch
+  let receiver: unknown
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    value: function (this: unknown, input: string | URL | Request, init?: RequestInit) {
+      receiver = this
+      if (this !== globalThis) throw new TypeError("Window.fetch receiver is invalid")
+      return Promise.resolve(Response.json({ data: { rules: [] } }))
+    },
+  })
+  const adapter = createChatProtocolAdapter({ baseUrl: "http://127.0.0.1:1" })
+
+  try {
+    await expect(adapter.loadPermissionMode?.("session_001")).resolves.toEqual({ mode: "ask", extraGrants: 0 })
+    expect(receiver).toBe(globalThis)
+  } finally {
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: defaultFetch })
+  }
+})
+
 test("permission policy errors preserve backend messages and missing data diagnostics", async () => {
   const unauthorized = createChatProtocolAdapter({
     fetch: async () => Response.json({ message: "未认证" }, { status: 401 }),
