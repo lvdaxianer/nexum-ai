@@ -239,6 +239,13 @@ test("ChatSurface settles streamed items when a run completes", () => {
   expect(settled.some((item) => item.status === "running" || item.status === "streaming")).toBe(false)
 })
 
+test("ChatSurface removes the optimistic thinking placeholder when a run completes", () => {
+  const thinking = [{ id: "thinking:session_001:optimistic", kind: "status", title: "Agent 思考", content: "模型正在处理", thinking: true, status: "running", localTime: "当前" }] satisfies ChatItem[]
+  const settled = projectChatEvent(thinking, event("run.settled", { result: "completed" }, 3))
+
+  expect(settled.some((item) => item.thinking)).toBe(false)
+})
+
 test.each([
   ["failed", "failed"],
   ["cancelled", "cancelled"],
