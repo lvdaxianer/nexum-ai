@@ -12,6 +12,7 @@ afterEach(async () => {
 test("lists, starts, prompts, and cancels subagents through experimental Protocol routes", async () => {
   const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
   const parent = await sessions.create({ directory: "/tmp/nexum-server", name: "parent" })
+  const otherParent = await sessions.create({ directory: "/tmp/nexum-server", name: "other-parent" })
   const entries = new Map<string, NexumSubagentEntry>()
   const coordinator: NexumSubagentCoordinator = {
     async list(parentSessionID) {
@@ -38,6 +39,14 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
       const updated = { ...entry, status: "cancelled" as const, updatedAt: new Date().toISOString() }
       entries.set(childSessionID, updated)
       return updated
+    },
+    async close(input) {
+      const entry = entries.get(input.childSessionID)!
+      if (entry.parentSessionID !== input.parentSessionID) throw new Error("parent mismatch")
+      if (entry.closedAt) return { parentSessionID: input.parentSessionID, childSessionID: input.childSessionID, status: "closed" as const, closedAt: entry.closedAt, idempotent: true }
+      const updated = { ...entry, updatedAt: new Date().toISOString(), closedAt: new Date().toISOString(), activityState: "closed" as const }
+      entries.set(input.childSessionID, updated)
+      return { parentSessionID: input.parentSessionID, childSessionID: input.childSessionID, status: "closed" as const, closedAt: updated.closedAt, idempotent: false }
     },
     async collect(input) {
       return {
@@ -80,6 +89,17 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
   const cancelled = await fetch(new URL(`${prefix}/child_001/cancel`, server.url), { method: "POST" })
   expect(await cancelled.json()).toMatchObject({ data: { childSessionID: "child_001", status: "cancelled" } })
 
+  const closed = await fetch(new URL(`${prefix}/child_001/close`, server.url), { method: "POST" })
+  expect(closed.status).toBe(200)
+  expect(await closed.json()).toMatchObject({ data: { childSessionID: "child_001", status: "closed", idempotent: false } })
+
+  const closedAgain = await fetch(new URL(`${prefix}/child_001/close`, server.url), { method: "POST" })
+  expect(closedAgain.status).toBe(200)
+  expect(await closedAgain.json()).toMatchObject({ data: { childSessionID: "child_001", status: "closed", idempotent: true } })
+
+  const mismatch = await fetch(new URL(`/api/experimental/nexum/session/${otherParent.sessionID}/subagents/child_001/close`, server.url), { method: "POST" })
+  expect(mismatch.status).toBe(404)
+
   const result = await fetch(new URL(`${prefix}/child_001/result`, server.url))
   expect(result.status).toBe(200)
   expect(await result.json()).toMatchObject({ data: { childSessionID: "child_001", status: "completed", version: 1 } })
@@ -96,9 +116,9 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
   expect(permissionReply.status).toBe(200)
   expect(await permissionReply.json()).toMatchObject({ data: { childSessionID: "child_001", requestID: "permission_001", status: "approved" } })
 
-  const mismatch = await fetch(new URL(`${prefix}/unknown-child`, server.url))
-  expect(mismatch.status).toBe(404)
-  expect(await mismatch.json()).toMatchObject({ errorCode: "NEXUM_SUBAGENT_NOT_FOUND" })
+  const unknown = await fetch(new URL(`${prefix}/unknown-child`, server.url))
+  expect(unknown.status).toBe(404)
+  expect(await unknown.json()).toMatchObject({ errorCode: "NEXUM_SUBAGENT_NOT_FOUND" })
 })
 
 function createEntry(parentSessionID: string, childSessionID: string, name: string, text: string): NexumSubagentEntry {

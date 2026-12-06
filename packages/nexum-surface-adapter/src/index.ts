@@ -14,6 +14,7 @@ import type {
   NexumSessionSkill,
   NexumSubagentActivationResponse,
   NexumSubagentCancelResponse,
+  NexumSubagentCloseResponse,
   NexumSubagentCatalogItem,
   NexumSubagentDetail,
   NexumSubagentPromptInput,
@@ -49,6 +50,7 @@ export const CHAT_PROTOCOL_METHODS = [
   "startSubagent",
   "promptSubagent",
   "cancelSubagent",
+  "closeSubagent",
   "getSubagentResult",
   "listSubagentPermissions",
   "replySubagentPermission",
@@ -187,6 +189,7 @@ export interface ChatProtocolAdapter {
   promptSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID } & ChatSubagentPromptInput): Promise<NexumSubagentActivationResponse>
   /** 请求停止子代理。 */
   cancelSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID }): Promise<NexumSubagentCancelResponse>
+  closeSubagent?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID }): Promise<NexumSubagentCloseResponse>
   /** 读取已经持久化的最终结果；不会订阅或拼接 child 的完整消息流。 */
   getSubagentResult?(input: { readonly parentSessionID: ChatSessionID; readonly childSessionID: ChatSessionID }): Promise<ChatSubagentResult>
   /** 读取 child 当前等待用户决策的权限请求。 */
@@ -285,6 +288,7 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     startSubagent: (input) => readData(client.experimental.nexum.subagent.start(input)),
     promptSubagent: (input) => readData(client.experimental.nexum.subagent.prompt(input)),
     cancelSubagent: (input) => readData(client.experimental.nexum.subagent.cancel(input)),
+    closeSubagent: (input) => readData(client.experimental.nexum.subagent.close(input)),
     getSubagentResult: (input) => readData(client.experimental.nexum.subagent.result(input)),
     listSubagentPermissions: (input) => readData(client.experimental.nexum.subagent.permissions.list(input)),
     replySubagentPermission: async (input) => {

@@ -23,6 +23,8 @@ export interface NexumSubagentRuntimeOptions {
   readonly maxDepth?: number
   readonly maxConcurrentChildren?: number
   readonly maxRecoveryAttempts?: number
+  readonly responseWindowMs?: number
+  readonly maxMissedAttempts?: number
 }
 
 /** 组合 Core coordinator，并把实际模型执行延迟到 Coding Loop 完成创建后。 */
@@ -34,11 +36,14 @@ export function createNexumSubagentRuntime(options: NexumSubagentRuntimeOptions)
     maxDepth: options.maxDepth,
     maxConcurrentChildren: options.maxConcurrentChildren,
     maxRecoveryAttempts: options.maxRecoveryAttempts,
+    responseWindowMs: options.responseWindowMs,
+    maxMissedAttempts: options.maxMissedAttempts,
     ...(options.permission ? { permissions: options.permission } : {}),
     runner: {
       sessions: options.sessions,
       run: (input) => options.codingLoop().run(input),
       cancel: (sessionID) => options.codingLoop().cancel(sessionID),
+      close: (sessionID) => options.codingLoop().cancel(sessionID),
       canContinue: async (sessionID) => {
         const canContinue = options.codingLoop().canContinue
         return canContinue ? canContinue(sessionID) : false

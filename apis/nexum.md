@@ -160,6 +160,7 @@ supported: create a new Session after changing the global locale.
 | `GET` | `/api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}` | Read one child summary/detail |
 | `POST` | `/api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}/prompt` | Send a follow-up Prompt to a continuable child |
 | `POST` | `/api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}/cancel` | Request child cancellation |
+| `POST` | `/api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}/close` | Release a terminal child runtime while retaining its history |
 
 ### Create
 
@@ -304,23 +305,96 @@ optional. The response is immediate and contains `parentSessionID`,
 
 `prompt` accepts `{ "text": "...", "idempotencyKey": "..." }` and only works
 for a continuable child. `cancel` is idempotent for an already terminal child.
+`close` is parent-scoped and only accepts a terminal child. It is idempotent,
+releases the child runtime, and does not delete the child Session, result, or
+child event history. One-shot children are closed automatically after their
+result is settled; clients may still call this endpoint safely after that.
 Use the list/detail routes after reconnect or refresh; they expose status,
 depth, task preview, safe timestamps, elapsed time, failure code, and recovery
-attempt count, but never filesystem paths, credentials, request hashes, or raw
-exceptions.
+attempt count, watchdog activity state, and close timestamp, but never
+filesystem paths, credentials, request hashes, or raw exceptions.
 
 The parent Session's SSE stream carries `subagent.started`, then one terminal
 `subagent.completed`, `subagent.failed`, `subagent.cancelled`, or
-`subagent.inactive` event. Each event keeps the parent `sessionID` and includes
+`subagent.inactive` event. During execution it may additionally carry
+`subagent.heartbeat`, `subagent.progress`, and `subagent.fallback.started`.
+Closing emits `subagent.close.requested` followed by `subagent.closed`. Each
+event keeps the parent `sessionID` and includes
 safe `parentSessionID`/`childSessionID` correlation plus `eventID`, `sequence`,
-`runID`, `executionID`, and optional `traceId`. Clients must deduplicate by
+`runID`, `executionID`, `executionEpoch`, and optional `traceId`. Progress
+events expose `activityState` (`active`, `waiting_permission`,
+`waiting_response`, `fallback`, or `closed`), `attempt`, `missedAttempts`, and
+`lastEventAt`. Clients must deduplicate by
 `eventID`, reject older `sequence` values, and reconnect using the parent
 cursor. Child transcript events are available only on the child Session's own
 SSE stream.
 
+### Close a terminal child
+
+#### Request
+
+```http
+POST /api/experimental/nexum/session/{sessionID}/subagents/{childSessionID}/close
+Accept: application/json
+```
+
+Path parameters are both required strings: `{sessionID}` is the parent Session
+and `{childSessionID}` must belong to that parent. The request body, cookies,
+authentication header, and idempotency key are not applicable. Loopback access
+may be anonymous; non-loopback access follows the Server Bearer-token policy.
+
+#### Success response
+
+```json
+{
+  "data": {
+    "parentSessionID": "session_parent",
+    "childSessionID": "session_child",
+    "status": "closed",
+    "closedAt": "2026-12-07T10:00:00.000Z",
+    "idempotent": false
+  },
+  "meta": { "traceId": "trace_subagent_close" }
+}
+```
+
+`idempotent` is `true` when the child was already closed. The response has
+`Content-Type: application/json` and does not set cookies.
+
+#### Errors
+
+| HTTP status | Error code | Trigger and caller action |
+| --- | --- | --- |
+| `404` | `NEXUM_SESSION_NOT_FOUND` | Parent Session does not exist; stop or create the parent first |
+| `404` | `NEXUM_SUBAGENT_PARENT_MISMATCH` | Child is absent or belongs to another parent; do not retry with that parent |
+| `409` | `NEXUM_SUBAGENT_INVALID_TRANSITION` | Child is still starting/running; wait for a terminal event |
+| `503` | `NEXUM_SUBAGENT_NOT_CONFIGURED` | Runtime close capability is unavailable; retry only after configuration is fixed |
+| `500` | `NEXUM_SUBAGENT_FAILED` | Unexpected server-side failure; use `traceId` for diagnosis |
+
+Errors use the normal Nexum JSON envelope, for example:
+
+```json
+{
+  "errorCode": "NEXUM_SUBAGENT_INVALID_TRANSITION",
+  "message": "子代理尚未进入终态，不能关闭",
+  "meta": { "traceId": "trace_subagent_close" }
+}
+```
+
+#### Complete example
+
+```bash
+curl --request POST \
+  'http://127.0.0.1:4097/api/experimental/nexum/session/session_parent/subagents/session_child/close' \
+  --header 'Accept: application/json' \
+  --header 'Authorization: Bearer <ACCESS_TOKEN>'
+```
+
 Common control errors are `NEXUM_SUBAGENT_NOT_FOUND`,
 `NEXUM_SUBAGENT_PARENT_MISMATCH`, `NEXUM_SUBAGENT_BUSY`,
 `NEXUM_SUBAGENT_NOT_CONTINUABLE`, and `NEXUM_SUBAGENT_RECOVERY_EXHAUSTED`.
+Watchdog and close errors are `NEXUM_SUBAGENT_NO_RESPONSE` and
+`NEXUM_SUBAGENT_INVALID_TRANSITION`.
 They are stable caller-facing codes; internal stack traces and storage details
 are not returned.
 

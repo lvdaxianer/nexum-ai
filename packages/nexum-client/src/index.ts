@@ -65,6 +65,7 @@ import {
   type NexumSubagentStartInput,
   type NexumSubagentPromptInput,
   type NexumSubagentCancelResponse,
+  type NexumSubagentCloseResponse,
   type NexumSubagentResult,
   type NexumSubagentPermissionRequest,
   type NexumSubagentPermissionDecision,
@@ -144,6 +145,7 @@ export type {
   NexumSubagentStartInput,
   NexumSubagentPromptInput,
   NexumSubagentCancelResponse,
+  NexumSubagentCloseResponse,
   NexumSubagentResult,
   NexumSubagentPermissionRequest,
   NexumSubagentPermissionDecision,
@@ -456,6 +458,11 @@ export const Nexum = {
             cancel: (input: { readonly parentSessionID: string; readonly childSessionID: string }) =>
               experimentalRequest<NexumSubagentCancelResponse>(
                 `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/cancel`,
+                { method: "POST" },
+              ),
+            close: (input: { readonly parentSessionID: string; readonly childSessionID: string }) =>
+              experimentalRequest<NexumSubagentCloseResponse>(
+                `/session/${encodeURIComponent(input.parentSessionID)}/subagents/${encodeURIComponent(input.childSessionID)}/close`,
                 { method: "POST" },
               ),
             result: (input: { readonly parentSessionID: string; readonly childSessionID: string }) =>

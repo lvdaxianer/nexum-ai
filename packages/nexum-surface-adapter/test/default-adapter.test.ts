@@ -47,6 +47,7 @@ test("default adapter maps Nexum HTTP and SSE operations to the ChatSurface cont
   await adapter.startSubagent!({ parentSessionID: "session_001", kind: "spawn", name: "reviewer", text: "检查代码", mode: "continuable" })
   await adapter.promptSubagent!({ parentSessionID: "session_001", childSessionID: "child_001", text: "继续" })
   await adapter.cancelSubagent!({ parentSessionID: "session_001", childSessionID: "child_001" })
+  await adapter.closeSubagent!({ parentSessionID: "session_001", childSessionID: "child_001" })
 
   expect(history.snapshotID).toBe("snapshot_001")
   expect(state.session.id).toBe("session_001")
@@ -70,6 +71,7 @@ test("default adapter maps Nexum HTTP and SSE operations to the ChatSurface cont
     ["POST", "/api/experimental/nexum/session/session_001/subagents"],
     ["POST", "/api/experimental/nexum/session/session_001/subagents/child_001/prompt"],
     ["POST", "/api/experimental/nexum/session/session_001/subagents/child_001/cancel"],
+    ["POST", "/api/experimental/nexum/session/session_001/subagents/child_001/close"],
   ])
   expect(new URL(requests[0]!.url).search).toBe("?before=10&limit=20&snapshot=snapshot_001")
   expect(new URL(requests[2]!.url).search).toBe("?afterSequence=7")

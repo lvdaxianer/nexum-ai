@@ -208,6 +208,8 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly maxSubagentDepth?: number
   readonly maxSubagentConcurrentChildren?: number
   readonly maxSubagentRecoveryAttempts?: number
+  readonly subagentResponseWindowMs?: number
+  readonly subagentMaxMissedAttempts?: number
   readonly capabilities?: readonly NexumCapability[]
   readonly persistence?: NexumPersistence
   readonly skillRegistrationStore?: NexumSkillRegistrationStore
@@ -320,6 +322,8 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     maxDepth: options.maxSubagentDepth,
     maxConcurrentChildren: options.maxSubagentConcurrentChildren,
     maxRecoveryAttempts: options.maxSubagentRecoveryAttempts,
+    responseWindowMs: options.subagentResponseWindowMs,
+    maxMissedAttempts: options.subagentMaxMissedAttempts,
   })
   const sessionSkillRuntime = options.sessionSkillRuntime ?? createNexumSessionSkillRuntime({
     registry: skills,

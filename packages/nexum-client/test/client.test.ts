@@ -147,12 +147,14 @@ test("uses the experimental subagent catalog and control endpoints", async () =>
   await client.experimental.nexum.subagent.start({ parentSessionID: "parent_001", kind: "spawn", name: "worker", text: "inspect" })
   await client.experimental.nexum.subagent.prompt({ parentSessionID: "parent_001", childSessionID: "child_001", text: "continue" })
   await client.experimental.nexum.subagent.cancel({ parentSessionID: "parent_001", childSessionID: "child_001" })
+  await client.experimental.nexum.subagent.close({ parentSessionID: "parent_001", childSessionID: "child_001" })
 
   expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
     "GET /api/experimental/nexum/session/parent_001/subagents",
     "POST /api/experimental/nexum/session/parent_001/subagents",
     "POST /api/experimental/nexum/session/parent_001/subagents/child_001/prompt",
     "POST /api/experimental/nexum/session/parent_001/subagents/child_001/cancel",
+    "POST /api/experimental/nexum/session/parent_001/subagents/child_001/close",
   ])
   expect(await requests[1]?.json()).toMatchObject({ kind: "spawn", name: "worker", text: "inspect" })
 })

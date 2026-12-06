@@ -374,6 +374,50 @@ test("ChatSurface retires completed one-shot subagents from the active catalog",
   expect(retainVisibleSubagents(items).map((item) => item.childSessionID)).toEqual(["child_running", "child_followup"])
 })
 
+test("ChatSurface projects watchdog activity and removes a closed one-shot child", () => {
+  const started = projectSubagentEvent([], event("subagent.started", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "researcher",
+    mode: "one_shot",
+    status: "running",
+    depth: 1,
+  }, 1))
+  const waiting = projectSubagentEvent(started, event("subagent.progress", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "researcher",
+    mode: "one_shot",
+    status: "running",
+    depth: 1,
+    activityState: "waiting_response",
+    attempt: 4,
+    missedAttempts: 4,
+  }, 2))
+  expect(waiting[0]).toMatchObject({ activityState: "waiting_response", attempt: 4, missedAttempts: 4 })
+  const fallback = projectSubagentEvent(waiting, event("subagent.fallback.started", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "researcher",
+    mode: "one_shot",
+    status: "running",
+    depth: 1,
+    activityState: "fallback",
+    missedAttempts: 10,
+  }, 3))
+  expect(fallback[0]).toMatchObject({ status: "running", activityState: "fallback", missedAttempts: 10 })
+  const closed = projectSubagentEvent(fallback, event("subagent.closed", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "researcher",
+    mode: "one_shot",
+    status: "closed",
+    depth: 1,
+    activityState: "closed",
+  }, 4))
+  expect(closed).toEqual([])
+})
+
 test("ChatSurface projects subagent lifecycle into an inline chat receipt", () => {
   const started = projectChatEvent([], event("subagent.started", {
     parentSessionID: "session_001",

@@ -98,6 +98,57 @@ test("relays child permissions to the parent and replies through the parent-chil
   expect(events.some((event) => event.type === "subagent.permission.resolved")).toBe(true)
 })
 
+test("pauses the response watchdog while a child permission is pending", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const events: RuntimeEvent[] = []
+  let observe: ((request: { readonly id: string; readonly sessionID: string; readonly action: string; readonly resource: string }) => void | Promise<void>) | undefined
+  let releaseChild!: () => void
+  const childGate = new Promise<void>((resolve) => { releaseChild = resolve })
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    responseWindowMs: 1,
+    maxMissedAttempts: 2,
+    events: {
+      publish: async (event) => { events.push(event) },
+      lastSequence: () => 0,
+    },
+    permissions: {
+      observe(listener) {
+        observe = listener
+        return () => undefined
+      },
+      list: async () => [{ id: "permission_wait", sessionID: childSessionID, action: "shell", resource: "pwd" }],
+      reply: async (input) => input.decision,
+    },
+    runner: {
+      sessions,
+      async run(input) {
+        await observe?.({ id: "permission_wait", sessionID: input.sessionID, action: "shell", resource: "pwd" })
+        await childGate
+        await sessions.setStatus(input.sessionID, "running")
+        await sessions.setStatus(input.sessionID, "completed")
+        return (await sessions.get(input.sessionID))!
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  let childSessionID = ""
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "inspect" })
+  childSessionID = receipt.childSessionID
+  await waitForEvent(events, "subagent.permission.requested")
+  await new Promise((resolve) => setTimeout(resolve, 8))
+  expect((await coordinator.get(childSessionID))?.status).toBe("running")
+  expect((await coordinator.get(childSessionID))?.activityState).toBe("waiting_permission")
+  expect(events.some((event) => event.type === "subagent.failed")).toBe(false)
+  await coordinator.replyPermission({ parentSessionID: parent.sessionID, childSessionID, requestID: "permission_wait", decision: "allow_once" })
+  releaseChild()
+  await expect(coordinator.collect({ parentSessionID: parent.sessionID, childSessionID, wait: true })).resolves.toMatchObject({ status: "completed" })
+})
+
 test("waits for an active child before returning its final result", async () => {
   const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
   const store = createInMemorySubagentStore()
@@ -293,12 +344,142 @@ test("resets the response watchdog when child activity advances", async () => {
   expect(events.some((event) => event.type === "subagent.heartbeat")).toBe(true)
 })
 
+test("closes one-shot children after terminal completion and keeps the result history", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const events: RuntimeEvent[] = []
+  let closeCount = 0
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    events: { publish: async (event) => { events.push(event) } },
+    runner: {
+      sessions,
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        await sessions.setStatus(input.sessionID, "completed")
+        return (await sessions.get(input.sessionID))!
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+      async close(sessionID) {
+        closeCount += 1
+        return (await sessions.get(sessionID))!
+      },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "inspect", mode: "one_shot" })
+  await waitForClosed(store, receipt.childSessionID)
+  const entry = await coordinator.get(receipt.childSessionID)
+  expect(entry).toMatchObject({ status: "completed", activityState: "closed" })
+  expect(entry?.closedAt).toBeString()
+  expect(closeCount).toBe(1)
+  expect(events.map((event) => event.type)).toEqual([
+    "subagent.started",
+    "subagent.completed",
+    "subagent.result.ready",
+    "subagent.close.requested",
+    "subagent.closed",
+  ])
+  const result = await coordinator.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })
+  expect(result.status).toBe("completed")
+  await expect(coordinator.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })).resolves.toEqual(result)
+  await expect(coordinator.close?.({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })).resolves.toMatchObject({ idempotent: true })
+  expect(closeCount).toBe(1)
+})
+
+test("one-shot close persists when the runner cannot cancel an already completed child", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const coordinator = createNexumSubagentCoordinator({
+    store: createInMemorySubagentStore(),
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        await sessions.setStatus(input.sessionID, "completed")
+        return (await sessions.get(input.sessionID))!
+      },
+      async cancel(sessionID) {
+        return (await sessions.get(sessionID))!
+      },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const receipt = await coordinator.spawn({
+    parentSessionID: parent.sessionID,
+    name: "completed-child",
+    text: "finish",
+    mode: "one_shot",
+  })
+  const result = await coordinator.collect({
+    parentSessionID: parent.sessionID,
+    childSessionID: receipt.childSessionID,
+    wait: true,
+  })
+
+  expect(result.status).toBe("completed")
+  expect((await coordinator.get(receipt.childSessionID))?.activityState).toBe("closed")
+})
+
+test("rejects a close from a different parent and ignores a late child result", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const events: RuntimeEvent[] = []
+  let childSessionID = ""
+  let releaseChild!: () => void
+  const childGate = new Promise<void>((resolve) => { releaseChild = resolve })
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    responseWindowMs: 1,
+    maxMissedAttempts: 2,
+    events: {
+      publish: async (event) => { events.push(event) },
+      lastSequence: () => 0,
+    },
+    runner: {
+      sessions,
+      async run(input) {
+        await childGate
+        await sessions.setStatus(input.sessionID, "running")
+        await sessions.setStatus(input.sessionID, "completed")
+        return (await sessions.get(input.sessionID))!
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+      async close(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const otherParent = await sessions.create({ directory: "/tmp/nexum-other-parent", name: "other-parent" })
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "inspect", mode: "one_shot" })
+  childSessionID = receipt.childSessionID
+  await expect(coordinator.close?.({ parentSessionID: otherParent.sessionID, childSessionID })).rejects.toMatchObject({ code: "parent_child_mismatch" })
+  const result = await coordinator.collect({ parentSessionID: parent.sessionID, childSessionID, wait: true })
+  expect(result).toMatchObject({ status: "failed", failureCode: "no_response_after_10_attempts" })
+  releaseChild()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(events.filter((event) => event.type === "subagent.failed")).toHaveLength(1)
+  expect((await coordinator.get(childSessionID))?.result).toEqual(result)
+})
+
 async function waitForStatus(store: { get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined> }, childSessionID: string, status: NexumSubagentEntry["status"]): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if ((await store.get(childSessionID))?.status === status) return
     await new Promise((resolve) => setTimeout(resolve, 1))
   }
   throw new Error(`子代理未进入 ${status}`)
+}
+
+async function waitForClosed(store: { get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined> }, childSessionID: string): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if ((await store.get(childSessionID))?.closedAt) return
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  throw new Error("子代理未关闭")
 }
 
 async function waitForEvent(events: readonly RuntimeEvent[], type: string): Promise<void> {

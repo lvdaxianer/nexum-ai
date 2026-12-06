@@ -22,6 +22,7 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
     "startSubagent",
     "promptSubagent",
     "cancelSubagent",
+    "closeSubagent",
     "getSubagentResult",
     "listSubagentPermissions",
     "replySubagentPermission",
@@ -91,6 +92,7 @@ test("ChatProtocolAdapter exposes the complete chat protocol boundary", () => {
       idempotent: false,
     }),
     cancelSubagent: async () => ({ childSessionID: "child-001", status: "cancelled" }),
+    closeSubagent: async () => ({ parentSessionID: "session-001", childSessionID: "child-001", status: "closed", closedAt: "2026-11-24T00:00:02.000Z", idempotent: false }),
     getSubagentResult: async () => ({
       resultID: "child-001:execution-001",
       parentSessionID: "session-001",

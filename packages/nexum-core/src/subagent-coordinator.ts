@@ -11,6 +11,7 @@ import type {
   NexumExecutionContext,
   PermissionRequestSnapshot,
   NexumSubagentActivationReceipt,
+  NexumSubagentCloseReceipt,
   NexumSubagentCoordinator,
   NexumSubagentEntry,
   NexumSubagentErrorCode,
@@ -293,6 +294,31 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     return await finalizeEntry(entry, entry.lastExecutionID ?? randomUUID(), "inactive", failureCode, undefined, {})
   }
 
+  async function closeSubagent(input: { readonly parentSessionID: string; readonly childSessionID: string }): Promise<NexumSubagentCloseReceipt> {
+    const entry = await requireChild(input.parentSessionID, input.childSessionID)
+    if (entry.closedAt) return {
+      parentSessionID: entry.parentSessionID,
+      childSessionID: entry.childSessionID,
+      status: "closed",
+      closedAt: entry.closedAt,
+      idempotent: true,
+    }
+    if (!isNexumSubagentTerminalStatus(entry.status)) throw subagentError("invalid_transition", "子代理尚未进入终态，不能关闭", entry.childSessionID)
+    await publishLifecycle("subagent.close.requested", entry, {})
+    if (options.runner.close) await options.runner.close(entry.childSessionID).then(() => undefined, () => undefined)
+    const closedAt = new Date().toISOString()
+    const closed: NexumSubagentEntry = { ...entry, updatedAt: closedAt, closedAt, activityState: "closed" }
+    await options.store.update(entry.childSessionID, closed)
+    await publishClosed(closed)
+    return {
+      parentSessionID: closed.parentSessionID,
+      childSessionID: closed.childSessionID,
+      status: "closed",
+      closedAt,
+      idempotent: false,
+    }
+  }
+
   async function publishLifecycle(type: string, entry: NexumSubagentEntry, context: NexumExecutionContext): Promise<void> {
     const sequence = await nextSequence(entry.parentSessionID)
     await options.events.publish({
@@ -322,6 +348,35 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         ...(entry.lastEventAt ? { lastEventAt: entry.lastEventAt } : {}),
         ...(entry.activityState ? { activityState: entry.activityState } : {}),
         ...(entry.closedAt ? { closedAt: entry.closedAt } : {}),
+      },
+    })
+  }
+
+  async function publishClosed(entry: NexumSubagentEntry): Promise<void> {
+    const sequence = await nextSequence(entry.parentSessionID)
+    await options.events.publish({
+      type: "subagent.closed",
+      sessionID: entry.parentSessionID,
+      sequence,
+      requestId: entry.requestId,
+      data: {
+        childSessionID: entry.childSessionID,
+        parentSessionID: entry.parentSessionID,
+        name: entry.name,
+        mode: entry.mode,
+        status: "closed",
+        depth: entry.depth,
+        ...(entry.label ? { label: entry.label } : {}),
+        ...(entry.taskPreview ? { taskPreview: entry.taskPreview } : {}),
+        ...(entry.lastExecutionID ? { executionID: entry.lastExecutionID } : {}),
+        ...(entry.failureCode ? { failureCode: entry.failureCode } : {}),
+        ...(entry.result?.resultID ? { resultID: entry.result.resultID } : {}),
+        ...(entry.executionEpoch === undefined ? {} : { executionEpoch: entry.executionEpoch }),
+        ...(entry.attempt === undefined ? {} : { attempt: entry.attempt }),
+        ...(entry.missedAttempts === undefined ? {} : { missedAttempts: entry.missedAttempts }),
+        ...(entry.lastEventAt ? { lastEventAt: entry.lastEventAt } : {}),
+        activityState: "closed",
+        closedAt: entry.closedAt,
       },
     })
   }
@@ -380,9 +435,16 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       ...(failureCode ? { failureCode } : { failureCode: undefined }),
       result,
     }
+    pendingPermissions.delete(current.childSessionID)
     await options.store.update(current.childSessionID, settled)
     await publishLifecycle(`subagent.${status}`, settled, context)
     await publishResultReady(settled, context)
+    if (settled.mode === "one_shot") {
+      await closeSubagent({ parentSessionID: settled.parentSessionID, childSessionID: settled.childSessionID })
+      const closed = await options.store.get(settled.childSessionID)
+      resolveResultWaiters(closed?.result ?? result)
+      return closed ?? settled
+    }
     resolveResultWaiters(result)
     return settled
   }
@@ -503,9 +565,13 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       await options.runner.cancel(childSessionID)
       return await finalizeEntry(entry, entry.lastExecutionID ?? randomUUID(), "cancelled", "cancelled", undefined, {})
     },
+    close: closeSubagent,
     async collect(input) {
       const entry = await requireChild(input.parentSessionID, input.childSessionID)
-      if (entry.result) return entry.result
+      if (entry.result) {
+        if (entry.mode === "one_shot") await closeSubagent({ parentSessionID: input.parentSessionID, childSessionID: input.childSessionID })
+        return entry.result
+      }
       if (input.wait && (entry.status === "starting" || entry.status === "running")) return waitForResult(entry.childSessionID, input.signal)
       throw subagentError("result_pending", "子代理最终结果尚未就绪", input.childSessionID)
     },

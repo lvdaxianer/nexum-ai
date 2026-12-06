@@ -1913,7 +1913,7 @@ function AgentItemBody(props: { readonly item: ChatItem; readonly locale?: strin
   </Switch>
 }
 
-type SubagentEventType = "subagent.started" | "subagent.completed" | "subagent.failed" | "subagent.cancelled" | "subagent.inactive"
+type SubagentEventType = "subagent.started" | "subagent.completed" | "subagent.failed" | "subagent.cancelled" | "subagent.inactive" | "subagent.heartbeat" | "subagent.progress" | "subagent.fallback.started" | "subagent.close.requested" | "subagent.closed"
 
 const AGENT_TURN_KINDS: ReadonlySet<ChatItemKind> = new Set(["reasoning", "execution", "assistant", "subagent"])
 
@@ -1942,9 +1942,16 @@ export function projectSubagentEvent(items: readonly ChatSubagentCatalogItem[], 
   const parentSessionID = stringValue(data.parentSessionID)
   const name = stringValue(data.name)
   const mode = subagentMode(data.mode)
-  if (!childSessionID || !parentSessionID || !name || !mode) return [...items]
-  const status = subagentStatusFromEvent(event.type)
+  if (!childSessionID) return [...items]
+  if (event.type === "subagent.closed") {
+    const existing = items.find((item) => item.childSessionID === childSessionID)
+    if (!existing || existing.mode === "one_shot") return items.filter((item) => item.childSessionID !== childSessionID)
+    return [...items]
+  }
+  if (!parentSessionID || !name || !mode) return [...items]
   const existing = items.find((item) => item.childSessionID === childSessionID)
+  const status = subagentStatusFromEvent(event.type, existing?.status ?? "running")
+  const activityState = subagentActivityState(data.activityState)
   const next: ChatSubagentCatalogItem = {
     ...(existing ?? {}),
     parentSessionID,
@@ -1959,6 +1966,12 @@ export function projectSubagentEvent(items: readonly ChatSubagentCatalogItem[], 
     ...(stringValue(data.executionID) ? { lastExecutionID: stringValue(data.executionID) } : {}),
     ...(stringValue(data.runID) ? { lastRunID: stringValue(data.runID) } : {}),
     ...(stringValue(data.failureCode) ? { failureCode: stringValue(data.failureCode) } : {}),
+    ...(activityState ? { activityState } : {}),
+    ...(typeof data.executionEpoch === "number" ? { executionEpoch: data.executionEpoch } : {}),
+    ...(typeof data.attempt === "number" ? { attempt: data.attempt } : {}),
+    ...(typeof data.missedAttempts === "number" ? { missedAttempts: data.missedAttempts } : {}),
+    ...(stringValue(data.lastEventAt) ? { lastEventAt: stringValue(data.lastEventAt) } : {}),
+    ...(stringValue(data.closedAt) ? { closedAt: stringValue(data.closedAt) } : {}),
     ...(typeof data.elapsedMs === "number" ? { elapsedMs: data.elapsedMs } : {}),
   }
   if (!existing) return [...items, next]
@@ -1984,19 +1997,20 @@ export function retainVisibleSubagents(items: readonly ChatSubagentCatalogItem[]
 }
 
 function isSubagentEvent(event: NexumEvent): event is NexumEvent<SubagentEventType> {
-  return event.type === "subagent.started" || event.type === "subagent.completed" || event.type === "subagent.failed" || event.type === "subagent.cancelled" || event.type === "subagent.inactive"
+  return event.type === "subagent.started" || event.type === "subagent.completed" || event.type === "subagent.failed" || event.type === "subagent.cancelled" || event.type === "subagent.inactive" || event.type === "subagent.heartbeat" || event.type === "subagent.progress" || event.type === "subagent.fallback.started" || event.type === "subagent.close.requested" || event.type === "subagent.closed"
 }
 
 function isSubagentResultReadyEvent(event: NexumEvent): event is NexumEvent<"subagent.result.ready"> {
   return event.type === "subagent.result.ready"
 }
 
-function subagentStatusFromEvent(type: SubagentEventType): ChatSubagentCatalogItem["status"] {
+function subagentStatusFromEvent(type: SubagentEventType, fallback: ChatSubagentCatalogItem["status"] = "running"): ChatSubagentCatalogItem["status"] {
   if (type === "subagent.started") return "running"
   if (type === "subagent.completed") return "completed"
   if (type === "subagent.failed") return "failed"
   if (type === "subagent.cancelled") return "cancelled"
-  return "inactive"
+  if (type === "subagent.inactive") return "inactive"
+  return fallback
 }
 
 /** 消息流内联 receipt 复用 ChatStatus 词表：inactive 视为已停止。 */
@@ -2079,6 +2093,10 @@ function numberValue(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback
 }
 
+function subagentActivityState(value: unknown): ChatSubagentCatalogItem["activityState"] | undefined {
+  return value === "active" || value === "waiting_permission" || value === "waiting_response" || value === "fallback" || value === "closed" ? value : undefined
+}
+
 function subagentNotice(type: SubagentEventType, locale?: string): string {
   const key: Record<SubagentEventType, ChatSurfaceCopyKey> = {
     "subagent.started": "subagentStarted",
@@ -2086,6 +2104,11 @@ function subagentNotice(type: SubagentEventType, locale?: string): string {
     "subagent.failed": "subagentFailed",
     "subagent.cancelled": "subagentCancelled",
     "subagent.inactive": "subagentInactive",
+    "subagent.heartbeat": "subagentStarted",
+    "subagent.progress": "subagentStarted",
+    "subagent.fallback.started": "subagentFallback",
+    "subagent.close.requested": "subagentClosed",
+    "subagent.closed": "subagentClosed",
   }
   return chatSurfaceText(locale, key[type])
 }
@@ -2129,7 +2152,7 @@ function SubagentPanel(props: {
                     <strong>{item.label || item.name}</strong>
                     <span>{props.results[item.childSessionID]?.summary ? item.taskPreview || item.name : props.activity[item.childSessionID] || item.taskPreview || item.name}</span>
                   </button>
-                  <span class="nexum-chat-subagent-status">{waitingPermission() ? chatSurfaceText(props.locale, "subagentWaitingPermission") : subagentStatusLabel(item.status, props.locale)}</span>
+                  <span class="nexum-chat-subagent-status">{waitingPermission() ? chatSurfaceText(props.locale, "subagentWaitingPermission") : subagentDisplayLabel(item, props.locale)}</span>
                   <Show when={item.elapsedMs !== undefined}>
                     <small>{chatSurfaceText(props.locale, "subagentElapsed", { value: formatElapsed(item.elapsedMs ?? 0) })}</small>
                   </Show>
@@ -2214,7 +2237,7 @@ function SubagentRail(props: {
                 <strong>{item.label || item.name}</strong>
                 <span>{props.results[item.childSessionID]?.summary ? item.taskPreview || item.name : props.activity[item.childSessionID] || item.taskPreview || item.name}</span>
               </span>
-              <span class="nexum-chat-subagent-rail-meta">{item.elapsedMs !== undefined && item.status !== "running" ? formatElapsed(item.elapsedMs) : subagentStatusLabel(item.status, props.locale)}</span>
+              <span class="nexum-chat-subagent-rail-meta">{item.elapsedMs !== undefined && item.status !== "running" ? formatElapsed(item.elapsedMs) : subagentDisplayLabel(item, props.locale)}</span>
             </button>
           )}</For>
         </div>
@@ -2241,7 +2264,7 @@ function SubagentLiveDrawer(props: {
           <div class="nexum-chat-subagent-drawer-header">
             <span class={`nexum-chat-subagent-rail-dot status-${item().status}`} aria-hidden="true" />
             <strong>{item().label || item().name}</strong>
-            <em class={`status-${item().status}`}>{subagentStatusLabel(item().status, props.locale)}</em>
+            <em class={`status-${item().status}`}>{subagentDisplayLabel(item(), props.locale)}</em>
             <button type="button" class="nexum-chat-subagent-drawer-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
           </div>
           <SubagentLiveTail entries={props.entries} locale={props.locale} />
@@ -2300,6 +2323,14 @@ function subagentStatusLabel(status: ChatSubagentCatalogItem["status"], locale?:
     inactive: "subagentInactive",
   }
   return chatSurfaceText(locale, key[status])
+}
+
+function subagentDisplayLabel(item: ChatSubagentCatalogItem, locale?: string): string {
+  if (item.activityState === "waiting_permission") return chatSurfaceText(locale, "subagentWaitingPermission")
+  if (item.activityState === "waiting_response") return chatSurfaceText(locale, "subagentWaitingResponse", { missed: item.missedAttempts ?? 0 })
+  if (item.activityState === "fallback") return chatSurfaceText(locale, "subagentFallback")
+  if (item.activityState === "closed") return chatSurfaceText(locale, "subagentClosed")
+  return subagentStatusLabel(item.status, locale)
 }
 
 function formatElapsed(value: number): string {
