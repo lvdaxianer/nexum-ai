@@ -1,4 +1,5 @@
 import postgres, { type Sql, type TransactionSql } from "postgres"
+import { NexumSessionError } from "@nexum/core"
 import { NexumPostgresPersistenceError } from "./errors.ts"
 
 type PostgresSql = Sql
@@ -98,6 +99,7 @@ async function runTransaction<T>(
 ): Promise<T> {
   ensureOpen(state)
   const result = await withTimeout(() => sql.begin(operation), values.transactionTimeoutMs, "transaction_timeout").catch((error) => {
+    if (error instanceof NexumSessionError) throw error
     throw mapPostgresError("transaction_failed", "PostgreSQL transaction failed", error)
   })
   return result as T
