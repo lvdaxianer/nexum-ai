@@ -1,5 +1,5 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import type { JSX } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createRenderEffect, createSignal, onCleanup } from "solid-js"
+import type { Accessor, JSX } from "solid-js"
 import { ChatProtocolError, createChatProtocolAdapter } from "./index"
 import type {
   ChatAgentMode,
@@ -432,6 +432,12 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [fileError, setFileError] = createSignal("")
 
   let conversationBody: HTMLDivElement | undefined
+  /** 程序性滚动标记：程序化设置 scrollTop 触发的 scroll 事件不参与 followTail 判定，
+      否则 content-visibility 的估算高度修正会把「距底距离」算大，误判为用户离开底部。 */
+  let programmaticScroll = false
+  /** 最近一次用户滚动意图（滚轮/触摸/滚动条拖拽）的时间：只有用户意图窗口内的
+      scroll 事件才允许改变 followTail，浏览器 scroll anchoring 等被动调整不会打断跟随。 */
+  let userScrollIntentAt = 0
   let fileInput: HTMLInputElement | undefined
   let streamController: AbortController | undefined
   let sessionPromptTextarea: HTMLTextAreaElement | undefined
@@ -459,12 +465,61 @@ export function ChatSurface(props: ChatSurfaceProps) {
     },
   )
   const tailScrollBatch = createFrameBatch(() => {
-    if (followTail() && conversationBody) conversationBody.scrollTop = conversationBody.scrollHeight
+    if (!followTail() || !conversationBody) return
+    scrollToTail()
   })
+
+  function scrollToTail() {
+    if (!conversationBody) return
+    setScrollTopProgrammatically(conversationBody.scrollHeight)
+    // content-visibility 的估算高度会在底部条目物化后修正 scrollHeight，下一帧再对齐一次。
+    requestAnimationFrame(() => {
+      if (followTail() && conversationBody) setScrollTopProgrammatically(conversationBody.scrollHeight)
+    })
+  }
+
+  function setScrollTopProgrammatically(value: number) {
+    if (!conversationBody) return
+    // 已在底部时不写入：避免与浏览器 scroll anchoring 形成互相纠正的振荡（页面抖动）。
+    if (conversationBody.scrollHeight - conversationBody.scrollTop - conversationBody.clientHeight < 2) return
+    programmaticScroll = true
+    conversationBody.scrollTop = value
+    // 滚动事件在下一帧渲染前派发；帧末清除标记，避免残留吞掉用户的滚动。
+    requestAnimationFrame(() => { programmaticScroll = false })
+  }
 
   const inputLocked = createMemo(() => ["running", "retrying", "awaiting permission", "awaiting question"].includes(status()))
   const orderedChatItems = createMemo(() => orderChatItems(chatItems()))
-  const agentTurnStarts = createMemo(() => turnStartIDs(orderedChatItems()))
+  // 内容不变时返回上一次的 Set：流式增量不该让每一行的 turnStart 判定都重跑。
+  const agentTurnStarts = createMemo((previous: ReadonlySet<string>) => {
+    const next = turnStartIDs(orderedChatItems())
+    if (previous.size === next.size && [...next].every((id) => previous.has(id))) return previous
+    return next
+  }, new Set<string>())
+  /**
+   * 消息流的稳定行：每个条目 id 对应身份固定的行对象，内容更新经行内信号下发。
+   * <For> 按引用复用行，流式增量只更新文本节点，不再整棵重建条目 DOM（闪烁根源）。
+   */
+  const streamRowMap = new Map<string, { readonly id: string; readonly item: Accessor<ChatItem>; readonly set: (item: ChatItem) => void }>()
+  const streamRows = createMemo(() => orderedChatItems().map((item) => {
+    const existing = streamRowMap.get(item.id)
+    if (existing) return existing
+    const [get, set] = createSignal(item)
+    const row = { id: item.id, item: get, set }
+    streamRowMap.set(item.id, row)
+    return row
+  }))
+  createRenderEffect(() => {
+    const items = orderedChatItems()
+    const seen = new Set<string>()
+    for (const item of items) {
+      seen.add(item.id)
+      streamRowMap.get(item.id)?.set(item)
+    }
+    for (const id of streamRowMap.keys()) {
+      if (!seen.has(id)) streamRowMap.delete(id)
+    }
+  })
   const sessionPromptDirty = createMemo(() => sessionPromptDraft() !== sessionPrompt())
   const skillSuggestions = createMemo(() => {
     if (suggestionsDismissed()) return []
@@ -1023,6 +1078,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setStatus(id ? "idle" : "no session")
     setChatItems([])
     renderedItemIDs.clear()
+    streamRowMap.clear()
     setTokenUsage({ prompt: 0, completion: 0, calls: 0 })
     setContextTokens(undefined)
     setPermissionMode(undefined)
@@ -1464,14 +1520,24 @@ export function ChatSurface(props: ChatSurfaceProps) {
   }
 
   function handleScroll(element: HTMLDivElement) {
+    if (programmaticScroll) {
+      programmaticScroll = false
+      return
+    }
+    // 无用户滚动意图的 scroll 事件来自 scroll anchoring 或内容物化，不改变跟随状态。
+    if (Date.now() - userScrollIntentAt > 600) return
     setFollowTail(element.scrollHeight - element.scrollTop - element.clientHeight < 96)
     if (element.scrollTop <= 96 && historyHasMore() && !historyLoading()) void loadEarlierHistory(element)
+  }
+
+  function markUserScrollIntent() {
+    userScrollIntentAt = Date.now()
   }
 
   /** 回到最新消息：跳到底部并恢复生成时的自动跟随。 */
   function jumpToBottom() {
     setFollowTail(true)
-    if (conversationBody) conversationBody.scrollTop = conversationBody.scrollHeight
+    scrollToTail()
   }
 
   createEffect(() => {
@@ -1482,6 +1548,18 @@ export function ChatSurface(props: ChatSurfaceProps) {
     chatItems()
     tailScrollBatch.push(undefined)
   })
+
+  /** 消息流内容高度变化的兜底跟随：子代理活动行、离屏条目物化等不经过 chatItems
+      的高度变化，靠 ResizeObserver 感知并重新对齐底部。 */
+  let streamResizeObserver: ResizeObserver | undefined
+  function observeStream(element: HTMLDivElement) {
+    streamResizeObserver?.disconnect()
+    streamResizeObserver = new ResizeObserver(() => {
+      if (followTail()) tailScrollBatch.push(undefined)
+    })
+    streamResizeObserver.observe(element)
+  }
+  onCleanup(() => streamResizeObserver?.disconnect())
 
   return (
     <section
@@ -1613,14 +1691,22 @@ export function ChatSurface(props: ChatSurfaceProps) {
         onPermission={(childSessionID, requestID, decision) => void replySubagentPermission(childSessionID, requestID, decision)}
       />
       <div class="nexum-chat-body-wrap">
-        <div class="nexum-chat-body conversation-body" ref={(element) => (conversationBody = element)} onScroll={(event) => handleScroll(event.currentTarget)}>
-          <div class="nexum-chat-stream" role="log" aria-live="polite">
+        <div
+          class="nexum-chat-body conversation-body"
+          ref={(element) => (conversationBody = element)}
+          onScroll={(event) => handleScroll(event.currentTarget)}
+          onWheel={markUserScrollIntent}
+          onTouchMove={markUserScrollIntent}
+          onPointerDown={(event) => { if (event.target === event.currentTarget) markUserScrollIntent() }}
+          onKeyDown={(event) => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) markUserScrollIntent() }}
+        >
+          <div class="nexum-chat-stream" role="log" aria-live="polite" ref={observeStream}>
             <Show when={historyLoading()}><div class="nexum-chat-load-status" role="status">{copy("loadingChat")}</div></Show>
             <Show when={historyError()}>
               <div class="nexum-chat-error" role="alert"><span>{historyError()}</span><button type="button" onClick={() => void initialize(props.sessionID, lifecycle)}>{copy("retry")}</button></div>
             </Show>
             <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? copy("sessionReady") : copy("waitingSession")}</strong><p>{props.sessionID ? copy("sessionReadyHint") : copy("waitingSessionHint")}</p></div>}>
-              <For each={orderedChatItems()}>{(item) => <ChatItemView item={item} isNew={markItemNew(item.id)} locale={locale()} turnStart={agentTurnStarts().has(item.id)} subagentActivity={item.subagentID ? subagentActivity()[item.subagentID] : undefined} onOpenSubagent={(childSessionID) => void openSubagent(childSessionID)} />}</For>
+              <For each={streamRows()}>{(row) => <ChatItemView item={row.item()} isNew={markItemNew(row.id)} locale={locale()} turnStart={agentTurnStarts().has(row.id)} subagentActivity={row.item().subagentID ? subagentActivity()[row.item().subagentID ?? ""] : undefined} onOpenSubagent={(childSessionID) => void openSubagent(childSessionID)} />}</For>
             </Show>
           </div>
         </div>
@@ -2312,7 +2398,7 @@ function SubagentLiveTail(props: { readonly entries: readonly ChatSubagentActivi
   })
   onCleanup(() => scrollBatch.clear())
   return (
-    <div class="nexum-chat-subagent-live-body" ref={(element) => (body = element)}>
+    <div class="nexum-chat-subagent-live-body" ref={(element) => { body = element; element.scrollTop = element.scrollHeight }}>
       <Show when={props.entries.length > 0} fallback={<p class="nexum-chat-subagent-live-empty">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
         <For each={props.entries}>{(entry) => (
           <div class={`nexum-chat-subagent-live-entry kind-${entry.kind}`}>
@@ -2398,7 +2484,9 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
       <div class="nexum-chat-reasoning-fold" classList={{ "is-open": open() }}>
         <div class="nexum-chat-reasoning-fold-inner">
           <Show when={chars() > 0} fallback={<div class="reasoning-copy reasoning-empty-copy">{chatSurfaceText(props.locale, "thinkingEmpty")}</div>}>
-            <div class="reasoning-copy" ref={(element) => (copyElement = element)}>{props.item.content}</div>
+            {/* 流式增量会重挂载节点：ref 里同步钉到底部，首帧就渲染底部内容，
+                避免「先画顶部、下一帧再跳到底部」的抖动。 */}
+            <div class="reasoning-copy" ref={(element) => { copyElement = element; element.scrollTop = element.scrollHeight }}>{props.item.content}</div>
           </Show>
         </div>
       </div>
