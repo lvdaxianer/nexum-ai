@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test"
+
+test("子代理点击后打开只读完整会话弹框", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
+  const styles = await Bun.file(`${import.meta.dir}/../src/styles.css`).text()
+
+  expect(source).toContain("function SubagentTranscriptModal")
+  expect(source).toContain("loadSubagentTranscript")
+  expect(source).toContain('role="dialog"')
+  expect(source).toContain("nexum-chat-subagent-transcript-modal")
+  expect(source).toContain("nexum-chat-subagent-transcript-readonly")
+  expect(styles).toMatch(/\.nexum-chat-subagent-transcript-modal\s*\{[^}]*position:\s*fixed;/s)
+  expect(styles).toMatch(/\.nexum-chat-subagent-transcript-entry\.is-agent\s*\{[^}]*background:\s*transparent;/s)
+  expect(styles).toMatch(/\.nexum-chat-subagent-transcript-entry\.is-user\s*\{[^}]*justify-content:\s*flex-end;/s)
+})
+
+test("子代理会话弹框不包含输入框和发送入口", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
+  const modal = source.slice(source.indexOf("function SubagentTranscriptModal"), source.indexOf("function subagentStatusLabel"))
+
+  expect(modal).toContain("nexum-chat-subagent-transcript-readonly")
+  expect(modal).not.toContain("textarea")
+  expect(modal).not.toContain("nexum-chat-composer")
+  expect(modal).not.toContain("sendMessage")
+})

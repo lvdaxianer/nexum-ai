@@ -1,34 +1,32 @@
 import { expect, test } from "bun:test"
 
-test("子代理实时工作台复用主 Agent 层级并提供滚动恢复入口", async () => {
+test("子代理弹框展示完整 transcript 并提供滚动恢复入口", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
-  const drawer = source.slice(source.indexOf("function SubagentLiveDrawer"), source.indexOf("/** 实时消息尾巴"))
-  const liveTail = source.slice(source.indexOf("function SubagentLiveTail"), source.indexOf("function subagentLiveIcon"))
+  const modal = source.slice(source.indexOf("function SubagentTranscriptModal"), source.indexOf("function subagentStatusLabel"))
 
-  expect(drawer).toContain("subagentLiveActivity")
-  expect(drawer).toContain("taskPreview")
-  expect(drawer).toContain("props.entries")
-  expect(drawer).toContain("subagentOpenFull")
-  expect(liveTail).toContain("onScroll")
-  expect(liveTail).toContain("subagentNewActivity")
-  expect(liveTail).toContain("scrollToBottom")
+  expect(modal).toContain("nexum-chat-subagent-transcript-readonly")
+  expect(modal).toContain("props.items")
+  expect(modal).toContain('role="dialog"')
+  expect(modal).toContain('aria-modal="true"')
+  expect(modal).toContain("onScroll")
+  expect(modal).toContain("subagentNewActivity")
 })
 
-test("子代理实时工作台保留权限区和完整会话入口", async () => {
+test("子代理弹框保留权限决定区", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
-  const drawer = source.slice(source.indexOf("function SubagentLiveDrawer"), source.indexOf("/** 实时消息尾巴"))
+  const modal = source.slice(source.indexOf("function SubagentTranscriptModal"), source.indexOf("function subagentStatusLabel"))
 
-  expect(drawer).toContain("nexum-chat-subagent-permission")
-  expect(drawer).toContain("nexum-chat-subagent-live-footer")
-  expect(drawer).toContain("onOpenFull")
+  expect(modal).toContain("nexum-chat-subagent-transcript-permissions")
+  expect(modal).toContain("onPermission")
+  expect(modal).toContain('"subagentAllowOnce"')
+  expect(modal).toContain('"subagentDeny"')
 })
 
-test("子代理抽屉提供 Codex 风格的结构化层级和固定动作区", async () => {
+test("右侧子代理列表使用选中态打开 transcript", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
-  const drawer = source.slice(source.indexOf("function SubagentLiveDrawer"), source.indexOf("/** 实时消息尾巴"))
+  const rail = source.slice(source.indexOf("function SubagentRail"), source.indexOf("function SubagentTranscriptModal"))
 
-  expect(drawer).toContain("nexum-chat-subagent-drawer-header-main")
-  expect(drawer).toContain("nexum-chat-subagent-drawer-header-side")
-  expect(drawer).toContain("subagentActivityCount")
-  expect(drawer).toContain("nexum-chat-subagent-drawer-footer-actions")
+  expect(rail).toContain("onToggleLive")
+  expect(rail).toContain("nexum-chat-subagent-rail-item")
+  expect(rail).toContain('"is-active"')
 })

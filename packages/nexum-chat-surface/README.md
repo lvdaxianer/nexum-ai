@@ -49,7 +49,7 @@ export function ChatPanel(props: { sessionID: string; apiBaseUrl: string }) {
 
 组件负责历史消息、实时事件、流式输出、Permission、Question、取消/继续和 Skill 展示；Session 创建、模型配置、权限策略和宿主能力仍由应用控制。它通过 `nexum-ai/surface-adapter` 消费协议，不直接依赖 Core 或 Server。
 
-父 Session 派生子代理时，组件用两种方式展示。消息流中按事件时序插入一张内联 receipt 卡片，显示名称、任务预览、运行状态和耗时；后续 `subagent.*` 事件原地更新同一张卡片到终态，点击卡片可通过 `onOpenSubagent` 打开 child Session。子代理目录在宽容器（≥720px）中显示为右侧栏，窄容器中显示为消息区顶部面板；点击列表项会展开该子代理的实时消息尾巴（思考、工具调用、输出摘要，每个子代理最多保留最近 20 条），宽屏为锚定弹框、窄屏为行内手风琴，支持 Esc、点击外部或关闭按钮收起，弹框内可直接停止运行中的子代理，完整 transcript 仍通过"打开完整会话"进入 child Session 视图。嵌套子代理按深度缩进。组件只消费父 Session 的 `subagent.*` summary 事件和 child Session 的观察流，child transcript 不会混入父消息流。子代理能力依赖 Adapter 的可选操作 `listSubagents`、`getSubagent`、`promptSubagent` 和 `cancelSubagent`；未提供时面板不显示。
+父 Session 派生子代理时，组件用两种方式展示。消息流中按事件时序插入一张内联 receipt 卡片，显示名称、任务预览、运行状态和耗时；后续 `subagent.*` 事件原地更新同一张卡片到终态。子代理目录在宽容器（≥720px）中显示为右侧栏，窄容器中显示为消息区顶部面板；点击任一列表项会打开居中的只读 child Session transcript modal，加载该 child 的完整历史并继续接收实时事件。modal 只有标题、状态、关闭操作和交互过程，没有输入框、发送入口或概要尾巴；用户任务右对齐，子代理回答、思考、工具调用和工具结果左对齐，执行过程保持 Codex 风格的无卡片背景平面。支持 Esc、点击外部或关闭按钮收起，待审批权限仍在 modal 底部提供决定按钮。嵌套子代理按深度缩进。组件只消费父 Session 的 `subagent.*` summary 事件和 child Session 的观察流，child transcript 不会混入父消息流。子代理能力依赖 Adapter 的可选操作 `listSubagents`、`getSubagent`、`promptSubagent` 和 `cancelSubagent`；未提供时面板不显示。
 
 Skill 只有在用户从候选列表中选中后才会被附加。输入框里手动输入的 `@skill` 只是普通文本，不会触发 Skill 激活；普通文本中的说明、示例和 Markdown 也不会被误标记。自定义 Adapter 应将选中的结构化引用随 Prompt 发送：
 
