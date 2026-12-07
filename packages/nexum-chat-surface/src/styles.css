@@ -820,26 +820,61 @@
   border-bottom: 1px solid var(--nexum-chat-border);
 }
 
-.nexum-chat-subagent-drawer-header strong {
+.nexum-chat-subagent-drawer-identity {
   flex: 1;
   min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.nexum-chat-subagent-drawer-identity strong {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.nexum-chat-subagent-drawer-header em {
+.nexum-chat-subagent-drawer-identity > span:last-child {
+  overflow: hidden;
+  color: var(--nexum-chat-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-drawer-kicker {
+  color: var(--nexum-chat-accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.nexum-chat-subagent-drawer-meta {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  min-width: 72px;
+}
+
+.nexum-chat-subagent-drawer-meta em {
   color: var(--nexum-chat-muted);
   font-size: 12px;
   font-style: normal;
   white-space: nowrap;
 }
 
-.nexum-chat-subagent-drawer-header em.status-running { color: var(--nexum-chat-accent); }
-.nexum-chat-subagent-drawer-header em.status-completed { color: var(--nexum-chat-success); }
-.nexum-chat-subagent-drawer-header em.status-failed,
-.nexum-chat-subagent-drawer-header em.status-inactive { color: var(--nexum-chat-danger); }
+.nexum-chat-subagent-drawer-meta small,
+.nexum-chat-subagent-drawer-meta > span {
+  color: var(--nexum-chat-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-drawer-meta em.status-running { color: var(--nexum-chat-accent); }
+.nexum-chat-subagent-drawer-meta em.status-completed { color: var(--nexum-chat-success); }
+.nexum-chat-subagent-drawer-meta em.status-failed,
+.nexum-chat-subagent-drawer-meta em.status-inactive { color: var(--nexum-chat-danger); }
 
 .nexum-chat-subagent-drawer-close {
   display: grid;
@@ -859,11 +894,21 @@
   color: var(--nexum-chat-text);
 }
 
+.nexum-chat-subagent-drawer .nexum-chat-subagent-live-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
 .nexum-chat-subagent-drawer .nexum-chat-subagent-live-body {
   max-height: none;
 }
 
 /* 实时消息尾巴（弹框与手风琴共用） */
+
+.nexum-chat-subagent-live-wrap {
+  position: relative;
+  min-height: 0;
+}
 
 .nexum-chat-subagent-live-body {
   display: flex;
@@ -906,6 +951,7 @@
 }
 
 .nexum-chat-subagent-live-entry.kind-tool .nexum-chat-subagent-live-icon { color: var(--nexum-chat-accent); }
+.nexum-chat-subagent-live-entry.kind-model .nexum-chat-subagent-live-icon { color: var(--nexum-chat-accent); }
 .nexum-chat-subagent-live-entry.kind-ok .nexum-chat-subagent-live-icon { color: var(--nexum-chat-success); }
 .nexum-chat-subagent-live-entry.kind-fail .nexum-chat-subagent-live-icon { color: var(--nexum-chat-danger); }
 .nexum-chat-subagent-live-entry.kind-text .nexum-chat-subagent-live-icon { color: var(--nexum-chat-text); }
@@ -960,6 +1006,25 @@
   text-decoration: underline;
 }
 
+.nexum-chat-subagent-live-new {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  z-index: 1;
+  padding: 5px 10px;
+  border: 1px solid var(--nexum-chat-accent);
+  border-radius: 999px;
+  background: var(--nexum-chat-bg);
+  box-shadow: 0 4px 14px var(--nexum-chat-shadow-soft);
+  color: var(--nexum-chat-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nexum-chat-subagent-live-new:hover {
+  background: var(--nexum-chat-accent-soft);
+}
+
 /* 窄屏手风琴展开 */
 
 .nexum-chat-subagent-live-inline {
@@ -969,6 +1034,10 @@
 }
 
 .nexum-chat-subagent-live-inline .nexum-chat-subagent-live-body {
+  max-height: 180px;
+}
+
+.nexum-chat-subagent-live-inline .nexum-chat-subagent-live-wrap {
   max-height: 180px;
 }
 
