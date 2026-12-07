@@ -233,11 +233,19 @@ test("ChatSurface records reasoning timing across the streaming lifecycle", () =
 test("ChatSurface settles streamed items when a run completes", () => {
   const attempted = projectChatEvent([], event("model.attempt", { attempt: 1, maxRetries: 0 }, 1))
   const streamed = projectChatEvent(attempted, event("assistant.text", { content: "完成" }, 2))
-  const settled = projectChatEvent(streamed, event("run.settled", { result: "completed" }, 3))
+  const withSubagent = projectChatEvent(streamed, event("subagent.started", {
+    parentSessionID: "session_001",
+    childSessionID: "child_001",
+    name: "scanner",
+    mode: "continuable",
+    taskPreview: "扫描工作目录",
+  }, 3))
+  const settled = projectChatEvent(withSubagent, event("run.settled", { result: "completed" }, 4))
 
   expect(settled.find((item) => item.id === "model.attempt:run_001")?.status).toBe("completed")
   expect(settled.find((item) => item.kind === "assistant")?.status).toBe("completed")
   expect(settled.some((item) => item.status === "running" || item.status === "streaming")).toBe(false)
+  expect(settled.some((item) => item.kind === "subagent")).toBe(false)
 })
 
 test("ChatSurface removes the optimistic thinking placeholder when a run completes", () => {

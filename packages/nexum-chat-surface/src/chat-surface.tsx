@@ -2736,7 +2736,7 @@ function closeReasoning(items: ChatItem[], runID: string, occurredAt?: string): 
  */
 function settleRunItems(items: ChatItem[], runID: string, result: "completed" | "failed" | "cancelled", occurredAt?: string): ChatItem[] {
   return items
-    .filter((item) => !item.thinking)
+    .filter((item) => !item.thinking && item.kind !== "subagent")
     .map((item) => {
       if (item.kind === "reasoning" && item.id.startsWith(`reasoning:${runID}:`)) {
         const elapsedMs = item.startedAt ? Math.max(0, new Date(occurredAt ?? Date.now()).getTime() - new Date(item.startedAt).getTime()) : undefined
