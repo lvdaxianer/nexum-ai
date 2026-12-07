@@ -2439,7 +2439,7 @@ function SubagentTranscriptModal(props: {
     <Show when={props.item}>
       {(item) => (
         <div class="nexum-chat-subagent-transcript-modal" role="presentation" onClick={closeOnBackdrop} data-subagent-live>
-          <section class="nexum-chat-subagent-transcript-dialog nexum-chat-subagent-transcript-readonly" role="dialog" aria-modal="true" aria-label={item().label || item().name} data-subagent-live>
+          <section class="nexum-chat-subagent-transcript-drawer nexum-chat-subagent-transcript-readonly" role="dialog" aria-modal="true" aria-label={item().label || item().name} data-subagent-live>
             <header class="nexum-chat-subagent-transcript-header">
               <div>
                 <h2>{item().label || item().name}</h2>

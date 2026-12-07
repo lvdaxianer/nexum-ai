@@ -779,28 +779,45 @@
   font-size: var(--nexum-chat-fs-meta);
 }
 
-/* 子代理完整会话：只读 modal，正文沿用主聊天的平面交互流。 */
+/* 子代理完整会话：只读右侧抽屉，正文沿用主聊天的平面交互流。 */
 .nexum-chat-subagent-transcript-modal {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 30;
-  display: grid;
-  padding: 24px;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
   background: color-mix(in srgb, #0f172a 24%, transparent);
-  place-items: center;
 }
 
-.nexum-chat-subagent-transcript-dialog {
-  position: relative;
+.nexum-chat-subagent-transcript-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
-  width: min(900px, 100%);
-  max-height: min(820px, calc(100vh - 48px));
+  width: min(620px, 100%);
+  height: 100%;
+  max-height: 100%;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--nexum-chat-border);
-  border-radius: 18px;
+  border-left: 1px solid var(--nexum-chat-border);
+  border-radius: 18px 0 0 18px;
   background: var(--nexum-chat-bg);
-  box-shadow: 0 24px 80px color-mix(in srgb, #0f172a 22%, transparent);
+  box-shadow: -18px 0 44px color-mix(in srgb, #0f172a 22%, transparent);
+  animation: nexum-chat-subagent-drawer-in 0.22s ease both;
+}
+
+@keyframes nexum-chat-subagent-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .nexum-chat-subagent-transcript-header {
@@ -973,14 +990,10 @@
 }
 
 @container (max-width: 720px) {
-  .nexum-chat-subagent-transcript-modal {
-    padding: 0;
-  }
-
-  .nexum-chat-subagent-transcript-dialog {
+  .nexum-chat-subagent-transcript-drawer {
     width: 100%;
     max-height: 100%;
-    border: 0;
+    border-left: 0;
     border-radius: 0;
   }
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-test("子代理点击后打开只读完整会话弹框", async () => {
+test("子代理点击后打开只读完整会话抽屉", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
   const styles = await Bun.file(`${import.meta.dir}/../src/styles.css`).text()
 
@@ -9,12 +9,14 @@ test("子代理点击后打开只读完整会话弹框", async () => {
   expect(source).toContain('role="dialog"')
   expect(source).toContain("nexum-chat-subagent-transcript-modal")
   expect(source).toContain("nexum-chat-subagent-transcript-readonly")
-  expect(styles).toMatch(/\.nexum-chat-subagent-transcript-modal\s*\{[^}]*position:\s*fixed;/s)
+  expect(styles).toMatch(/\.nexum-chat-subagent-transcript-modal\s*\{[^}]*position:\s*absolute;/s)
+  expect(styles).toMatch(/\.nexum-chat-subagent-transcript-drawer\s*\{[^}]*right:\s*0;/s)
+  expect(styles).toMatch(/\.nexum-chat-subagent-transcript-drawer\s*\{[^}]*height:\s*100%;/s)
   expect(styles).toMatch(/\.nexum-chat-subagent-transcript-entry\.is-agent\s*\{[^}]*background:\s*transparent;/s)
   expect(styles).toMatch(/\.nexum-chat-subagent-transcript-entry\.is-user\s*\{[^}]*justify-content:\s*flex-end;/s)
 })
 
-test("子代理会话弹框不包含输入框和发送入口", async () => {
+test("子代理会话抽屉不包含输入框和发送入口", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
   const modal = source.slice(source.indexOf("function SubagentTranscriptModal"), source.indexOf("function subagentStatusLabel"))
 
