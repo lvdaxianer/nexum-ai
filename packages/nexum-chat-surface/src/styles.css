@@ -697,10 +697,10 @@
     bottom: 0;
     z-index: 5;
     flex-direction: column;
-    width: min(380px, calc(100% - 288px));
+    width: min(420px, calc(100% - 288px));
     border-left: 1px solid var(--nexum-chat-border);
     background: var(--nexum-chat-bg);
-    box-shadow: -12px 0 32px var(--nexum-chat-shadow-soft);
+    box-shadow: -18px 0 36px var(--nexum-chat-shadow-soft);
     animation: nexum-chat-drawer-in 0.25s ease both;
   }
 }
@@ -817,10 +817,37 @@
 
 .nexum-chat-subagent-drawer-header {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 16px 14px;
   border-bottom: 1px solid var(--nexum-chat-border);
+}
+
+.nexum-chat-subagent-drawer-header-main,
+.nexum-chat-subagent-drawer-header-side,
+.nexum-chat-subagent-drawer-footer-state,
+.nexum-chat-subagent-drawer-footer-actions {
+  display: flex;
+  align-items: center;
+}
+
+.nexum-chat-subagent-drawer-header-main {
+  min-width: 0;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.nexum-chat-subagent-drawer-header-main > .nexum-chat-subagent-rail-dot {
+  flex: 0 0 auto;
+  margin-top: 5px;
+}
+
+.nexum-chat-subagent-drawer-header-side {
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .nexum-chat-subagent-drawer-identity {
@@ -856,15 +883,27 @@
 .nexum-chat-subagent-drawer-meta {
   display: grid;
   justify-items: end;
-  gap: 2px;
-  min-width: 72px;
+  gap: 4px;
+  min-width: 84px;
 }
 
 .nexum-chat-subagent-drawer-meta em {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--nexum-chat-muted);
   font-size: 12px;
+  font-weight: 600;
   font-style: normal;
   white-space: nowrap;
+}
+
+.nexum-chat-subagent-drawer-meta em::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
 }
 
 .nexum-chat-subagent-drawer-meta small,
@@ -874,6 +913,23 @@
   white-space: nowrap;
 }
 
+.nexum-chat-subagent-drawer-event-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.nexum-chat-subagent-drawer-event-count strong {
+  color: var(--nexum-chat-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nexum-chat-subagent-drawer-event-count small {
+  color: var(--nexum-chat-muted);
+  font-size: 10px;
+}
+
 .nexum-chat-subagent-drawer-meta em.status-running { color: var(--nexum-chat-accent); }
 .nexum-chat-subagent-drawer-meta em.status-completed { color: var(--nexum-chat-success); }
 .nexum-chat-subagent-drawer-meta em.status-failed,
@@ -881,11 +937,12 @@
 
 .nexum-chat-subagent-drawer-close {
   display: grid;
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
   color: var(--nexum-chat-muted);
   cursor: pointer;
@@ -893,8 +950,17 @@
 }
 
 .nexum-chat-subagent-drawer-close:hover {
-  background: var(--nexum-chat-panel);
+  border-color: var(--nexum-chat-border);
+  background: transparent;
   color: var(--nexum-chat-text);
+}
+
+.nexum-chat-subagent-drawer-permission {
+  margin: 12px 14px 4px;
+  padding: 12px;
+  border-color: color-mix(in srgb, var(--nexum-chat-warning) 42%, var(--nexum-chat-border));
+  border-left-width: 3px;
+  background: color-mix(in srgb, var(--nexum-chat-warning) 6%, transparent);
 }
 
 .nexum-chat-subagent-drawer .nexum-chat-subagent-live-wrap {
@@ -904,6 +970,17 @@
 
 .nexum-chat-subagent-drawer .nexum-chat-subagent-live-body {
   max-height: none;
+  padding: 12px 14px 16px;
+}
+
+.nexum-chat-subagent-drawer .nexum-chat-subagent-live-entry {
+  border-left: 2px solid color-mix(in srgb, var(--nexum-chat-border) 76%, transparent);
+  border-radius: 0 8px 8px 0;
+  padding: 7px 8px 7px 12px;
+}
+
+.nexum-chat-subagent-drawer .nexum-chat-subagent-live-entry:hover {
+  background: transparent;
 }
 
 /* 实时消息尾巴（弹框与手风琴共用） */
@@ -994,6 +1071,40 @@
   gap: 8px;
   padding: 8px 12px;
   border-top: 1px solid var(--nexum-chat-border);
+}
+
+.nexum-chat-subagent-drawer .nexum-chat-subagent-live-footer {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--nexum-chat-bg);
+  box-shadow: 0 -8px 18px var(--nexum-chat-shadow-soft);
+}
+
+.nexum-chat-subagent-drawer-footer-state {
+  min-width: 0;
+  gap: 7px;
+  color: var(--nexum-chat-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-drawer-footer-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--nexum-chat-muted);
+}
+
+.nexum-chat-subagent-drawer-footer-dot.status-running { background: var(--nexum-chat-accent); }
+.nexum-chat-subagent-drawer-footer-dot.status-completed { background: var(--nexum-chat-success); }
+.nexum-chat-subagent-drawer-footer-dot.status-failed,
+.nexum-chat-subagent-drawer-footer-dot.status-inactive { background: var(--nexum-chat-danger); }
+
+.nexum-chat-subagent-drawer-footer-actions {
+  flex: 0 0 auto;
+  gap: 10px;
 }
 
 .nexum-chat-subagent-live-open {

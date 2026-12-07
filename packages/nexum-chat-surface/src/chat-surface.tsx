@@ -2392,21 +2392,25 @@ function SubagentLiveDrawer(props: {
       {(item) => (
         <div class="nexum-chat-subagent-drawer" role="dialog" aria-label={item().label || item().name} data-subagent-live>
           <div class="nexum-chat-subagent-drawer-header">
-            <span class={`nexum-chat-subagent-rail-dot status-${item().status}`} aria-hidden="true" />
-            <div class="nexum-chat-subagent-drawer-identity">
-              <span class="nexum-chat-subagent-drawer-kicker">{chatSurfaceText(props.locale, "subagentLiveActivity")}</span>
-              <strong>{item().label || item().name}</strong>
-              <span>{item().taskPreview || item().name}</span>
+            <div class="nexum-chat-subagent-drawer-header-main">
+              <span class={`nexum-chat-subagent-rail-dot status-${item().status}`} aria-hidden="true" />
+              <div class="nexum-chat-subagent-drawer-identity">
+                <span class="nexum-chat-subagent-drawer-kicker">{chatSurfaceText(props.locale, "subagentLiveActivity")}</span>
+                <strong>{item().label || item().name}</strong>
+                <span>{item().taskPreview || item().name}</span>
+              </div>
             </div>
-            <div class="nexum-chat-subagent-drawer-meta">
-              <em class={`status-${item().status}`}>{subagentDisplayLabel(item(), props.locale)}</em>
-              <Show when={item().elapsedMs !== undefined}><small>{chatSurfaceText(props.locale, "subagentElapsed", { value: formatElapsed(item().elapsedMs ?? 0) })}</small></Show>
-              <span>{props.entries.length}</span>
+            <div class="nexum-chat-subagent-drawer-header-side">
+              <div class="nexum-chat-subagent-drawer-meta">
+                <em class={`status-${item().status}`}>{subagentDisplayLabel(item(), props.locale)}</em>
+                <Show when={item().elapsedMs !== undefined}><small>{chatSurfaceText(props.locale, "subagentElapsed", { value: formatElapsed(item().elapsedMs ?? 0) })}</small></Show>
+                <span class="nexum-chat-subagent-drawer-event-count"><strong>{props.entries.length}</strong><small>{chatSurfaceText(props.locale, "subagentActivityCount")}</small></span>
+              </div>
+              <button type="button" class="nexum-chat-subagent-drawer-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
             </div>
-            <button type="button" class="nexum-chat-subagent-drawer-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
           </div>
           <Show when={props.permissions.length > 0 || props.permissionError}>
-            <section class="nexum-chat-subagent-permission" role="alert" aria-live="assertive">
+            <section class="nexum-chat-subagent-permission nexum-chat-subagent-drawer-permission" role="alert" aria-live="assertive">
               <Show when={props.permissionError}>
                 <p class="nexum-chat-subagent-error">{props.permissionError}</p>
                 <button type="button" class="nexum-chat-button" disabled={Boolean(props.busy)} onClick={() => props.onPermissionRetry(item().childSessionID)}>{chatSurfaceText(props.locale, "retry")}</button>
@@ -2427,10 +2431,16 @@ function SubagentLiveDrawer(props: {
           </Show>
           <SubagentLiveTail entries={props.entries} locale={props.locale} />
           <div class="nexum-chat-subagent-live-footer">
-            <Show when={item().status === "running"}>
-              <button type="button" class="nexum-chat-button is-danger" onClick={() => props.onCancel(item().childSessionID)}>{props.stopping ? chatSurfaceText(props.locale, "cancelling") : chatSurfaceText(props.locale, "subagentStop")}</button>
-            </Show>
-            <button type="button" class="nexum-chat-subagent-live-open" onClick={() => props.onOpenFull(item().childSessionID)}>{chatSurfaceText(props.locale, "subagentOpenFull")} →</button>
+            <div class="nexum-chat-subagent-drawer-footer-state">
+              <span class={`nexum-chat-subagent-drawer-footer-dot status-${item().status}`} aria-hidden="true" />
+              <span>{subagentDisplayLabel(item(), props.locale)}</span>
+            </div>
+            <div class="nexum-chat-subagent-drawer-footer-actions">
+              <Show when={item().status === "running"}>
+                <button type="button" class="nexum-chat-button is-danger" onClick={() => props.onCancel(item().childSessionID)}>{props.stopping ? chatSurfaceText(props.locale, "cancelling") : chatSurfaceText(props.locale, "subagentStop")}</button>
+              </Show>
+              <button type="button" class="nexum-chat-subagent-live-open" onClick={() => props.onOpenFull(item().childSessionID)}>{chatSurfaceText(props.locale, "subagentOpenFull")} →</button>
+            </div>
           </div>
         </div>
       )}
