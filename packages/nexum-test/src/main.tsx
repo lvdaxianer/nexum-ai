@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { DropdownMenu } from "@kobalte/core/dropdown-menu"
-import { Nexum } from "@nexum/client"
+import { Nexum, NexumClientError } from "@nexum/client"
 import { ChatSurface, chatSurfaceText } from "@nexum/chat-surface"
 import { Drawer } from "./drawer"
 import { ConfirmDialog } from "./confirm-dialog"
@@ -32,6 +32,9 @@ type ModelField =
   | "multimodalCredential"
 type ModelFieldErrors = Partial<Record<ModelField, string>>
 type ActionState = "idle" | "pending" | "success" | "error"
+
+const CHILD_SESSION_STOP_TIMEOUT_MS = 5_000
+const CHILD_SESSION_POLL_INTERVAL_MS = 100
 
 export type NexumSurfacesProps = {
   /** 宿主注入的 Nexum Server API 基地址；未提供时使用构建配置或当前页面默认地址。 */
@@ -120,6 +123,8 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [deleteState, setDeleteState] = createSignal<ActionState>("idle")
   const [deleteMessage, setDeleteMessage] = createSignal("")
   const [deleteConfirmOpen, setDeleteConfirmOpen] = createSignal(false)
+  const [forceDeleteConfirmOpen, setForceDeleteConfirmOpen] = createSignal(false)
+  const [forceDeleteCount, setForceDeleteCount] = createSignal(0)
   const [forkingSessionID, setForkingSessionID] = createSignal("")
   let sessionSelectSequence = 0
   let skillLoadSequence = 0
@@ -1058,6 +1063,22 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     try {
       await client.experimental.nexum.session.delete({ sessionID: deletingID })
     } catch (error) {
+      if (error instanceof NexumClientError && error.code === "NEXUM_SESSION_RUN_CONFLICT") {
+        try {
+          const activeChildSessions = await loadActiveChildSessions(deletingID)
+          if (activeChildSessions.length > 0) {
+            setForceDeleteCount(activeChildSessions.length)
+            setDeleteMessage("")
+            setDeleteState("idle")
+            setDeleteConfirmOpen(false)
+            setDeleteBusy(false)
+            setForceDeleteConfirmOpen(true)
+            return
+          }
+        } catch (childError) {
+          error = childError
+        }
+      }
       const message = messageFrom(error, "Session 删除失败，请重试")
       setDeleteState("error")
       setDeleteMessage(message)
@@ -1067,6 +1088,99 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
       return
     }
 
+    await finishSessionDeletion(deletingID)
+  }
+
+  /**
+   * 停止当前 Session 的活动子 Session，并在全部进入终态后重试删除。
+   *
+   * @author lvdaxianer@yeah.net
+   * @date 2026-12-07
+   */
+  async function confirmForceDeleteSession() {
+    const deletingID = sessionID()
+    if (!deletingID || deleteBusy()) return
+    setDeleteBusy(true)
+    setDeleteState("pending")
+    setDeleteMessage(`正在停止 ${forceDeleteCount()} 个子 Session…`)
+    try {
+      const activeChildSessions = await loadActiveChildSessions(deletingID)
+      const cancelResults = await Promise.allSettled(
+        activeChildSessions.map((childSession) => client.experimental.nexum.subagent.cancel({
+          parentSessionID: childSession.parentSessionID,
+          childSessionID: childSession.childSessionID,
+        })),
+      )
+      if (cancelResults.some((result) => result.status === "rejected")) {
+        throw new Error("部分子 Session 停止失败，请重试")
+      }
+      await waitForChildSessionsToStop(deletingID, activeChildSessions.map((childSession) => childSession.childSessionID))
+      setDeleteMessage("子 Session 已停止，正在删除全部记录…")
+      await client.experimental.nexum.session.delete({ sessionID: deletingID })
+    } catch (error) {
+      const message = messageFrom(error, "停止子 Session 或删除失败，请重试")
+      setDeleteState("error")
+      setDeleteMessage(message)
+      setNotice(message)
+      setForceDeleteConfirmOpen(false)
+      setDeleteBusy(false)
+      return
+    }
+
+    await finishSessionDeletion(deletingID)
+  }
+
+  /**
+   * 递归读取当前 Session 树中仍处于运行态的子 Session，并保留直接父子关系。
+   *
+   * @param parentSessionID - 要检查的父 Session ID
+   * @param visitedSessionIDs - 已读取过的 Session ID，避免异常环路重复请求
+   * @returns 活动子 Session 的直接父子关系
+   * @author lvdaxianer@yeah.net
+   * @date 2026-12-07
+   */
+  async function loadActiveChildSessions(parentSessionID: string, visitedSessionIDs = new Set<string>()): Promise<readonly { parentSessionID: string; childSessionID: string }[]> {
+    if (visitedSessionIDs.has(parentSessionID)) return []
+    visitedSessionIDs.add(parentSessionID)
+    const response = await client.experimental.nexum.subagent.list({ parentSessionID })
+    const activeChildSessions = response.data.subagents
+      .filter((subagent) => subagent.status === "starting" || subagent.status === "running")
+      .map((subagent) => ({ parentSessionID: subagent.parentSessionID, childSessionID: subagent.childSessionID }))
+    const nestedChildSessions = await Promise.all(
+      response.data.subagents.map((subagent) => loadActiveChildSessions(subagent.childSessionID, visitedSessionIDs)),
+    )
+    return [...new Map([...activeChildSessions, ...nestedChildSessions.flat()].map((childSession) => [childSession.childSessionID, childSession])).values()]
+  }
+
+  /**
+   * 在有限时间内等待目标子 Session 不再处于运行态。
+   *
+   * @param parentSessionID - 根父 Session ID
+   * @param childSessionIDs - 需要等待的子 Session ID
+   * @returns 所有目标子 Session 均已停止时完成
+   * @author lvdaxianer@yeah.net
+   * @date 2026-12-07
+   */
+  async function waitForChildSessionsToStop(parentSessionID: string, childSessionIDs: readonly string[]): Promise<void> {
+    const targetIDs = new Set(childSessionIDs)
+    const deadline = Date.now() + CHILD_SESSION_STOP_TIMEOUT_MS
+    while (true) {
+      const activeChildSessions = await loadActiveChildSessions(parentSessionID)
+      if (!activeChildSessions.some((childSession) => targetIDs.has(childSession.childSessionID))) return
+      if (Date.now() >= deadline) throw new Error("等待子 Session 停止超时，请重试")
+      await new Promise((resolve) => setTimeout(resolve, CHILD_SESSION_POLL_INTERVAL_MS))
+    }
+  }
+
+  /**
+   * 删除成功后清理当前 Session 的本地选择状态，并切换到相邻 Session。
+   *
+   * @param deletingID - 已删除的 Session ID
+   * @returns 状态清理完成时完成
+   * @author lvdaxianer@yeah.net
+   * @date 2026-12-07
+   */
+  async function finishSessionDeletion(deletingID: string) {
     const currentSessions = sessions()
     const deletingIndex = currentSessions.findIndex((session) => session.id === deletingID)
     const remaining = currentSessions.filter((session) => session.id !== deletingID)
@@ -1082,6 +1196,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
       clearSelectedSession()
     }
     setNotice("Session 已删除")
+    setForceDeleteConfirmOpen(false)
     setDeleteBusy(false)
   }
 
@@ -1937,6 +2052,15 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
           onOpenChange={setDeleteConfirmOpen}
           busy={deleteBusy()}
           onConfirm={confirmDeleteSession}
+        />
+        <ConfirmDialog
+          title="停止子 Session 并删除全部？"
+          description={`当前 Session 有 ${forceDeleteCount()} 个子 Session 仍在运行。确认后会先停止它们，再删除父 Session 及其全部子 Session；工作目录不会删除。`}
+          confirmLabel="停止并删除全部"
+          open={forceDeleteConfirmOpen()}
+          onOpenChange={setForceDeleteConfirmOpen}
+          busy={deleteBusy()}
+          onConfirm={confirmForceDeleteSession}
         />
         <ConfirmDialog
           title="取消注册这个 Skill？"

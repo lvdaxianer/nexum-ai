@@ -528,6 +528,174 @@ describe.serial("Nexum UI smoke", () => {
     expect((await stat(directory)).isDirectory()).toBe(true)
   })
 
+  test.serial("offers to stop active child Sessions before deleting the parent", { timeout: 15_000 }, async () => {
+    browser = await chromium.launch({ nexum: true })
+    const page = await browser.newPage()
+    const sessions = createNexumSessionService({ store: createInMemorySessionStore() })
+    directory = await mkdtemp(join(tmpdir(), "nexum-ui-delete-children-"))
+    const parent = await sessions.create({ directory, name: "带子代理的会话" })
+    const childIDs = ["child-backend", "child-frontend"]
+    const childStatuses = new Map(childIDs.map((childID) => [childID, "running"]))
+    let deleteCalls = 0
+    const cancelCalls: string[] = []
+
+    await page.route("**/api/nexum/session/*", async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.continue()
+        return
+      }
+      deleteCalls += 1
+      if (deleteCalls === 1) {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ errorCode: "NEXUM_SESSION_RUN_CONFLICT", message: "Session 当前存在活动执行" }),
+        })
+        return
+      }
+      await route.continue()
+    })
+    await page.route("**/api/experimental/nexum/session/*/subagents", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue()
+        return
+      }
+      const listedParentID = new URL(route.request().url()).pathname.split("/").at(-2)
+      const listedChildIDs = listedParentID === parent.sessionID ? childIDs : []
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            parentSessionID: parent.sessionID,
+            subagents: listedChildIDs.map((childID) => ({
+              parentSessionID: parent.sessionID,
+              childSessionID: childID,
+              name: childID,
+              mode: "one_shot",
+              status: childStatuses.get(childID),
+              depth: 1,
+              createdAt: "2026-12-07T00:00:00.000Z",
+              updatedAt: "2026-12-07T00:00:00.000Z",
+            })),
+          },
+          meta: { protocolVersion: "nexum.runtime.v1", traceId: "test" },
+        }),
+      })
+    })
+    await page.route("**/api/experimental/nexum/session/*/subagents/*/cancel", async (route) => {
+      const childID = route.request().url().split("/").at(-2)
+      if (!childID) throw new Error("missing child ID")
+      cancelCalls.push(childID)
+      childStatuses.set(childID, "cancelled")
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: { childSessionID: childID, status: "cancelled" },
+          meta: { protocolVersion: "nexum.runtime.v1", traceId: "test" },
+        }),
+      })
+    })
+
+    apiServer = await startNexumServer({ port: apiPort, corsOrigins: [uiOrigin], sessionService: sessions })
+    uiServer = Bun.serve({ hostname: "127.0.0.1", port: uiPort, fetch: serveBuiltUi })
+    await page.goto(uiOrigin)
+    await page.getByRole("button", { name: "会话操作", exact: true }).click()
+    const drawer = page.getByRole("dialog", { name: "会话操作" })
+    await drawer.getByRole("button", { name: "删除 Session" }).click()
+    await page.getByRole("button", { name: "确认删除 Session" }).click()
+
+    await expect(page.getByRole("alertdialog")).toContainText("当前 Session 有 2 个子 Session")
+    await page.getByRole("button", { name: "停止并删除全部" }).click()
+    await expect(page.getByRole("alertdialog").getByRole("button", { name: "处理中…" })).toBeDisabled()
+    await expect(page.getByText("Session 已删除", { exact: true })).toBeVisible()
+
+    expect(cancelCalls.sort()).toEqual(childIDs.sort())
+    expect(deleteCalls).toBe(2)
+    await expect(page.getByText(/还没有 Session/)).toBeVisible()
+    expect((await stat(directory)).isDirectory()).toBe(true)
+  })
+
+  test.serial("keeps the parent Session when stopping a child fails", { timeout: 15_000 }, async () => {
+    browser = await chromium.launch({ nexum: true })
+    const page = await browser.newPage()
+    const sessions = createNexumSessionService({ store: createInMemorySessionStore() })
+    directory = await mkdtemp(join(tmpdir(), "nexum-ui-delete-child-failure-"))
+    const parent = await sessions.create({ directory, name: "停止失败的会话" })
+    let deleteCalls = 0
+    let cancelCalls = 0
+
+    await page.route("**/api/nexum/session/*", async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.continue()
+        return
+      }
+      deleteCalls += 1
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ errorCode: "NEXUM_SESSION_RUN_CONFLICT", message: "Session 当前存在活动执行" }),
+      })
+    })
+    await page.route("**/api/experimental/nexum/session/*/subagents", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue()
+        return
+      }
+      const listedParentID = new URL(route.request().url()).pathname.split("/").at(-2)
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            parentSessionID: parent.sessionID,
+            subagents: listedParentID === parent.sessionID ? [{
+              parentSessionID: parent.sessionID,
+              childSessionID: "child-failure",
+              name: "child-failure",
+              mode: "one_shot",
+              status: "running",
+              depth: 1,
+              createdAt: "2026-12-07T00:00:00.000Z",
+              updatedAt: "2026-12-07T00:00:00.000Z",
+            }] : [],
+          },
+          meta: { protocolVersion: "nexum.runtime.v1", traceId: "test" },
+        }),
+      })
+    })
+    await page.route("**/api/experimental/nexum/session/*/subagents/*/cancel", async (route) => {
+      cancelCalls += 1
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({
+          errorCode: "NEXUM_SUBAGENT_FAILED",
+          message: "子 Session 停止失败",
+          meta: { protocolVersion: "nexum.runtime.v1", traceId: "test" },
+        }),
+      })
+    })
+
+    apiServer = await startNexumServer({ port: apiPort, corsOrigins: [uiOrigin], sessionService: sessions })
+    uiServer = Bun.serve({ hostname: "127.0.0.1", port: uiPort, fetch: serveBuiltUi })
+    await page.goto(uiOrigin)
+    await page.getByRole("button", { name: "会话操作", exact: true }).click()
+    const drawer = page.getByRole("dialog", { name: "会话操作" })
+    await drawer.getByRole("button", { name: "删除 Session" }).click()
+    await page.getByRole("button", { name: "确认删除 Session" }).click()
+    await expect(page.getByRole("alertdialog")).toContainText("当前 Session 有 1 个子 Session")
+
+    await page.getByRole("button", { name: "停止并删除全部" }).click()
+    await expect(drawer.getByText("部分子 Session 停止失败，请重试", { exact: true })).toBeVisible()
+    await expect(drawer.getByRole("button", { name: "删除 Session" })).toBeVisible()
+    expect(deleteCalls).toBe(1)
+    expect(cancelCalls).toBe(1)
+    await expect(page.getByText("停止失败的会话", { exact: true })).toBeVisible()
+    expect((await stat(directory)).isDirectory()).toBe(true)
+  })
+
   test.serial("validates model and workspace inputs before sending requests", { timeout: 15_000 }, async () => {
     browser = await chromium.launch({ nexum: true })
     const page = await browser.newPage()
