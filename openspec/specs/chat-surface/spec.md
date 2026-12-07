@@ -462,7 +462,7 @@ When an event sequence cannot be consumed continuously, the client SHALL allow C
 
 ### Requirement: ChatSurface SHALL present a main-agent-style live child workbench
 
-ChatSurface SHALL render a selected child Session as a bounded live workbench using the main Agent message hierarchy. It SHALL distinguish model, thinking, tool, permission and assistant-output activity, preserve child status, keep the existing SSE cursor/reconnect behavior, and retain an action to open the complete child Session.
+ChatSurface SHALL render a selected child Session as a bounded live workbench using the main Agent message hierarchy. The workbench SHALL use a structured drawer layout with an identity header, a prioritized permission block, a readable live activity timeline, and a persistent footer for stop and full-session actions. It SHALL distinguish model, thinking, tool, permission and assistant-output activity, preserve child status, keep the existing SSE cursor/reconnect behavior, and retain an action to open the complete child Session.
 
 #### Scenario: Render child activity with main Agent hierarchy
 
@@ -493,3 +493,13 @@ ChatSurface SHALL render a selected child Session as a bounded live workbench us
 
 - **WHEN** the ChatSurface container changes between desktop and narrow widths
 - **THEN** the child workbench keeps the header, timeline, permission actions and full-session action usable without horizontal overflow, while the narrow layout continues to use the existing inline panel behavior
+
+#### Scenario: Present the drawer as a structured task workbench
+
+- **WHEN** a child live drawer is open
+- **THEN** the drawer presents identity/status, permission, timeline and footer action regions with clear visual hierarchy and without hiding the primary actions behind activity content
+
+#### Scenario: Keep drawer actions persistent
+
+- **WHEN** the child is running or has a complete-session action available
+- **THEN** stop and open-full-session actions remain reachable in the drawer footer while the activity body scrolls independently
