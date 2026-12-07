@@ -158,6 +158,8 @@ export type NexumSubagentActivityState = (typeof NEXUM_SUBAGENT_ACTIVITY_STATES)
 /** 子代理持久化查询与更新端口。 */
 export interface NexumSubagentStore {
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
+  /** 返回所有被子代理目录标记为 child 的 Session ID，用于顶级列表分层。 */
+  readonly listChildSessionIDs: () => Promise<readonly string[]>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly getByIdempotency: (parentSessionID: string, idempotencyKey: string) => Promise<NexumSubagentEntry | undefined>
   readonly save: (entry: NexumSubagentEntry) => Promise<void>

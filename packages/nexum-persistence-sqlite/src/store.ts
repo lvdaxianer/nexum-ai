@@ -142,6 +142,9 @@ export function createSqliteSubagentStore(database: Database): NexumSubagentStor
         .filter((entry) => entry.parentSessionID === parentSessionID)
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.childSessionID.localeCompare(right.childSessionID))
     },
+    async listChildSessionIDs() {
+      return readRecords<NexumSubagentEntry>(database, "subagent").map((entry) => entry.childSessionID).sort()
+    },
     async get(childSessionID) {
       return readRecord<NexumSubagentEntry>(database, "subagent", childSessionID)
     },

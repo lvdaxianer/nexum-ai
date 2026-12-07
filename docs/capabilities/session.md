@@ -35,7 +35,7 @@ under `/api/nexum`.
 | Method | Required input | Result | Use |
 | --- | --- | --- | --- |
 | `create(input)` | `directory`; optional `name`, `mode` | `NexumSession` | Create a Session with Plan/Build mode |
-| `list()` | none | `NexumSession[]` | Load the Session picker |
+| `list()` | none | `NexumSession[]` | Load the top-level Session picker; child Sessions are omitted |
 | `fork(input)` | `sessionID`; optional `name`, `idempotencyKey` | `NexumSession` | Clone metadata and canonical history into a new Session |
 | `state(input)` | `sessionID` | `NexumSessionState` | Restore status, pending interactions, and `lastSequence` |
 | `messages(input)` | `sessionID`; optional `before`, `limit`, `snapshotID` | `NexumSessionMessages` | Page through history |
@@ -80,8 +80,10 @@ reaches a terminal state or cancel the run first.
 
 ## List and switch Sessions
 
-Load `list()` for a sidebar. When the user selects an item, update the selected
-ID and pass it to Chat Surface:
+Load `list()` for a sidebar. It returns only top-level Sessions. Child Sessions
+are still addressable by their known IDs and through the parent Session's
+subagent APIs, but are not duplicated in the top-level picker. When the user
+selects an item, update the selected ID and pass it to Chat Surface:
 
 ```tsx
 <ChatSurface sessionID={selectedSessionID()} client={{ baseUrl }} />

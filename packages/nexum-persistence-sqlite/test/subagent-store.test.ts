@@ -42,5 +42,6 @@ test("round-trips the subagent directory across SQLite reopen", async () => {
   const second = await createSqlitePersistence({ databasePath })
   expect(await second.subagentStore.get(entry.childSessionID)).toEqual(entry)
   expect(await second.subagentStore.list(entry.parentSessionID)).toEqual([entry])
+  expect(await second.subagentStore.listChildSessionIDs()).toEqual([entry.childSessionID])
   second.close()
 })

@@ -92,6 +92,7 @@ describe("PostgreSQL core stores", () => {
       await subagentStore.save(subagent)
       expect(await subagentStore.getByIdempotency(sessionID, "activation_001")).toEqual(subagent)
       expect(await subagentStore.list(sessionID)).toEqual([subagent])
+      expect(await subagentStore.listChildSessionIDs()).toContain(subagent.childSessionID)
       await subagentStore.update(subagent.childSessionID, { ...subagent, status: "completed" })
       expect((await subagentStore.get(subagent.childSessionID))?.status).toBe("completed")
     } finally {

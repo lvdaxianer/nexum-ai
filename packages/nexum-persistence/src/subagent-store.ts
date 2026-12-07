@@ -53,6 +53,9 @@ function createSubagentStore(options: {
         .filter((entry) => entry.parentSessionID === parentSessionID)
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.childSessionID.localeCompare(right.childSessionID))
     },
+    async listChildSessionIDs() {
+      return Array.from((await options.read()).keys()).sort()
+    },
     async get(childSessionID) {
       const entry = (await options.read()).get(childSessionID)
       return entry ? { ...entry } : undefined

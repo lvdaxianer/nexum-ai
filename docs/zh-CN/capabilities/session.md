@@ -58,12 +58,12 @@ for await (const event of client.experimental.nexum.session.events({
 
 当前 stable 聊天 admission 方法位于 `client.session`：`prompt`、`messages`、`continue`、`fork` 和 `model`。Session 生命周期、state、events、Permission/Question 及其他管理方法仍位于 `client.experimental.nexum.session`；对应 HTTP 路由已经稳定在 `/api/nexum`。HTTP/SSE 调用方可以在 [Nexum Runtime API](../../../apis/zh-CN/nexum.md) 中查询对应的 URL、请求体、响应和错误码。
 
-如果页面需要显示会话列表，先调用 `list()`；用户点击某个会话后，把返回的 `id` 保存为当前 `sessionID`，再交给 [ChatSurface](../modules/nexum-chat-surface.md) 或自定义聊天页面。不要把 `name` 当作唯一标识，切换和后续请求都使用 `id`。
+如果页面需要显示会话列表，先调用 `list()`。该列表只包含顶级 Session；通过子代理接口创建的子 Session 仍可使用已知 `id` 或父 Session 的子代理接口查询，但不会重复出现在顶级列表中。用户点击某个会话后，把返回的 `id` 保存为当前 `sessionID`，再交给 [ChatSurface](../modules/nexum-chat-surface.md) 或自定义聊天页面。不要把 `name` 当作唯一标识，切换和后续请求都使用 `id`。
 
 | 方法                     | 参数                                                   | 返回值                      | 用途                                              |
 | ------------------------ | ------------------------------------------------------ | --------------------------- | ------------------------------------------------- |
 | `create(input)`          | `directory` 必填；`name`、`mode` 可选                  | `NexumSession`              | 创建一个绑定工作目录和 Agent 模式的会话            |
-| `list()`                 | 无                                                     | `NexumSession[]`            | 查询当前 Runtime 的会话列表                       |
+| `list()`                 | 无                                                     | `NexumSession[]`            | 查询当前 Runtime 的顶级会话列表，子 Session 不重复展示 |
 | `fork(input)`            | `sessionID` 必填；`name`、`idempotencyKey` 可选       | `NexumSession`              | 复制元数据和 canonical 历史，创建新的 Session      |
 | `state(input)`           | `sessionID` 必填                                       | `NexumSessionState`         | 查询状态、待处理权限/反问和事件游标               |
 | `messages(input)`        | `sessionID` 必填；`before`、`limit`、`snapshotID` 可选 | `NexumSessionMessages`      | 分页读取消息历史                                  |
