@@ -2291,7 +2291,7 @@ function SubagentPanel(props: {
                     <strong>{chatSurfaceText(props.locale, "subagentWaitingPermission")}</strong>
                     <For each={props.permissions[item.childSessionID] ?? []}>{(permission) => (
                       <div class="nexum-chat-subagent-permission-request">
-                        <span>{permission.action} · {permission.resource}</span>
+                        <span title={`${permission.action} · ${permission.resource}`}>{permission.action} · {permission.resource}</span>
                         <Show when={permission.reason}><small>{permission.reason}</small></Show>
                         <div class="nexum-chat-subagent-permission-actions">
                           <button type="button" class="nexum-chat-button" disabled={Boolean(props.busy)} onClick={() => void props.onPermission(item.childSessionID, permission.id, "allow_once")}>{chatSurfaceText(props.locale, "subagentAllowOnce")}</button>
@@ -2414,7 +2414,7 @@ function SubagentLiveDrawer(props: {
               <For each={props.permissions}>{(permission) => (
                 <div class="nexum-chat-subagent-permission-request">
                   <strong>{chatSurfaceText(props.locale, "subagentWaitingPermission")}</strong>
-                  <span>{permission.action} · {permission.resource}</span>
+                  <span title={`${permission.action} · ${permission.resource}`}>{permission.action} · {permission.resource}</span>
                   <Show when={permission.reason}><small>{permission.reason}</small></Show>
                   <div class="nexum-chat-subagent-permission-actions">
                     <button type="button" class="nexum-chat-button" disabled={Boolean(props.busy)} onClick={() => props.onPermission(item().childSessionID, permission.id, "allow_once")}>{chatSurfaceText(props.locale, "subagentAllowOnce")}</button>

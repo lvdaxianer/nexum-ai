@@ -256,7 +256,22 @@ ChatSurface SHALL load safe Skill summaries for composer autocomplete and SHALL 
 
 ### Requirement: ChatSurface SHALL expose a stable embeddable UI contract
 
-ChatSurface SHALL provide a complete default visual UI through both the Solid component API and a Web Component wrapper. The wrapper SHALL use light DOM and CSS variables or equivalent host styling hooks so the host can control size, placement and theme without replacing chat behavior. ChatSurface SHALL expose an optional typed status callback for the host; when a run reaches completed, failed or cancelled, the callback SHALL report the controlled Session ID and terminal status while retaining the result in the conversation view. The default message stream SHALL render model-attempt, model-retry and tool execution records as transparent full-width process rows without hover background changes, while preserving their status, title, content, detail expansion and terminal-state text. On desktop-sized containers, the default visual UI SHALL use a compact 13px chat-copy scale, 12px execution-row scale and a slightly tighter body line-height; title, metadata and composer controls SHALL retain their existing hierarchy, and mobile body copy SHALL remain at least 14px.
+ChatSurface SHALL provide a complete default visual UI through both the Solid component API and a Web Component wrapper. The wrapper SHALL use light DOM and CSS variables or equivalent host styling hooks so the host can control size, placement and theme without replacing chat behavior. ChatSurface SHALL expose an optional typed status callback for the host; when a run reaches completed, failed or cancelled, the callback SHALL report the controlled Session ID and terminal status while retaining the result in the conversation view. The default message stream SHALL render model-attempt, model-retry, tool execution and subagent receipt records as transparent full-width process rows without hover background changes, while preserving their status, title, content, detail expansion, click entry and terminal-state text. When a child permission request includes a long action or resource value, the visible preview SHALL remain on one line with an ellipsis and expose the full value through a native title hint so the decision controls remain visible. On desktop-sized containers, the default visual UI SHALL use a compact 13px chat-copy scale, 12px execution-row scale and a slightly tighter body line-height; title, metadata and composer controls SHALL retain their existing hierarchy, and mobile body copy SHALL remain at least 14px.
+
+#### Scenario: Render a transparent subagent receipt
+
+- **WHEN** the message stream contains a subagent receipt
+- **THEN** the receipt spans the available message content width, has no decorative background fill, and keeps its status and summary readable
+
+#### Scenario: Keep the subagent receipt stable on hover
+
+- **WHEN** the pointer moves over a subagent receipt
+- **THEN** its background remains transparent and its click entry remains available
+
+#### Scenario: Keep long permission previews from hiding decisions
+
+- **WHEN** a selected child permission contains a long command or resource value
+- **THEN** the visible preview is limited to one line with an ellipsis, the full value remains available through a title hint, and the allow/deny controls remain visible
 
 #### Scenario: Render a full-width execution row
 
