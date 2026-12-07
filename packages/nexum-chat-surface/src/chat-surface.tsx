@@ -2476,7 +2476,7 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
         <span class="nexum-chat-reasoning-dot" aria-hidden="true" />
         <Show
           when={live()}
-          fallback={<span>{props.item.elapsedMs !== undefined ? chatSurfaceText(props.locale, "thinkingDone", { value: Math.max(1, Math.round((props.item.elapsedMs ?? 0) / 1000)) }) : `${chatSurfaceText(props.locale, "thinking")} · ${chatSurfaceText(props.locale, "thinkingLive", { count: chars() })}`}</span>}
+          fallback={<span>{props.item.elapsedMs !== undefined ? chatSurfaceText(props.locale, "thinkingDone", { value: Math.max(1, Math.round((props.item.elapsedMs ?? 0) / 1000)) }) : chatSurfaceText(props.locale, "thinkingSummary", { count: chars() })}</span>}
         >
           <span>{chatSurfaceText(props.locale, "thinkingLive", { count: chars() })}</span>
         </Show>
@@ -2510,10 +2510,10 @@ export function historyItemsFromMessages(messages: NexumSessionMessages["message
       lastAssistantRunID = runID
       if (message.reasoningContent !== undefined) next.push({ id: `history:reasoning:${entry.index}`, kind: "reasoning", title: chatSurfaceText(locale, "thinking"), content: message.reasoningContent, status: "completed", localTime: chatSurfaceText(locale, "history"), runID, at: 0 })
       if (message.content !== undefined) next.push({ id: `history:assistant:${entry.index}`, kind: "assistant", title: "Agent", content: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), runID, at: 0 })
-      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `${chatSurfaceText(locale, "toolCall")} · ${toolCall.name}`, content: chatSurfaceText(locale, "historyToolCall"), detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: chatSurfaceText(locale, "history"), runID, at: 0 }))
+      message.toolCalls?.forEach((toolCall) => next.push({ id: `history:tool-call:${entry.index}:${toolCall.id}`, kind: "execution", title: `${chatSurfaceText(locale, "toolCall")} · ${toolCall.name}`, content: "", detail: JSON.stringify(toolCall.input, null, 2), status: "completed", localTime: chatSurfaceText(locale, "history"), runID, at: 0 }))
       return next
     }
-    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: chatSurfaceText(locale, "toolResult"), content: compactSummary(message.content) || chatSurfaceText(locale, "toolCompleted"), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), runID: lastAssistantRunID ?? `history:${entry.index}`, at: 0 }]
+    if (message.role === "tool") return [...items, { id: `history:tool-result:${entry.index}:${message.toolCallID}`, kind: "execution", title: chatSurfaceText(locale, "toolResult"), content: historyToolSummary(message.content, locale), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), runID: lastAssistantRunID ?? `history:${entry.index}`, at: 0 }]
     return [...items, { id: `history:system:${entry.index}`, kind: "execution", title: message.sourceID === "context:summary" ? chatSurfaceText(locale, "contextCompaction") : chatSurfaceText(locale, "projectContextLoaded"), content: message.sourceID === "context:summary" ? chatSurfaceText(locale, "contextCompactionCompleted") : chatSurfaceText(locale, "projectContextDescription"), detail: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }]
   }, [])
 }
@@ -2838,6 +2838,14 @@ function settleRunItems(items: ChatItem[], runID: string, result: "completed" | 
 
 function compactSummary(value: string): string {
   return value.replace(/\s+/g, " ").trim().slice(0, 120)
+}
+
+/** 历史工具结果的摘要：JSON 输出（如子代理 receipt）不铺原始报文，细节留在「查看详情」里。 */
+function historyToolSummary(content: string, locale: string): string {
+  const summary = compactSummary(content)
+  if (!summary) return chatSurfaceText(locale, "toolCompleted")
+  if (summary.startsWith("{") || summary.startsWith("[")) return ""
+  return summary
 }
 
 function runResultFromEvent(data: Record<string, unknown>): "completed" | "failed" | "cancelled" | undefined {

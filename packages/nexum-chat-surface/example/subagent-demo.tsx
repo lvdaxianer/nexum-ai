@@ -119,8 +119,28 @@ const adapter: ChatProtocolAdapter = {
             ].join("\n"),
           },
         },
+        {
+          index: 3,
+          message: {
+            role: "assistant",
+            reasoningContent: "我先启动一个子代理来查看工作目录里的项目情况，再决定怎么拆分任务。",
+            content: "我先启动一个子代理来查看工作目录里的项目情况。",
+            toolCalls: [{ id: "tool_s1", name: "subagent", input: { name: "explorer", text: "查看工作目录项目情况" } }],
+          },
+        },
+        { index: 4, message: { role: "tool", toolCallID: "tool_s1", content: '{"parentSessionID":"dfae0986-e5b1-4b46-b5cf-c99a6b9442f6","childSessionID":"child_9f31","status":"started","executionID":"exec_77aa"}' } },
+        {
+          index: 5,
+          message: {
+            role: "assistant",
+            reasoningContent: "子代理已经启动，接下来收集它的结果。",
+            content: "子代理已启动，我来收集它的结果。",
+            toolCalls: [{ id: "tool_s2", name: "subagent_collect", input: { childSessionID: "child_9f31" } }],
+          },
+        },
+        { index: 6, message: { role: "tool", toolCallID: "tool_s2", content: '{"status":"completed","summary":"项目是一个 DDD 分层的 Todo 应用"}' } },
       ],
-      total: 2,
+      total: 6,
       hasMore: false,
       snapshotID: "snapshot_demo",
     }

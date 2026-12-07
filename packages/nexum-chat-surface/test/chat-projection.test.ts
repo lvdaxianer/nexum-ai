@@ -18,14 +18,17 @@ test("ChatSurface projects canonical history into user, assistant, reasoning and
       },
     },
     { index: 3, message: { role: "tool", toolCallID: "tool_001", content: " /workspace/project " } },
+    { index: 4, message: { role: "tool", toolCallID: "tool_002", content: '{"childSessionID":"child_1","status":"started"}' } },
   ])
 
   expect(items.map((item) => [item.kind, item.content])).toEqual([
     ["user", "请检查项目"],
     ["reasoning", "先读取项目状态"],
     ["assistant", "我开始检查。"],
-    ["execution", "历史工具调用"],
+    ["execution", ""],
     ["execution", "/workspace/project"],
+    // JSON 报文不铺原始内容，细节留在「查看详情」
+    ["execution", ""],
   ])
 })
 
