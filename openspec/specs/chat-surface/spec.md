@@ -181,7 +181,22 @@ ChatSurface MUST preserve full uploaded text for model context while rendering t
 
 ### Requirement: ChatSurface SHALL handle Permission and Question interactions
 
-ChatSurface SHALL render pending Permission and Question requests from the Session state or ordered events and SHALL submit their decisions through the Protocol. A pending interaction SHALL remain actionable until it reaches a terminal result or the run is cancelled.
+ChatSurface SHALL render pending Permission and Question requests from the Session state or ordered events and SHALL submit their decisions through the Protocol. A pending interaction SHALL remain actionable until it reaches a terminal result or the run is cancelled. When a visible child Session is waiting for a pending permission request in a wide ChatSurface layout, the live drawer SHALL also render the request action, resource, optional reason, and allow-once, allow-always, and deny controls. The controls SHALL remain actionable until the reply succeeds or the child is no longer pending.
+
+#### Scenario: Show a pending permission in the wide drawer
+
+- **WHEN** the selected child has a pending permission request
+- **THEN** the drawer shows the request details and all three permission decisions
+
+#### Scenario: Reply from the wide drawer
+
+- **WHEN** the user selects a permission decision
+- **THEN** the drawer invokes the parent-scoped child permission reply with the request ID and prevents duplicate submissions until the response settles
+
+#### Scenario: Permission loading fails
+
+- **WHEN** loading the selected child's pending permissions fails
+- **THEN** the drawer displays a retryable error or a clear failure message near the affected permission area and does not present an unexplained blank state
 
 #### Scenario: Approve a Permission request
 
