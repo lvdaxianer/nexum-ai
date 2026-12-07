@@ -33,6 +33,7 @@
   --nexum-chat-radius-md: 10px;
   --nexum-chat-radius-lg: 14px;
   --nexum-chat-fs-copy: 14px;
+  --nexum-chat-fs-transcript: 13px;
   --nexum-chat-fs-meta: 12px;
   --nexum-chat-tap-min: 32px;
 
@@ -1071,8 +1072,8 @@
   flex: 1;
   min-width: 0;
   padding: 0;
-  font-size: var(--nexum-chat-fs-copy);
-  line-height: 1.75;
+  font-size: var(--nexum-chat-fs-transcript);
+  line-height: 1.68;
 }
 
 .nexum-chat-turn-label {
@@ -1159,7 +1160,7 @@
   border-radius: 16px 5px 16px 16px;
   background: var(--nexum-chat-accent-soft);
   color: var(--nexum-chat-text);
-  font-size: var(--nexum-chat-fs-copy);
+  font-size: var(--nexum-chat-fs-transcript);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -1202,8 +1203,8 @@
 /* Agent Markdown 排版 */
 
 .nexum-chat-copy {
-  line-height: 1.75;
-  font-size: var(--nexum-chat-fs-copy);
+  line-height: 1.68;
+  font-size: var(--nexum-chat-fs-transcript);
   overflow-wrap: anywhere;
 }
 
@@ -1486,7 +1487,7 @@
   border: 0;
   border-radius: 10px;
   background: var(--nexum-chat-panel);
-  font-size: 12.5px;
+  font-size: 12px;
   transition: background-color 0.15s ease;
 }
 
@@ -2376,6 +2377,12 @@
 
   .nexum-chat-user-bubble {
     max-width: 100%;
+  }
+
+  .nexum-chat-copy,
+  .nexum-chat-turn-main,
+  .nexum-chat-user-bubble {
+    font-size: 14px;
   }
 
   .nexum-chat-execution {
