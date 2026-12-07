@@ -73,6 +73,7 @@ export function createPostgresExecutionStore(database: PostgresDatabase): NexumE
 export function createPostgresSubagentStore(database: PostgresDatabase): NexumSubagentStore {
   return {
     list: (parentSessionID) => listPayloads<NexumSubagentEntry>(database, "nexum_subagent", "updated_at desc, child_session_id", `parent_session_id = '${escapeLiteral(parentSessionID)}'`),
+    listChildSessionIDs: () => listChildSessionIDs(database),
     get: (childSessionID) => getPayload<NexumSubagentEntry>(database, "nexum_subagent", "child_session_id", childSessionID),
     getByIdempotency: async (parentSessionID, idempotencyKey) => {
       const [row] = await database.query((sql) => sql`select payload from nexum_subagent where parent_session_id = ${parentSessionID} and idempotency_key = ${idempotencyKey}`) as unknown as PayloadRow[]
@@ -82,6 +83,13 @@ export function createPostgresSubagentStore(database: PostgresDatabase): NexumSu
     update: (childSessionID, entry) => updateSubagent(database, childSessionID, entry),
     delete: (childSessionID) => database.query((sql) => sql`delete from nexum_subagent where child_session_id = ${childSessionID}`).then(() => undefined),
   }
+}
+
+/** 查询全部 child Session ID，供顶级 Session 列表按持久化关系分层。 */
+async function listChildSessionIDs(database: PostgresDatabase): Promise<readonly string[]> {
+  const rows = await database.query((sql) => sql<{ readonly child_session_id: string }[]>`select child_session_id from nexum_subagent order by child_session_id limit ${MAX_RECORD_ROWS + 1}`)
+  if (rows.length > MAX_RECORD_ROWS) throw new NexumPostgresPersistenceError("record_limit", "PostgreSQL subagent record limit exceeded")
+  return rows.map((row) => row.child_session_id)
 }
 
 /** 查询单个 JSONB payload，并在没有记录时返回 undefined。 */

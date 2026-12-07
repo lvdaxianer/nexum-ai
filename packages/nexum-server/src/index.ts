@@ -73,6 +73,7 @@ import {
   type NexumSessionTitleGenerator,
   type NexumSubagentCoordinator,
   type NexumSubagentEntry,
+  type NexumSubagentStore,
 } from "@nexum/core"
 import {
   NEXUM_EVENT_TYPES,
@@ -344,6 +345,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   const pluginRuntime = runtime.pluginRuntime
   const sessionSkillRuntime = runtime.sessionSkillRuntime
   const sessionSkillBindingStore = runtime.persistence.sessionSkillBindingStore
+  const subagentStore = runtime.persistence.subagentStore
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS
   const codingLoop = runtime.codingLoop
   const subagentCoordinator = runtime.subagentCoordinator
@@ -378,6 +380,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   publishSkillUpdate,
                   runtimeInteractionStore,
                   localeStore,
+                  subagentStore,
                   codingLoop,
                   subagentCoordinator,
                   sessionTitleGenerator,
@@ -517,6 +520,7 @@ async function handleRequest(
   publishSkillUpdate: PublishSkillUpdate,
   interactionStore: NexumInteractionStore | undefined,
   localeStore: NexumLocaleStore,
+  subagentStore: NexumSubagentStore,
   codingLoop?: NexumCodingLoop,
   subagentCoordinator?: NexumSubagentCoordinator,
   sessionTitleGenerator?: NexumSessionTitleGenerator,
@@ -650,7 +654,7 @@ async function handleRequest(
   }
 
   if (url.pathname === "/api/nexum/session") {
-    if (request.method === "GET") return listSessions(sessionService, traceId)
+    if (request.method === "GET") return listSessions(sessionService, subagentStore, traceId)
     if (request.method !== "POST") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
@@ -1913,8 +1917,9 @@ function sessionSkillRuntimeUnavailable(traceId: string): Response {
 }
 
 /** 返回所有可供页面恢复的 Nexum Session。 */
-async function listSessions(sessionService: NexumSessionService, traceId: string): Promise<Response> {
-  const data = (await sessionService.list()).map(toPublicSession)
+async function listSessions(sessionService: NexumSessionService, subagentStore: NexumSubagentStore, traceId: string): Promise<Response> {
+  const childSessionIDs = new Set(await subagentStore.listChildSessionIDs())
+  const data = (await sessionService.list()).filter((session) => !childSessionIDs.has(session.sessionID)).map(toPublicSession)
   return jsonResponse({ data }, traceId)
 }
 

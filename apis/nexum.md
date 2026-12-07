@@ -144,7 +144,7 @@ supported: create a new Session after changing the global locale.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/nexum/session` | List Sessions |
+| `GET` | `/api/nexum/session` | List top-level Sessions |
 | `POST` | `/api/nexum/session` | Create a Session |
 | `PUT` | `/api/nexum/session/{sessionID}` | Rename/update a Session |
 | `PUT` | `/api/nexum/session/{sessionID}/mode` | Switch between Plan and Build Agent modes |
@@ -257,7 +257,10 @@ Example error (`409 Conflict`):
 
 ### List, switch, and restore
 
-Call `GET /api/nexum/session` for the sidebar. When a user selects an item,
+Call `GET /api/nexum/session` for the sidebar. This list contains only
+top-level Sessions; child Sessions created through the subagent APIs are
+classified from the persisted parent-child relation and are not duplicated in
+the sidebar. When a user selects an item,
 call `state` and `messages` for that ID, then subscribe to `events` using
 `state.lastSequence` as `afterSequence`. Chat Surface performs this sequence
 automatically when its `sessionID` changes. A Session snapshot includes the
@@ -688,7 +691,10 @@ not the same field as `session.prompt({ text })`.
 
 ### `GET /api/nexum/session`
 
-Returns `NexumSession[]`. Use it to render a sidebar. The response includes the
+Returns top-level `NexumSession[]`. Use it to render a sidebar. Child Sessions
+remain stored and independently addressable through their known IDs and the
+parent Session's experimental `subagents` endpoints; this endpoint does not
+infer hierarchy from the working directory or display name. The response includes the
 stable `id`, display `name`, working `directory`, lifecycle `status`, persisted
 Agent `mode`, optional `sessionPrompt`, and other safe summary fields. It does
 not include the full message history. `sessionPrompt` is a string up to 32,000

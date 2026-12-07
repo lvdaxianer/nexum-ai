@@ -7,6 +7,7 @@ import {
   createNexumPromptProfile,
   NexumSessionError,
   type NexumCodingLoopInput,
+  type NexumSubagentEntry,
   type MessageStore,
   type SessionRecord,
   type SessionStore,
@@ -124,6 +125,39 @@ test("uses an injected persistence composition when creating the server runtime"
 
   expect(response.status).toBe(200)
   expect(await persistence.sessionStore.list()).toHaveLength(1)
+})
+
+test("top-level Session list excludes child Sessions but keeps child state accessible", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-session-hierarchy-"))
+  temporaryDirectories.push(directory)
+  const persistence = createMemoryPersistence()
+  const sessionService = createNexumSessionService({ store: persistence.sessionStore })
+  const parent = await sessionService.create({ directory, name: "顶级会话" })
+  const child = await sessionService.create({ directory, name: "子代理会话" })
+  const sibling = await sessionService.create({ directory, name: "另一个顶级会话" })
+  const timestamp = new Date().toISOString()
+  const entry: NexumSubagentEntry = {
+    parentSessionID: parent.sessionID,
+    childSessionID: child.sessionID,
+    name: child.name,
+    mode: "one_shot",
+    status: "completed",
+    depth: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }
+  await persistence.subagentStore.save(entry)
+
+  const server = await startNexumServer({ port: 0, persistence, sessionService })
+  servers.push(server)
+
+  const listed = await fetch(new URL("/api/nexum/session", server.url))
+  const body = (await listed.json()) as { data: readonly { id: string }[] }
+  const childState = await fetch(new URL(`/api/nexum/session/${child.sessionID}/state`, server.url))
+
+  expect(listed.status).toBe(200)
+  expect(body.data.map((session) => session.id).sort()).toEqual([parent.sessionID, sibling.sessionID].sort())
+  expect(childState.status).toBe(200)
 })
 
 test("allows the local nexum UI origin and answers CORS preflight", async () => {
