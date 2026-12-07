@@ -1998,7 +1998,10 @@ function AgentItemBody(props: { readonly item: ChatItem; readonly locale?: strin
       <ReasoningView item={props.item} locale={props.locale} />
     </Match>
     <Match when={props.item.kind === "execution"}>
-      <div class="nexum-chat-execution act-row">
+      <div
+        class="nexum-chat-execution act-row"
+        classList={{ "is-model-process": props.item.eventType === "model.attempt" || props.item.eventType === "model.retry" }}
+      >
         <span class="nexum-chat-status-dot" aria-hidden="true" />
         <strong>{props.item.title}</strong>
         <span>{props.item.content}</span>

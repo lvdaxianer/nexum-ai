@@ -1494,6 +1494,16 @@
   background: var(--nexum-chat-accent-soft);
 }
 
+.nexum-chat-execution.is-model-process {
+  width: 100%;
+  max-width: none;
+  background: transparent;
+}
+
+.nexum-chat-execution.is-model-process:hover {
+  background: transparent;
+}
+
 .nexum-chat-execution > span {
   overflow: hidden;
   color: var(--nexum-chat-muted);
