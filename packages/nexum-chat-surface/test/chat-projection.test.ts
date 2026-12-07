@@ -495,6 +495,12 @@ test("ChatSurface ignores malformed subagent events in the chat stream", () => {
 })
 
 test("ChatSurface projects child events into live activity entries", () => {
+  const modelAttempt = projectSubagentActivityEntry(event("model.attempt", { attempt: 1 }, 1), "zh-CN")
+  expect(modelAttempt).toMatchObject({ kind: "model", title: "模型尝试", body: "第 1 次模型调用" })
+
+  const modelRetry = projectSubagentActivityEntry(event("model.retry", { delayMs: 250 }, 1.5), "zh-CN")
+  expect(modelRetry).toMatchObject({ kind: "model", title: "模型重试", body: "调用失败，250ms 后重试" })
+
   const toolRequest = projectSubagentActivityEntry(event("tool.request", { toolCallID: "tool_1", toolName: "shell" }, 2), "zh-CN")
   expect(toolRequest).toMatchObject({ id: "session_001:2", kind: "tool", title: "工具调用 · shell" })
 

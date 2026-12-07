@@ -2154,7 +2154,7 @@ function childActivityFromEvent(type: string, data: Record<string, unknown>, loc
 /** 子代理实时消息尾巴中的一条压缩条目。 */
 export type ChatSubagentActivityEntry = {
   readonly id: string
-  readonly kind: "think" | "tool" | "ok" | "fail" | "text"
+  readonly kind: "model" | "think" | "tool" | "ok" | "fail" | "text"
   readonly title: string
   readonly body?: string
   readonly time: string
@@ -2168,6 +2168,8 @@ export function projectSubagentActivityEntry(event: NexumEvent, locale = "zh-CN"
   const value = (key: string) => stringValue(data[key])
   const time = formatLocalTime(event.occurredAt)
   const id = `${event.sessionID}:${event.sequence}`
+  if (event.type === "model.attempt") return { id, kind: "model", title: chatSurfaceText(locale, "modelAttempt"), body: chatSurfaceText(locale, "modelCall", { value: String(numberValue(data.attempt, 1)) }), time }
+  if (event.type === "model.retry") return { id, kind: "model", title: chatSurfaceText(locale, "modelRetry"), body: chatSurfaceText(locale, "retryAfter", { value: String(numberValue(data.delayMs, 0)) }), time }
   if (event.type === "assistant.thinking" || event.type === "assistant.reasoning") return { id, kind: "think", title: chatSurfaceText(locale, "agentThinking"), time }
   if (event.type === "tool.request") return { id, kind: "tool", title: `${chatSurfaceText(locale, "toolCall")} · ${value("toolName") || value("action") || "…"}`, time }
   if (event.type === "tool.result") {
@@ -2391,8 +2393,16 @@ function SubagentLiveDrawer(props: {
         <div class="nexum-chat-subagent-drawer" role="dialog" aria-label={item().label || item().name} data-subagent-live>
           <div class="nexum-chat-subagent-drawer-header">
             <span class={`nexum-chat-subagent-rail-dot status-${item().status}`} aria-hidden="true" />
-            <strong>{item().label || item().name}</strong>
-            <em class={`status-${item().status}`}>{subagentDisplayLabel(item(), props.locale)}</em>
+            <div class="nexum-chat-subagent-drawer-identity">
+              <span class="nexum-chat-subagent-drawer-kicker">{chatSurfaceText(props.locale, "subagentLiveActivity")}</span>
+              <strong>{item().label || item().name}</strong>
+              <span>{item().taskPreview || item().name}</span>
+            </div>
+            <div class="nexum-chat-subagent-drawer-meta">
+              <em class={`status-${item().status}`}>{subagentDisplayLabel(item(), props.locale)}</em>
+              <Show when={item().elapsedMs !== undefined}><small>{chatSurfaceText(props.locale, "subagentElapsed", { value: formatElapsed(item().elapsedMs ?? 0) })}</small></Show>
+              <span>{props.entries.length}</span>
+            </div>
             <button type="button" class="nexum-chat-subagent-drawer-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
           </div>
           <Show when={props.permissions.length > 0 || props.permissionError}>
@@ -2431,33 +2441,60 @@ function SubagentLiveDrawer(props: {
 /** 实时消息尾巴：宽屏弹框与窄屏手风琴共用，新条目到达时按帧合批滚动到底部。 */
 function SubagentLiveTail(props: { readonly entries: readonly ChatSubagentActivityEntry[]; readonly locale: string }) {
   let body: HTMLDivElement | undefined
+  const [following, setFollowing] = createSignal(true)
+  const [unread, setUnread] = createSignal(0)
   const scrollBatch = createFrameBatch(() => {
-    if (body) body.scrollTop = body.scrollHeight
+    if (body && following()) body.scrollTop = body.scrollHeight
   })
   createEffect(() => {
-    props.entries.length
-    scrollBatch.push(undefined)
+    const last = props.entries.at(-1)
+    if (!last) return
+    if (following()) {
+      setUnread(0)
+      scrollBatch.push(undefined)
+      return
+    }
+    setUnread((current) => current + 1)
   })
   onCleanup(() => scrollBatch.clear())
+  const scrollToBottom = () => {
+    if (!body) return
+    body.scrollTop = body.scrollHeight
+    setFollowing(true)
+    setUnread(0)
+  }
+  const handleScroll = (event: Event) => {
+    const target = event.currentTarget
+    if (!(target instanceof HTMLElement)) return
+    const atBottom = target.scrollHeight - target.scrollTop - target.clientHeight <= 24
+    setFollowing(atBottom)
+    if (atBottom) setUnread(0)
+  }
   return (
-    <div class="nexum-chat-subagent-live-body" ref={(element) => { body = element; element.scrollTop = element.scrollHeight }}>
-      <Show when={props.entries.length > 0} fallback={<p class="nexum-chat-subagent-live-empty">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
-        <For each={props.entries}>{(entry) => (
-          <div class={`nexum-chat-subagent-live-entry kind-${entry.kind}`}>
-            <span class="nexum-chat-subagent-live-icon" aria-hidden="true">{subagentLiveIcon(entry.kind)}</span>
-            <span class="nexum-chat-subagent-live-text">
-              <strong>{entry.title}</strong>
-              <Show when={entry.body}><p>{entry.body}</p></Show>
-            </span>
-            <time>{entry.time}</time>
-          </div>
-        )}</For>
+    <div class="nexum-chat-subagent-live-wrap">
+      <div class="nexum-chat-subagent-live-body" ref={(element) => { body = element; element.scrollTop = element.scrollHeight }} onScroll={handleScroll}>
+        <Show when={props.entries.length > 0} fallback={<p class="nexum-chat-subagent-live-empty">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
+          <For each={props.entries}>{(entry) => (
+            <div class={`nexum-chat-subagent-live-entry kind-${entry.kind}`}>
+              <span class="nexum-chat-subagent-live-icon" aria-hidden="true">{subagentLiveIcon(entry.kind)}</span>
+              <span class="nexum-chat-subagent-live-text">
+                <strong>{entry.title}</strong>
+                <Show when={entry.body}><p>{entry.body}</p></Show>
+              </span>
+              <time>{entry.time}</time>
+            </div>
+          )}</For>
+        </Show>
+      </div>
+      <Show when={unread() > 0}>
+        <button type="button" class="nexum-chat-subagent-live-new" onClick={scrollToBottom} aria-label={chatSurfaceText(props.locale, "subagentNewActivity", { count: unread() })}>{chatSurfaceText(props.locale, "subagentNewActivity", { count: unread() })} ↓</button>
       </Show>
     </div>
   )
 }
 
 function subagentLiveIcon(kind: ChatSubagentActivityEntry["kind"]): string {
+  if (kind === "model") return "◆"
   if (kind === "think") return "◌"
   if (kind === "tool") return "⚙"
   if (kind === "fail") return "✗"
