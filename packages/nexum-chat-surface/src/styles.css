@@ -1551,17 +1551,17 @@
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  max-width: 640px;
+  width: 100%;
+  max-width: none;
   padding: 7px 12px;
   border: 0;
   border-radius: 10px;
-  background: var(--nexum-chat-panel);
+  background: transparent;
   font-size: 12px;
-  transition: background-color 0.15s ease;
 }
 
 .nexum-chat-execution:hover {
-  background: var(--nexum-chat-accent-soft);
+  background: transparent;
 }
 
 .nexum-chat-execution.is-model-process {
