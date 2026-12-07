@@ -533,7 +533,9 @@ test("pages canonical session messages without exposing credential-shaped values
   const sessionStore = createInMemorySessionStore()
   const sessionService = createNexumSessionService({ store: sessionStore })
   const messageStore = createInMemoryMessageStore()
+  const eventHub = createNexumEventHub()
   const session = await sessionService.create({ directory, name: "历史对话" })
+  await eventHub.publish({ sessionID: session.sessionID, sequence: 1, type: "assistant.reasoning", data: { content: "正在恢复" } })
   await messageStore.save(session.sessionID, [
     { role: "user", content: "第一条 Prompt" },
     { role: "assistant", content: "第一条回答", reasoningContent: "先检查目录" },
@@ -560,7 +562,7 @@ test("pages canonical session messages without exposing credential-shaped values
     { role: "system", sourceID: "runtime:default-role", content: "内部角色提示词：必须隐藏" },
     { role: "user", content: "最新 Prompt", attachments: [{ name: "screen.png", mime: "image/png", base64: "AQIDBA==" }] },
   ])
-  const server = await startNexumServer({ port: 0, sessionService, messageStore })
+  const server = await startNexumServer({ port: 0, sessionService, messageStore, eventHub })
   servers.push(server)
 
   const firstResponse = await fetch(
@@ -573,12 +575,14 @@ test("pages canonical session messages without exposing credential-shaped values
       hasMore: boolean
       nextBefore?: number
       snapshotID: string
+      lastSequence?: number
     }
   }
 
   expect(firstResponse.status).toBe(200)
   expect(firstBody.data.total).toBe(7)
   expect(firstBody.data.snapshotID).toHaveLength(64)
+  expect(firstBody.data.lastSequence).toBe(1)
   expect(firstBody.data.messages.map((item) => item.index)).toEqual([4, 5, 6])
   expect(firstBody.data.messages[0]?.message).toMatchObject({ role: "system", sourceID: "context:summary" })
   expect(firstBody.data.messages[1]?.message).toMatchObject({

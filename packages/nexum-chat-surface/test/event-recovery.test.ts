@@ -29,12 +29,13 @@ test("rebuilds ChatSurface messages and interaction state from a completed snaps
     total: 2,
     hasMore: false,
     snapshotID: "snapshot_111",
+    lastSequence: 80,
   } satisfies ChatHistoryPage
   const snapshot = rebuildChatSnapshot({ history, state, locale: "zh-CN" })
 
   expect(snapshot.status).toBe("completed")
   expect(snapshot.canCancel).toBe(false)
-  expect(snapshot.lastSequence).toBe(111)
+  expect(snapshot.lastSequence).toBe(80)
   expect(snapshot.items.some((item) => item.thinking)).toBe(false)
   expect(snapshot.items.map((item) => item.content)).toEqual(["请完成任务", "任务已完成"])
 })

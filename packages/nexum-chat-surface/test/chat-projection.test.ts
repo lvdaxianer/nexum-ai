@@ -504,8 +504,11 @@ test("ChatSurface projects child events into live activity entries", () => {
   const toolFailed = projectSubagentActivityEntry(event("tool.result", { toolCallID: "tool_2", toolName: "shell", ok: false }, 4), "zh-CN")
   expect(toolFailed).toMatchObject({ kind: "fail" })
 
-  expect(projectSubagentActivityEntry(event("assistant.text", { content: "  " }, 5), "zh-CN")).toBeUndefined()
-  expect(projectSubagentActivityEntry(event("run.usage", { promptTokens: 1 }, 6), "zh-CN")).toBeUndefined()
+  const permission = projectSubagentActivityEntry(event("permission.requested", { action: "shell", resource: "git push" }, 5), "zh-CN")
+  expect(permission).toMatchObject({ kind: "tool", title: "权限请求", body: "git push" })
+
+  expect(projectSubagentActivityEntry(event("assistant.text", { content: "  " }, 6), "zh-CN")).toBeUndefined()
+  expect(projectSubagentActivityEntry(event("run.usage", { promptTokens: 1 }, 7), "zh-CN")).toBeUndefined()
 })
 
 test("ChatSurface coalesces and caps the subagent live activity log", () => {

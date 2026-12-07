@@ -194,7 +194,7 @@ export function rebuildChatSnapshot(input: {
     canCancel: input.state.canCancel,
     permissions: [...input.state.pendingPermissions],
     questions: [...input.state.pendingQuestions],
-    lastSequence: input.state.lastSequence,
+    lastSequence: input.history.lastSequence ?? input.state.lastSequence,
     nextBefore: input.history.nextBefore,
     hasMore: input.history.hasMore,
     snapshotID: input.history.snapshotID,
@@ -592,7 +592,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       void loadSkills(id, currentLifecycle)
       void loadSessionSkills(id, currentLifecycle)
       void loadSubagents(id, currentLifecycle)
-      void connectEvents(id, currentLifecycle, state.lastSequence)
+      void connectEvents(id, currentLifecycle, history.lastSequence ?? state.lastSequence)
     } catch (error) {
       if (!isCurrent(id, currentLifecycle)) return
       setHistoryError(messageFrom(error, copy("historyLoadFailed")))
@@ -2160,6 +2160,10 @@ export function projectSubagentActivityEntry(event: NexumEvent, locale = "zh-CN"
   if (event.type === "tool.result") {
     const body = compactSummary(value("output"))
     return { id, kind: data.ok === false ? "fail" : "ok", title: `${chatSurfaceText(locale, "toolResult")} · ${value("toolName") || value("action") || "…"}`, ...(body ? { body } : {}), time }
+  }
+  if (event.type === "permission.requested") {
+    const resource = value("resource") || value("action")
+    return { id, kind: "tool", title: chatSurfaceText(locale, "permissionRequest"), ...(resource ? { body: resource } : {}), time }
   }
   if (event.type === "assistant.text") {
     const body = compactSummary(value("content"))

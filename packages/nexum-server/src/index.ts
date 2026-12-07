@@ -717,7 +717,7 @@ async function handleRequest(
     if (request.method !== "GET") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 请求", traceId)
     }
-    return listSessionMessages(url, decodeURIComponent(messagesMatch[1]!), sessionService, messageStore, traceId)
+    return listSessionMessages(url, decodeURIComponent(messagesMatch[1]!), sessionService, eventHub, messageStore, traceId)
   }
 
   const forkMatch = url.pathname.match(/^\/api\/(?:nexum|experimental\/nexum)\/session\/([^/]+)\/fork$/)
@@ -2204,6 +2204,7 @@ async function listSessionMessages(
   url: URL,
   sessionID: string,
   sessionService: NexumSessionService,
+  eventHub: NexumEventHub,
   messageStore: MessageStore,
   traceId: string,
 ): Promise<Response> {
@@ -2239,6 +2240,7 @@ async function listSessionMessages(
     total: history.length,
     hasMore: start > 0,
     snapshotID,
+    lastSequence: eventHub.lastSequence(sessionID),
     ...(start > 0 ? { nextBefore: start } : {}),
   }
   return jsonResponse({ data }, traceId)

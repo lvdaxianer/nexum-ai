@@ -762,6 +762,8 @@ export type NexumSessionMessages = {
   readonly hasMore: boolean
   readonly nextBefore?: number
   readonly snapshotID: string
+  /** 消息快照建立时对应的事件游标；用于刷新后从正确位置继续回放。 */
+  readonly lastSequence?: number
 }
 
 export type NexumPermission = {
