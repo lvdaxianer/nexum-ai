@@ -19,4 +19,4 @@
 
 - [x] 运行 Server 和 PostgreSQL 聚焦测试。
 - [x] 运行类型检查、OpenSpec strict、根目录 `bun run check` 和 `git diff --check`。
-- [ ] 完成后端可靠性、代码审查和计划一致性审计，提交并集成到 `develop`。
+- [x] 完成后端可靠性、代码审查和计划一致性审计，提交并集成到 `develop`。
