@@ -95,7 +95,12 @@ Nexum SHALL publish child lifecycle events on the child Session stream and safe 
 
 ### Requirement: Page can browse and control subagents
 
-The client SHALL expose a parent Session subagent catalog and SHALL render activation, running, completed, failed, cancelled and inactive states. Local continuable children SHALL be openable and support follow-up prompts and Stop; child details SHALL remain in the child Session view.
+The client SHALL expose a parent Session subagent catalog and SHALL render activation, running, permission-waiting, response-waiting, fallback, completed, failed, cancelled and inactive states. Local continuable children SHALL be openable and support follow-up prompts and Stop; child details SHALL remain in the child Session view. When the client reports that a child Session is waiting for permission, every layout that exposes the child as an active selectable item SHALL provide a reachable permission approval path, including the wide live drawer.
+
+#### Scenario: Wide layout remains actionable
+
+- **WHEN** a user selects a permission-waiting child in the wide subagent rail
+- **THEN** the live drawer contains the pending permission details and decision controls without requiring navigation to another Session
 
 #### Scenario: Show a running child
 - **WHEN** the parent starts a local child
