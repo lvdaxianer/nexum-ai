@@ -967,6 +967,15 @@
   border-top: 1px solid var(--nexum-chat-border);
 }
 
+.nexum-chat-subagent-transcript-permission-error {
+  margin: 0;
+  padding: 10px 22px;
+  border-top: 1px solid var(--nexum-chat-danger-soft);
+  background: var(--nexum-chat-danger-soft);
+  color: var(--nexum-chat-danger);
+  font-size: 12px;
+}
+
 .nexum-chat-subagent-transcript-permission {
   display: flex;
   align-items: center;
