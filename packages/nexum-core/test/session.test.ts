@@ -26,9 +26,23 @@ test("creates an idle session for a valid working directory", async () => {
 
   const session = await service.create({ directory })
 
-  expect(session).toMatchObject({ directory, status: "idle", mode: "build" })
+  expect(session).toMatchObject({ directory, status: "idle", mode: "build", goalMode: false })
   expect(session.sessionID).toMatch(/^[0-9a-f-]{36}$/)
   expect(await service.get(session.sessionID)).toEqual(session)
+})
+
+test("persists goal mode per Session and keeps it disabled by default", async () => {
+  const directory = await makeDirectory()
+  const service = createNexumSessionService()
+  const session = await service.create({ directory })
+
+  expect(session.goalMode).toBe(false)
+  const enabled = await service.setGoalMode(session.sessionID, true)
+  expect(enabled).toMatchObject({ sessionID: session.sessionID, goalMode: true })
+  await expect(service.get(session.sessionID)).resolves.toMatchObject({ goalMode: true })
+
+  const disabled = await service.setGoalMode(session.sessionID, false)
+  expect(disabled).toMatchObject({ sessionID: session.sessionID, goalMode: false })
 })
 
 test("creates, updates, and clears a session prompt", async () => {
@@ -100,6 +114,7 @@ test("normalizes legacy Sessions without a language Profile to Chinese", async (
 
   await expect(service.get(sessionID)).resolves.toMatchObject({
     sessionID,
+    goalMode: false,
     promptProfile: createNexumPromptProfile("zh-CN"),
   })
 })

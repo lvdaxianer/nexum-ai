@@ -67,6 +67,8 @@ export interface NexumPermissionBrokerOptions {
   readonly interactionStore?: NexumInteractionStore
   /** 必须显式注入策略 Store，避免权限策略默默退化为进程内状态。 */
   readonly policyStore: NexumPermissionPolicyStore
+  /** 查询 Session 是否开启目标模式。 */
+  readonly isGoalMode?: (sessionID: string) => Promise<boolean>
 }
 
 interface PendingPermission {
@@ -97,6 +99,7 @@ export function createNexumPermissionBroker(options: NexumPermissionBrokerOption
       if (decision.effect !== "ask") return decision.effect
       // 进程内的「始终允许」授权只覆盖完全相同的 action 和 resource，且不能越过策略拒绝。
       if (allowAlways.has(`${request.action}:${request.resource}`)) return "allow"
+      if (await options.isGoalMode?.(request.sessionID)) return "allow"
 
       const permission = createPendingPermission(request)
       const decisionPromise = new Promise<NexumPermissionDecision>((resolve) => {

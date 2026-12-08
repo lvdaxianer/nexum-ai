@@ -111,6 +111,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       directory: parent.directory,
       name,
       ...(parent.mode ? { mode: parent.mode } : {}),
+      ...(parent.goalMode !== undefined ? { goalMode: parent.goalMode } : {}),
       ...(parent.promptProfile ? { promptProfile: parent.promptProfile } : {}),
       ...(parent.sessionPrompt ? { sessionPrompt: parent.sessionPrompt } : {}),
       ...(parent.modelSnapshot ? { modelSnapshot: parent.modelSnapshot } : {}),

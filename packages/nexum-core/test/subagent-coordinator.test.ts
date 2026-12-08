@@ -51,6 +51,15 @@ test("spawns one direct child and publishes a settled parent event", async () =>
   expect((await fixture.coordinator.list(parent.sessionID))).toHaveLength(1)
 })
 
+test("inherits goal mode when creating a child Session", async () => {
+  const fixture = createFixture()
+  const parent = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "parent", goalMode: true })
+
+  const receipt = await fixture.coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "find facts" })
+
+  await expect(fixture.sessions.get(receipt.childSessionID)).resolves.toMatchObject({ goalMode: true })
+})
+
 test("keeps a child timeout isolated from the parent Session", async () => {
   const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
   const coordinator = createNexumSubagentCoordinator({

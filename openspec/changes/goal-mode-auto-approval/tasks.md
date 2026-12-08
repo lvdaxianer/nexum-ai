@@ -1,0 +1,23 @@
+# Tasks
+
+- [x] T1 Core Session、Permission Broker 与子 Agent 继承
+  - 边界：`packages/nexum-core/src/index.ts`、`permission.ts`、`subagent-coordinator.ts` 及对应 Core 测试。
+  - Agent：core-goal-mode；直接执行，原因是 Core Session、Permission 和 Subagent 共享同一领域边界，拆分会增加接口漂移风险。
+  - 不在范围：Protocol/Server/Client/UI/README。
+  - 验证：`cd packages/nexum-core && bun test test/session.test.ts test/permission.test.ts test/subagent-coordinator.test.ts`；随后 `bun typecheck`。
+  - 交接证据：失败测试、通过测试、Session 字段兼容说明、目标模式权限决策行为。
+- [ ] T2 Protocol、Server、Client 传输与接口
+  - 边界：`packages/nexum-protocol`、`packages/nexum-server`、`packages/nexum-client` 及对应测试。
+  - Agent：protocol-goal-mode；依赖 T1；不在范围：ChatSurface UI 和 README。
+  - 验证：受影响包 focused tests、`bun run generate`（如公共 HttpApi 变化）、`bun typecheck`。
+  - 交接证据：字段/路由契约、错误映射和生成客户端检查。
+- [ ] T3 ChatSurface 控件、测试与 README
+  - 边界：`packages/nexum-chat-surface`、相关 README 与 UI 测试。
+  - Agent：surface-goal-mode；依赖 T2；不在范围：Core 权限语义。
+  - 验证：ChatSurface focused tests、`bun typecheck`、README 检查。
+  - 交接证据：复选框交互状态、可访问性、失败恢复、README 说明。
+- [ ] T4 集成验证与归档
+  - 边界：根目录 `bun run check`、OpenSpec validate、最终审计和归档。
+  - Agent：integration-goal-mode；依赖 T1-T3；不在范围：新增功能。
+  - 验证：`bun run check`、`openspec validate goal-mode-auto-approval --strict`。
+  - 交接证据：全量检查结果、最终审计、归档记录。

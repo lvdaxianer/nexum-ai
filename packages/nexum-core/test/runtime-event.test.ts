@@ -36,6 +36,9 @@ test("gives events a run identity and keeps sequence monotonic across prompts", 
     async setMode(_sessionID, mode) {
       return { ...session, mode }
     },
+    async setGoalMode(_sessionID, goalMode) {
+      return { ...session, goalMode }
+    },
     async setStatus(_sessionID: string, nextStatus: SessionRecord["status"]) {
       return { ...session, status: nextStatus }
     },
@@ -110,6 +113,9 @@ test("continues event sequence after loading the persisted session cursor", asyn
     async setMode(_sessionID, mode) {
       return { ...session, mode }
     },
+    async setGoalMode(_sessionID, goalMode) {
+      return { ...session, goalMode }
+    },
     async setStatus(_sessionID: string, status: SessionRecord["status"]) {
       return { ...session, status }
     },
@@ -174,6 +180,9 @@ test("uses the EventSink allocator when one is available", async () => {
     },
     async setMode(_sessionID, mode) {
       return { ...session, mode }
+    },
+    async setGoalMode(_sessionID, goalMode) {
+      return { ...session, goalMode }
     },
     async setStatus(_sessionID, status) {
       return { ...session, status }
