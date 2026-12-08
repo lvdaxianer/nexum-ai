@@ -77,6 +77,78 @@ test("closes direct subagents before settling the parent prompt", async () => {
   await expect(runtime.subagentCoordinator.list(parent.sessionID)).resolves.toMatchObject([{ status: "cancelled", activityState: "closed", failureCode: "parent_completed" }])
 })
 
+test("closes direct subagents when the parent coding loop fails", async () => {
+  let parentSessionID = ""
+  let childCancelled = false
+  let runtime: ReturnType<typeof createEmbeddedRuntime>
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await runtime.sessions.setStatus(input.sessionID, "running")
+      if (input.sessionID !== parentSessionID) {
+        while (!childCancelled) await new Promise((resolve) => setTimeout(resolve, 1))
+        return (await runtime.sessions.get(input.sessionID))!
+      }
+      await runtime.subagentCoordinator.spawn({
+        parentSessionID,
+        name: "scanner",
+        text: "扫描目录",
+        mode: "one_shot",
+      })
+      throw new Error("parent failed")
+    },
+    async cancel(sessionID) {
+      if (sessionID !== parentSessionID) childCancelled = true
+      return runtime.sessions.setStatus(sessionID, "cancelled")
+    },
+  }
+  runtime = createEmbeddedRuntime({ codingLoop: loop })
+  const parent = await runtime.sessions.create({ directory: "/tmp" })
+  parentSessionID = parent.sessionID
+
+  await expect(runtime.prompt({ sessionID: parent.sessionID, text: "开始" })).rejects.toThrow("parent failed")
+  await expect(runtime.subagentCoordinator.list(parent.sessionID)).resolves.toMatchObject([
+    { status: "cancelled", activityState: "closed", failureCode: "parent_failed" },
+  ])
+})
+
+test("closes direct subagents when the parent runtime is cancelled", async () => {
+  let parentSessionID = ""
+  let childCancelled = false
+  let parentCancelled = false
+  let parentStarted: () => void = () => undefined
+  let runtime: ReturnType<typeof createEmbeddedRuntime>
+  const started = new Promise<void>((resolve) => { parentStarted = resolve })
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await runtime.sessions.setStatus(input.sessionID, "running")
+      if (input.sessionID !== parentSessionID) {
+        while (!childCancelled) await new Promise((resolve) => setTimeout(resolve, 1))
+        return (await runtime.sessions.get(input.sessionID))!
+      }
+      await runtime.subagentCoordinator.spawn({ parentSessionID, name: "scanner", text: "扫描目录", mode: "one_shot" })
+      parentStarted()
+      while (!parentCancelled) await new Promise((resolve) => setTimeout(resolve, 1))
+      return (await runtime.sessions.get(input.sessionID))!
+    },
+    async cancel(sessionID) {
+      if (sessionID === parentSessionID) parentCancelled = true
+      else childCancelled = true
+      return runtime.sessions.setStatus(sessionID, "cancelled")
+    },
+  }
+  runtime = createEmbeddedRuntime({ codingLoop: loop })
+  const parent = await runtime.sessions.create({ directory: "/tmp" })
+  parentSessionID = parent.sessionID
+  const prompt = runtime.prompt({ sessionID: parent.sessionID, text: "开始" })
+  await started
+
+  await expect(runtime.cancel(parent.sessionID)).resolves.toMatchObject({ status: "cancelled" })
+  await expect(prompt).resolves.toMatchObject({ status: "cancelled" })
+  await expect(runtime.subagentCoordinator.list(parent.sessionID)).resolves.toMatchObject([
+    { status: "cancelled", activityState: "closed", failureCode: "parent_cancelled" },
+  ])
+})
+
 test("passes the Runtime default Agent mode to new Sessions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-runtime-mode-"))
   directories.push(directory)

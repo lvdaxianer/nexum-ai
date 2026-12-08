@@ -29,6 +29,13 @@ export const NEXUM_SUBAGENT_STATUSES = [
 /** 子代理生命周期状态。 */
 export type NexumSubagentStatus = (typeof NEXUM_SUBAGENT_STATUSES)[number]
 
+/** 父 Session 终态导致子代理收敛时使用的稳定原因。 */
+export type NexumSubagentParentTerminalReason =
+  | "parent_completed"
+  | "parent_cancelled"
+  | "parent_timeout"
+  | "parent_failed"
+
 /** 子代理领域错误码。 */
 export type NexumSubagentErrorCode =
   | "invalid_prompt"
@@ -201,7 +208,7 @@ export interface NexumSubagentCoordinator {
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
   /** 父 Session 进入终态前取消并关闭仍在运行的直接子代理。 */
-  readonly closeChildren: (parentSessionID: string) => Promise<void>
+  readonly closeChildren: (parentSessionID: string, reason?: NexumSubagentParentTerminalReason) => Promise<void>
   /** 父代理作用域内幂等关闭 child 运行实例，不删除持久化历史。 */
   readonly close?: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<NexumSubagentCloseReceipt>
   readonly collect: (input: {
