@@ -16,7 +16,7 @@
   - Agent：surface-goal-mode；依赖 T2；不在范围：Core 权限语义。
   - 验证：ChatSurface focused tests、`bun typecheck`、README 检查。
   - 交接证据：复选框交互状态、可访问性、失败恢复、README 说明。
-- [ ] T4 集成验证与归档
+- [x] T4 集成验证与归档
   - 边界：根目录 `bun run check`、OpenSpec validate、最终审计和归档。
   - Agent：integration-goal-mode；依赖 T1-T3；不在范围：新增功能。
   - 验证：`bun run check`、`openspec validate goal-mode-auto-approval --strict`。
