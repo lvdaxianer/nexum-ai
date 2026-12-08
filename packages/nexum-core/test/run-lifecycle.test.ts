@@ -336,6 +336,43 @@ test("extends the tool wait window when the tool reports activity", async () => 
   await rm(directory, { recursive: true, force: true })
 })
 
+test("extends the overall run window when a tool reports effective activity", async () => {
+  const { directory, session, sessions } = await createSession()
+  let modelCalls = 0
+  const model: ModelPort = {
+    async *prompt() {
+      modelCalls += 1
+      if (modelCalls === 1) {
+        yield { type: "tool-call", toolCallID: "call_run_activity", toolName: "shell", toolInput: {} }
+        return
+      }
+      yield { type: "text", content: "完成" }
+      yield { type: "completed" }
+    },
+  }
+  const tool: ToolPort = {
+    async execute(request) {
+      return new Promise((resolve) => {
+        setTimeout(() => request.onActivity?.(), 10)
+        setTimeout(() => resolve({ ok: true, output: "still working" }), 25)
+      })
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool,
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    runTimeoutMs: 20,
+    toolTimeoutMs: 100,
+    maxModelRetries: 0,
+  })
+
+  await expect(loop.run({ sessionID: session.sessionID, text: "有效活动续期" })).resolves.toMatchObject({ status: "completed" })
+  await rm(directory, { recursive: true, force: true })
+})
+
 test("cancels retry backoff without starting another model attempt", async () => {
   const { directory, session, sessions } = await createSession()
   let attempts = 0
@@ -541,8 +578,9 @@ test("publishes a distinct timeout terminal event for an overall run timeout", a
     eventCount: expect.any(Number),
     elapsedMs: expect.any(Number),
   }))
-  expect(events.map((event) => event.type).filter((type) => ["session.started", "run.started", "run.timeout", "session.completed"].includes(type)))
-    .toEqual(["session.started", "run.started", "run.timeout", "session.completed"])
+  expect(events.map((event) => event.type).filter((type) => ["session.started", "run.started", "run.timeout", "session.failed", "session.completed"].includes(type)))
+    .toEqual(["session.started", "run.started", "run.timeout", "session.failed"])
+  expect(events.some((event) => event.type === "session.completed")).toBe(false)
   expect(events.every((event) =>
     event.requestId === "request-timeout" &&
     event.traceId === "trace-timeout" &&
@@ -590,6 +628,15 @@ test("preserves execution context and creates a stable failure fingerprint", asy
   expect(firstSettled?.workflowId).toBe("workflow-first")
   expect(firstSettled?.data?.failureFingerprint).toBe(secondSettled?.data?.failureFingerprint)
   expect(firstSettled?.data?.failureFingerprint).toMatch(/^sha256:/)
+  for (const events of [firstEvents, secondEvents]) {
+    expect(events.map((event) => event.type).filter((type) => [
+      "session.started",
+      "run.started",
+      "run.failed",
+      "session.failed",
+      "session.completed",
+    ].includes(type))).toEqual(["session.started", "run.started", "run.failed", "session.failed"])
+  }
   await rm(first.directory, { recursive: true, force: true })
   await rm(second.directory, { recursive: true, force: true })
 })
@@ -620,13 +667,20 @@ test("publishes a cancelled tool result before settling a cancelled run", async 
     events: { async publish(event) { events.push({ type: event.type, data: event.data }) } },
   })
 
-  const run = loop.run({ sessionID: session.sessionID, text: "执行取消命令" })
+  const run = loop.run({ sessionID: session.sessionID, text: "执行取消命令", requestId: "request-cancelled" })
   await started
   await expect(loop.cancel(session.sessionID)).resolves.toMatchObject({ status: "cancelled" })
   await expect(run).resolves.toMatchObject({ status: "cancelled" })
 
   expect(events).toContainEqual({ type: "tool.result", data: { toolCallID: "call_cancelled", ok: false, errorCode: "cancelled", status: "cancelled", output: "工具执行已取消" } })
-  expect(events.at(-1)).toEqual({ type: "run.settled", data: { result: "cancelled" } })
+  expect(events.map((event) => event.type).filter((type) => [
+    "session.started",
+    "run.started",
+    "run.cancelled",
+    "session.cancelled",
+    "session.completed",
+  ].includes(type))).toEqual(["session.started", "run.started", "run.cancelled", "session.cancelled"])
+  expect(events.at(-1)).toEqual(expect.objectContaining({ type: "run.settled", data: expect.objectContaining({ result: "cancelled" }) }))
   await rm(directory, { recursive: true, force: true })
 })
 

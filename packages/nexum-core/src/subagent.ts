@@ -217,6 +217,8 @@ export interface NexumSubagentCoordinator {
     // Tool 调用可等待 active child；HTTP 查询默认保持非阻塞。
     readonly wait?: boolean
     readonly signal?: AbortSignal
+    /** child 有真实事件或权限等待时通知调用方续期其运行边界。 */
+    readonly onActivity?: () => void
   }) => Promise<NexumSubagentResult>
   readonly listPermissions: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<readonly NexumSubagentPermissionRequest[]>
   readonly replyPermission: (input: {

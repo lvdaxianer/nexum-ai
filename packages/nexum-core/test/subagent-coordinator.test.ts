@@ -376,6 +376,7 @@ test("resets the response watchdog when child activity advances", async () => {
   const events: RuntimeEvent[] = []
   let childSessionID = ""
   let childSequence = 0
+  let activityReports = 0
   let releaseChild!: () => void
   const childGate = new Promise<void>((resolve) => { releaseChild = resolve })
   const coordinator = createNexumSubagentCoordinator({
@@ -401,12 +402,18 @@ test("resets the response watchdog when child activity advances", async () => {
   const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "researcher", text: "inspect" })
   childSessionID = receipt.childSessionID
   setTimeout(() => { childSequence = 1 }, 12)
-  setTimeout(releaseChild, 25)
+  setTimeout(releaseChild, 45)
 
-  const result = await coordinator.collect({ parentSessionID: parent.sessionID, childSessionID, wait: true })
+  const result = await coordinator.collect({
+    parentSessionID: parent.sessionID,
+    childSessionID,
+    wait: true,
+    onActivity: () => { activityReports += 1 },
+  })
 
   expect(result.status).toBe("completed")
   expect(events.some((event) => event.type === "subagent.heartbeat")).toBe(true)
+  expect(activityReports).toBeGreaterThan(0)
 })
 
 test("closes one-shot children after terminal completion and keeps the result history", async () => {

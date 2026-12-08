@@ -47,6 +47,58 @@ test("runs the parent Tool to child Session to parent summary event and catalog 
   expect(events.every((event) => event.sessionID === parent.sessionID)).toBe(true)
 })
 
+test("forwards effective child activity through subagent collection", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const parent = await sessions.create({ directory: "/tmp/nexum-integration", name: "parent" })
+  let childSequence = 0
+  let childSessionID = ""
+  let releaseChild!: () => void
+  const childGate = new Promise<void>((resolve) => { releaseChild = resolve })
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await sessions.setStatus(input.sessionID, "running")
+      await childGate
+      return sessions.setStatus(input.sessionID, "completed")
+    },
+    async cancel(sessionID) {
+      return sessions.setStatus(sessionID, "cancelled")
+    },
+  }
+  const runtime = createNexumSubagentRuntime({
+    store: createInMemorySubagentStore(),
+    sessions,
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async () => undefined, lastSequence: () => childSequence },
+    codingLoop: () => loop,
+    responseWindowMs: 5,
+    maxMissedAttempts: 10,
+  })
+  const tools = createNexumToolRegistry({ sessions, subagent: runtime })
+  const started = await tools.port.execute({
+    sessionID: parent.sessionID,
+    toolName: "subagent",
+    action: "subagent",
+    resource: "subagent",
+    input: { name: "worker", text: "执行任务" },
+  })
+  childSessionID = (JSON.parse(started.output) as { readonly childSessionID: string }).childSessionID
+  let activityReports = 0
+  const collection = tools.port.execute({
+    sessionID: parent.sessionID,
+    toolName: "subagent_collect",
+    action: "subagent_collect",
+    resource: "subagent_collect",
+    input: { childSessionID },
+    onActivity: () => { activityReports += 1 },
+  })
+  setTimeout(() => { childSequence = 1 }, 12)
+  setTimeout(releaseChild, 35)
+
+  const result = await collection
+  expect(result.ok).toBe(true)
+  expect(activityReports).toBeGreaterThan(0)
+})
+
 async function waitForTerminal(runtime: { readonly get: (childSessionID: string) => Promise<{ readonly status: string } | undefined> }, childSessionID: string): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const entry = await runtime.get(childSessionID)

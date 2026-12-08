@@ -565,7 +565,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     return next
   }
 
-  function waitForResult(childSessionID: string, signal?: AbortSignal): Promise<NexumSubagentResult> {
+  function waitForResult(childSessionID: string, signal?: AbortSignal, onActivity?: () => void): Promise<NexumSubagentResult> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(subagentError("result_pending", "等待子代理结果已取消", childSessionID))
@@ -574,6 +574,9 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       const waiters = resultWaiters.get(childSessionID) ?? new Set()
       let active = true
       let remove = () => undefined
+      let activityTimer: ReturnType<typeof setInterval> | undefined
+      let polling = false
+      let lastEventAt: string | undefined
       const resolveWaiter = (result: NexumSubagentResult) => {
         if (!active) return
         active = false
@@ -594,12 +597,36 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         waiters.delete(waiter)
         if (waiters.size === 0) resultWaiters.delete(childSessionID)
         signal?.removeEventListener("abort", abort)
+        if (activityTimer) clearInterval(activityTimer)
       }
       signal?.addEventListener("abort", abort, { once: true })
       if (signal?.aborted) abort()
-      void options.store.get(childSessionID).then((entry) => {
-        if (entry?.result) resolveWaiter(entry.result)
-      }, rejectWaiter)
+      const observeActivity = async () => {
+        if (!active || polling) return
+        polling = true
+        try {
+          const entry = await options.store.get(childSessionID)
+          if (!entry) return
+          if (entry.result) {
+            resolveWaiter(entry.result)
+            return
+          }
+          if (lastEventAt === undefined) {
+            lastEventAt = entry.lastEventAt
+            return
+          }
+          if (entry.activityState === "waiting_permission" || entry.lastEventAt !== lastEventAt) {
+            lastEventAt = entry.lastEventAt
+            onActivity?.()
+          }
+        } catch (error) {
+          rejectWaiter(error)
+        } finally {
+          polling = false
+        }
+      }
+      void observeActivity()
+      if (onActivity && active) activityTimer = setInterval(() => void observeActivity(), responseWindowMs)
     })
   }
 
@@ -631,7 +658,9 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         if (entry.mode === "one_shot") await closeSubagent({ parentSessionID: input.parentSessionID, childSessionID: input.childSessionID })
         return entry.result
       }
-      if (input.wait && (entry.status === "starting" || entry.status === "running")) return waitForResult(entry.childSessionID, input.signal)
+      if (input.wait && (entry.status === "starting" || entry.status === "running")) {
+        return waitForResult(entry.childSessionID, input.signal, input.onActivity)
+      }
       throw subagentError("result_pending", "子代理最终结果尚未就绪", input.childSessionID)
     },
     async listPermissions(input) {

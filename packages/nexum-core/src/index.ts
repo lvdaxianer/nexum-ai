@@ -1068,7 +1068,8 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         await publish(terminalType, summaryData)
         if (type !== "session.completed") await publish(type, summaryData)
         await publishSettled(result, summaryData)
-        return publish("session.completed")
+        if (type === "session.completed") return publish("session.completed")
+        return
       }
       const sessionEvent = await publish(type, data).then(
         () => ({ ok: true as const }),
@@ -1388,7 +1389,10 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                   const toolPromise = options.tool.execute({
                     ...request,
                     signal: toolController.signal,
-                    onActivity: () => resetToolTimeout(),
+                    onActivity: () => {
+                      resetToolTimeout()
+                      runState.refreshTimeout?.()
+                    },
                   })
                   result = await waitForAbortable(
                     toolPromise,
@@ -1565,10 +1569,16 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     }
     const timeoutMs = normalizeTimeout(options.runTimeoutMs)
     if (timeoutMs !== undefined) {
-      runState.timeoutTimer = setTimeout(() => {
-        runState.timedOut = true
-        runState.controller.abort()
-      }, timeoutMs)
+      const scheduleTimeout = () => {
+        if (runState.timedOut || runState.cancelled) return
+        if (runState.timeoutTimer) clearTimeout(runState.timeoutTimer)
+        runState.timeoutTimer = setTimeout(() => {
+          runState.timedOut = true
+          runState.controller.abort()
+        }, timeoutMs)
+      }
+      runState.refreshTimeout = scheduleTimeout
+      scheduleTimeout()
     }
     activeRuns.set(input.sessionID, runState)
     const requiresPreparation =
@@ -1714,6 +1724,7 @@ interface ActiveRun {
   cancelled: boolean
   timedOut: boolean
   timeoutTimer?: ReturnType<typeof setTimeout>
+  refreshTimeout?: () => void
 }
 
 /**

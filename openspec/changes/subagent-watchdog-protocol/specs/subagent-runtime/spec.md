@@ -18,6 +18,14 @@ Each child SHALL run through the existing Session, Coding Loop, ToolPort, Permis
 - **WHEN** a caller cancels a running child
 - **THEN** the child publishes cancelled terminal events, releases its local execution occupancy, and the parent receives a safe settled summary
 
+#### Scenario: Parent terminal state cancels active children
+- **WHEN** the parent enters completed, failed, cancelled, or timeout state while a direct child is running or waiting for Permission
+- **THEN** the runtime cancels the child, publishes a safe settled summary with the parent-terminal reason, and does not leave the child in an active state
+
+#### Scenario: Parent cleanup is idempotent
+- **WHEN** parent terminal cleanup is invoked more than once or includes an already terminal child
+- **THEN** each child is cancelled or retained exactly once, no Prompt or tool is repeated, and the final child catalog remains stable
+
 #### Scenario: Permission waiting is not treated as liveness failure
 - **WHEN** a child has a pending permission request and no model or tool event is emitted
 - **THEN** the watchdog keeps the child in a permission-waiting state and does not count the permission interval as a missed response window
@@ -45,6 +53,10 @@ The client SHALL expose a parent Session subagent catalog and SHALL render activ
 #### Scenario: Show a running child
 - **WHEN** the parent starts a local child
 - **THEN** the page shows a child row with its label or name, running indicator, elapsed time, and a link to the child Session
+
+#### Scenario: Wide layout remains actionable
+- **WHEN** a user selects a permission-waiting child in the wide subagent rail
+- **THEN** the live drawer contains the pending permission details and decision controls without requiring navigation to another Session
 
 #### Scenario: Open and continue a child
 - **WHEN** the user selects a local continuable child
@@ -95,3 +107,15 @@ The runtime SHALL provide a parent-scoped close operation that releases a child 
 #### Scenario: Close cannot cross parent boundaries
 - **WHEN** a caller requests close for a child that does not belong to the specified parent Session
 - **THEN** the runtime returns the stable parent-child mismatch error and changes no child state
+
+### Requirement: Effective child activity SHALL extend the waiting parent boundary
+
+When a parent Coding Loop waits for a child result, a real child event or an active permission wait SHALL renew the parent's idle boundary. A silent child SHALL NOT receive an artificial lease; the child watchdog remains responsible for bounded failure and parent takeover.
+
+#### Scenario: Active child prevents parent timeout
+- **WHEN** `subagent_collect` waits and the child advances its event sequence or remains in an active permission wait
+- **THEN** the collection reports effective activity and the parent does not time out solely because the child is still executing
+
+#### Scenario: Silent child does not receive an artificial lease
+- **WHEN** `subagent_collect` waits and neither the child event sequence nor its permission state advances
+- **THEN** no parent activity renewal is emitted and the child watchdog can settle `no_response_after_10_attempts`
