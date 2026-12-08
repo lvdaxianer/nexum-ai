@@ -714,6 +714,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     stopSubagentEvents()
     subagentTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     setSubagentLiveTarget(childSessionID)
+    void loadSubagentPermissions(childSessionID, lifecycle)
     void loadSubagentTranscript(childSessionID, lifecycle).then(() => {
       if (subagentLiveTarget() === childSessionID) void connectSubagentEvents(childSessionID, lifecycle)
     })

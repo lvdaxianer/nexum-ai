@@ -19,3 +19,10 @@ test("transcript 弹框接收当前 child 的权限状态", async () => {
   expect(modalUsage).toContain("permissions={subagentPermissions()[subagentLiveTarget()] ?? []}")
   expect(modalUsage).toContain("onPermission={(childSessionID, requestID, decision) => void replySubagentPermission")
 })
+
+test("打开子代理详情时刷新当前 child 的待审批权限", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
+  const toggle = source.slice(source.indexOf("function toggleSubagentLive"), source.indexOf("function closeSubagentTranscript"))
+
+  expect(toggle).toContain("loadSubagentPermissions(childSessionID, lifecycle)")
+})
