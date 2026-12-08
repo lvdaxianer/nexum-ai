@@ -10,6 +10,7 @@ import {
 } from "../src/index.ts"
 import { createNexumCodingLoop, createNexumPermissionBroker, createNexumSessionService } from "./test-ports.ts"
 import { createFileInteractionStore } from "../../nexum-persistence/src/interaction-store.ts"
+import { createInMemoryPermissionPolicyStore } from "../../nexum-persistence/src/permission-policy-store.ts"
 
 async function makeSession() {
   const directory = await mkdtemp(join(tmpdir(), "nexum-permission-"))
@@ -161,6 +162,44 @@ test("allow_always automatically approves the next matching action and resource"
 
   await rm(first.directory, { recursive: true, force: true })
   await rm(second.directory, { recursive: true, force: true })
+})
+
+test("goal mode auto-allows ask decisions without creating a pending request", async () => {
+  const { directory, sessions, session } = await makeSession()
+  await sessions.setGoalMode(session.sessionID, true)
+  const permission = createNexumPermissionBroker({ isGoalMode: async (sessionID) => Boolean((await sessions.get(sessionID))?.goalMode) })
+
+  const evaluation = await permission.evaluate({
+    sessionID: session.sessionID,
+    toolName: "read",
+    action: "read",
+    resource: "README.md",
+    input: { path: "README.md" },
+  })
+
+  expect(evaluation).toBe("allow")
+  expect(await permission.list(session.sessionID)).toEqual([])
+  await rm(directory, { recursive: true, force: true })
+})
+
+test("goal mode does not override an explicit deny policy", async () => {
+  const { directory, sessions, session } = await makeSession()
+  await sessions.setGoalMode(session.sessionID, true)
+  const policy = createInMemoryPermissionPolicyStore()
+  await policy.add({ action: "read", resource: "README.md", effect: "deny", scope: "session", sessionID: session.sessionID })
+  const permission = createNexumPermissionBroker({
+    policyStore: policy,
+    isGoalMode: async (sessionID) => Boolean((await sessions.get(sessionID))?.goalMode),
+  })
+
+  await expect(permission.evaluate({
+    sessionID: session.sessionID,
+    toolName: "read",
+    action: "read",
+    resource: "README.md",
+    input: { path: "README.md" },
+  })).resolves.toBe("deny")
+  await rm(directory, { recursive: true, force: true })
 })
 
 test("cancelling a run also resolves its pending permission request", async () => {

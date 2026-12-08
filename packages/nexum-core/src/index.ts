@@ -318,6 +318,8 @@ export interface SessionRecord {
    */
   readonly mode?: NexumAgentMode
   /** 旧 Store 记录可能缺失该字段，Session Service 返回的新记录始终补齐。 */
+  readonly goalMode?: boolean
+  /** 旧 Store 记录可能缺失该字段，Session Service 返回的新记录始终补齐。 */
   readonly promptProfile?: NexumPromptProfile
   /** 可选的 Session 级用户提示词；空值表示未设置。 */
   readonly sessionPrompt?: string
@@ -408,6 +410,7 @@ export interface NexumSessionCreateInput {
   readonly directory: string
   readonly name?: string
   readonly mode?: NexumAgentMode
+  readonly goalMode?: boolean
   readonly promptProfile?: NexumPromptProfile
   readonly sessionPrompt?: string | null
   readonly modelSnapshot?: NexumModelSnapshot
@@ -434,6 +437,7 @@ export interface NexumSessionService {
   readonly updateGeneratedName?: (sessionID: string, name: string) => Promise<SessionRecord | undefined>
   readonly setModelSnapshot?: (sessionID: string, modelSnapshot: NexumModelSnapshot) => Promise<SessionRecord>
   readonly setMode: (sessionID: string, mode: NexumAgentMode) => Promise<SessionRecord>
+  readonly setGoalMode: (sessionID: string, enabled: boolean) => Promise<SessionRecord>
   readonly setStatus: (sessionID: string, status: NexumSessionStatus) => Promise<SessionRecord>
   readonly delete: (sessionID: string, beforeDelete?: () => Promise<void>) => Promise<void>
 }
@@ -546,6 +550,7 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         directory,
         status: "idle",
         mode,
+        goalMode: input.goalMode === true,
         promptProfile,
         ...(sessionPrompt ? { sessionPrompt } : {}),
         ...(input.modelSnapshot ? { modelSnapshot: { ...input.modelSnapshot, capabilities: [...input.modelSnapshot.capabilities] } } : {}),
@@ -628,6 +633,17 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
         }
         if (currentMode === nextMode && current.mode === nextMode) return current
         const next = { ...current, mode: nextMode, updatedAt: nextSessionTimestamp(current.updatedAt) }
+        await store.save(next)
+        return next
+      })
+    },
+    setGoalMode(sessionID, enabled) {
+      return enqueueSessionOperation(sessionID, async () => {
+        const current = await store.get(sessionID)
+        if (!current) throw new NexumSessionError("session_not_found", "Session 不存在", sessionID)
+        const currentGoalMode = current.goalMode === true
+        if (currentGoalMode === enabled && current.goalMode !== undefined) return current
+        const next = { ...current, goalMode: enabled, updatedAt: nextSessionTimestamp(current.updatedAt) }
         await store.save(next)
         return next
       })
@@ -768,9 +784,10 @@ function requireAgentMode(mode: string): NexumAgentMode {
 
 function withDefaultSessionFields(session: SessionRecord, legacyPromptProfile: NexumPromptProfile): SessionRecord {
   const mode = session.mode === "plan" ? "plan" : "build"
+  const goalMode = session.goalMode === true
   const promptProfile = session.promptProfile ?? { ...legacyPromptProfile }
-  if (session.mode === mode && session.promptProfile === promptProfile) return session
-  return { ...session, mode, promptProfile }
+  if (session.mode === mode && session.goalMode === goalMode && session.promptProfile === promptProfile) return session
+  return { ...session, mode, goalMode, promptProfile }
 }
 
 function nextSessionTimestamp(previous: string): string {
