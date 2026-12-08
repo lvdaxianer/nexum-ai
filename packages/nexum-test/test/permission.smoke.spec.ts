@@ -534,9 +534,11 @@ describe.serial("Nexum UI smoke", () => {
     const sessions = createNexumSessionService({ store: createInMemorySessionStore() })
     directory = await mkdtemp(join(tmpdir(), "nexum-ui-delete-children-"))
     const parent = await sessions.create({ directory, name: "带子代理的会话" })
+    await sessions.setStatus(parent.sessionID, "running")
     const childIDs = ["child-backend", "child-frontend"]
     const childStatuses = new Map(childIDs.map((childID) => [childID, "running"]))
     let deleteCalls = 0
+    let parentCancelCalls = 0
     const cancelCalls: string[] = []
 
     await page.route("**/api/nexum/session/*", async (route) => {
@@ -597,20 +599,26 @@ describe.serial("Nexum UI smoke", () => {
         }),
       })
     })
+    await page.route("**/api/nexum/session/*/cancel", async (route) => {
+      parentCancelCalls += 1
+      await route.continue()
+    })
 
     apiServer = await startNexumServer({ port: apiPort, corsOrigins: [uiOrigin], sessionService: sessions })
     uiServer = Bun.serve({ hostname: "127.0.0.1", port: uiPort, fetch: serveBuiltUi })
     await page.goto(uiOrigin)
+    await page.getByRole("button", { name: "选择 Session：带子代理的会话" }).click()
     await page.getByRole("button", { name: "会话操作", exact: true }).click()
     const drawer = page.getByRole("dialog", { name: "会话操作" })
     await drawer.getByRole("button", { name: "删除 Session" }).click()
     await page.getByRole("button", { name: "确认删除 Session" }).click()
 
-    await expect(page.getByRole("alertdialog")).toContainText("当前 Session 有 2 个子 Session")
+    await expect(page.getByRole("alertdialog")).toContainText("当前 Session 树有 3 个活动 Session")
     await page.getByRole("button", { name: "停止并删除全部" }).click()
     await expect(page.getByRole("alertdialog").getByRole("button", { name: "处理中…" })).toBeDisabled()
     await expect(page.getByText("Session 已删除", { exact: true })).toBeVisible()
 
+    expect(parentCancelCalls).toBe(1)
     expect(cancelCalls.sort()).toEqual(childIDs.sort())
     expect(deleteCalls).toBe(2)
     await expect(page.getByText(/还没有 Session/)).toBeVisible()
@@ -685,10 +693,10 @@ describe.serial("Nexum UI smoke", () => {
     const drawer = page.getByRole("dialog", { name: "会话操作" })
     await drawer.getByRole("button", { name: "删除 Session" }).click()
     await page.getByRole("button", { name: "确认删除 Session" }).click()
-    await expect(page.getByRole("alertdialog")).toContainText("当前 Session 有 1 个子 Session")
+    await expect(page.getByRole("alertdialog")).toContainText("当前 Session 树有 1 个活动 Session")
 
     await page.getByRole("button", { name: "停止并删除全部" }).click()
-    await expect(drawer.getByText("部分子 Session 停止失败，请重试", { exact: true })).toBeVisible()
+    await expect(drawer.getByText("部分父子 Session 停止失败，请重试", { exact: true })).toBeVisible()
     await expect(drawer.getByRole("button", { name: "删除 Session" })).toBeVisible()
     expect(deleteCalls).toBe(1)
     expect(cancelCalls).toBe(1)

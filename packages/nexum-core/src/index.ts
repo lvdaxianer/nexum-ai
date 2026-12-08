@@ -651,18 +651,11 @@ export function createNexumSessionService(options: NexumSessionServiceOptions): 
       })
     },
     delete(sessionID, beforeDelete) {
+      if (sessionQueues.has(sessionID)) {
+        return Promise.reject(new NexumSessionError("session_busy", "Session 当前存在待处理操作", sessionID))
+      }
       return enqueueSessionOperation(sessionID, async () => {
-        const current = await store.get(sessionID)
-        if (!current) {
-          throw new NexumSessionError("session_not_found", "Session 不存在", sessionID)
-        }
-        if (current.status === "running") {
-          throw new NexumSessionError("session_busy", "Session 当前正在运行", sessionID)
-        }
-        // 活动执行声明存在时拒绝删除，避免数据库清理与后台写入竞争。
-        if (await hasRunningExecution(options.executionStore, sessionID)) {
-          throw new NexumSessionError("session_busy", "Session 当前存在活动执行", sessionID)
-        }
+        await assertSessionCanBeDeleted(sessionID, store, options.executionStore)
         if (options.atomicDelete) {
           await options.atomicDelete(sessionID)
           await options.executionStore?.deleteSession(sessionID)
@@ -690,6 +683,24 @@ async function hasRunningExecution(executionStore: NexumExecutionStore | undefin
   if (!executionStore) return false
   const executions = await executionStore.list()
   return executions.some((execution) => execution.sessionID === sessionID && execution.status === "running")
+}
+
+async function assertSessionCanBeDeleted(
+  sessionID: string,
+  store: SessionStore,
+  executionStore: NexumExecutionStore | undefined,
+): Promise<void> {
+  const current = await store.get(sessionID)
+  if (!current) {
+    throw new NexumSessionError("session_not_found", "Session 不存在", sessionID)
+  }
+  if (current.status === "running") {
+    throw new NexumSessionError("session_busy", "Session 当前正在运行", sessionID)
+  }
+  // 活动执行声明存在时拒绝删除，避免数据库清理与后台写入竞争。
+  if (await hasRunningExecution(executionStore, sessionID)) {
+    throw new NexumSessionError("session_busy", "Session 当前存在活动执行", sessionID)
+  }
 }
 
 function normalizeSessionName(name: string | undefined, directory: string): string {
