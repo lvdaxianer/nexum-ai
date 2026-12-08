@@ -12,6 +12,7 @@ import {
   McpError,
   normalizeMcpServerConfig,
   type EventSink,
+  type RuntimeEvent,
   type NexumCodingLoop,
   type NexumCodingLoopTerminalReason,
   type NexumInteractionStore,
@@ -49,6 +50,7 @@ import {
   type NexumSkillRegistrationStore,
   type NexumSkillToolProvider,
   type NexumToolCatalogResolver,
+  type ToolRequest,
   type NexumRuntime,
   type NexumSubagentCoordinator,
   type NexumSubagentEntry,
@@ -294,23 +296,31 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     registry: plugins,
     activation: pluginRuntime,
   })
+  const dispatchPluginEvent = async (event: RuntimeEvent): Promise<void> => {
+    const session = await sessions.get(event.sessionID)
+    await pluginRuntime.dispatch({
+      eventID: event.eventID,
+      eventType: event.type,
+      sessionID: event.sessionID,
+      ...(event.runID ? { runID: event.runID } : {}),
+      ...(event.requestId ? { requestId: event.requestId } : {}),
+      ...(event.traceId ? { traceId: event.traceId } : {}),
+      ...(event.workflowId ? { workflowId: event.workflowId } : {}),
+      ...(event.occurredAt ? { occurredAt: event.occurredAt } : {}),
+      extensionContext: session?.extensionContext ?? {},
+      ...(event.data ? { data: event.data } : {}),
+    })
+  }
   const pluginEvents: EventSink = {
     ...eventHub,
     publish: async (event) => {
       await eventHub.publish(event)
-      const session = await sessions.get(event.sessionID)
-      await pluginRuntime.dispatch({
-        eventID: event.eventID,
-        eventType: event.type,
-        sessionID: event.sessionID,
-        ...(event.runID ? { runID: event.runID } : {}),
-        ...(event.requestId ? { requestId: event.requestId } : {}),
-        ...(event.traceId ? { traceId: event.traceId } : {}),
-        ...(event.workflowId ? { workflowId: event.workflowId } : {}),
-        ...(event.occurredAt ? { occurredAt: event.occurredAt } : {}),
-        extensionContext: session?.extensionContext ?? {},
-        ...(event.data ? { data: event.data } : {}),
-      })
+      await dispatchPluginEvent(event)
+    },
+    append: async (event) => {
+      const committed = await eventHub.append(event)
+      await dispatchPluginEvent(committed)
+      return committed
     },
   }
   let subagentLoop: NexumCodingLoop | undefined
@@ -392,8 +402,13 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     modelTimeoutMs: options.modelTimeoutMs,
     runTimeoutMs: options.runTimeoutMs,
     toolTimeoutMs: options.toolTimeoutMs,
+    shouldDeferRunTimeout: (sessionID: string) => subagentCoordinator.isOrchestrating(sessionID),
+    isLongRunningTool: (request: ToolRequest) => request.toolName === "subagent_collect",
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
-    beforeTerminal: async (input: { readonly sessionID: string; readonly reason: NexumCodingLoopTerminalReason }) => subagentCoordinator.closeChildren(input.sessionID, parentTerminalReason(input.reason)),
+    beforeTerminal: async (input: { readonly sessionID: string; readonly reason: NexumCodingLoopTerminalReason }) => {
+      if (input.reason === "completed") return
+      await subagentCoordinator.closeChildren(input.sessionID, parentTerminalReason(input.reason))
+    },
     ...(options.contextCompaction ? { contextCompaction: options.contextCompaction } : {}),
     ...(options.compactionThreshold !== undefined ? { compactionThreshold: options.compactionThreshold } : {}),
     ...(options.compactionKeepRecent !== undefined ? { compactionKeepRecent: options.compactionKeepRecent } : {}),
@@ -482,6 +497,10 @@ function withSubagentDrain(loop: NexumCodingLoop, coordinator: NexumSubagentCoor
     run: async (input) => {
       try {
         const result = await loop.run(input)
+        if (result.status === "completed") {
+          await coordinator.flushSettlements(input.sessionID)
+          return result
+        }
         const reason = result.status === "cancelled"
           ? "parent_cancelled"
           : result.status === "failed"

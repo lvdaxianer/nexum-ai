@@ -28,6 +28,12 @@ export function createInMemoryMessageStore(): MessageStore {
     async save(sessionID, messages) {
       sessions.set(sessionID, copyMessages(messages))
     },
+    async append(sessionID, message) {
+      const current = sessions.get(sessionID) ?? []
+      if (hasSourceID(current, message)) return false
+      sessions.set(sessionID, copyMessages([...current, message]))
+      return true
+    },
     async delete(sessionID) {
       sessions.delete(sessionID)
     },
@@ -86,6 +92,22 @@ export function createFileMessageStore(options: FileMessageStoreOptions): Messag
         () => undefined,
       )
       await operation
+    },
+    async append(sessionID, message) {
+      const operation = writeQueue.then(async () => {
+        const sessions = new Map(await load())
+        const current = sessions.get(sessionID) ?? []
+        if (hasSourceID(current, message)) return false
+        sessions.set(sessionID, copyMessages([...current, message]))
+        await persistMessageFile(options.filePath, sessions)
+        loaded = Promise.resolve(sessions)
+        return true
+      })
+      writeQueue = operation.then(
+        () => undefined,
+        () => undefined,
+      )
+      return operation
     },
     async delete(sessionID) {
       const operation = writeQueue.then(async () => {
@@ -164,6 +186,12 @@ function copyMessages(messages: readonly ModelMessage[]): ModelMessage[] {
   })
 }
 
+function hasSourceID(messages: readonly ModelMessage[], message: ModelMessage): boolean {
+  const sourceID = "sourceID" in message ? message.sourceID : undefined
+  if (!sourceID) return false
+  return messages.some((current) => "sourceID" in current && current.sourceID === sourceID)
+}
+
 function isStoredMessageFile(value: unknown): value is StoredMessageFile {
   return isRecord(value) && typeof value.version === "number" && isRecord(value.sessions)
 }
@@ -173,6 +201,8 @@ function isModelMessage(value: unknown): value is ModelMessage {
   if (value.role === "system") return typeof value.content === "string"
   if (value.role === "user") {
     return typeof value.content === "string" &&
+      (value.source === undefined || value.source === "runtime") &&
+      (value.sourceID === undefined || typeof value.sourceID === "string") &&
       (value.attachments === undefined || (Array.isArray(value.attachments) && value.attachments.every(isModelImageAttachment)))
   }
   if (value.role === "tool") return typeof value.toolCallID === "string" && typeof value.content === "string"

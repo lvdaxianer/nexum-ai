@@ -42,6 +42,7 @@ export function createPostgresMessageStore(database: PostgresDatabase): MessageS
   return {
     load: async (sessionID) => (await getPayload<ModelMessage[]>(database, "nexum_message_history", "session_id", sessionID)) ?? [],
     save: (sessionID, messages) => saveMessage(database, sessionID, messages),
+    append: (sessionID, message) => appendMessage(database, sessionID, message),
     delete: (sessionID) => database.query((sql) => sql`delete from nexum_message_history where session_id = ${sessionID}`).then(() => undefined),
   }
 }
@@ -140,6 +141,24 @@ async function saveSession(database: PostgresDatabase, session: SessionRecord): 
 async function saveMessage(database: PostgresDatabase, sessionID: string, messages: readonly ModelMessage[]): Promise<void> {
   const payload = serializeJson(messages)
   await database.query((sql) => sql`insert into nexum_message_history (session_id, revision, payload, updated_at) values (${sessionID}, 1, ${payload}::jsonb, now()) on conflict (session_id) do update set revision = nexum_message_history.revision + 1, payload = excluded.payload, updated_at = excluded.updated_at`)
+}
+
+async function appendMessage(database: PostgresDatabase, sessionID: string, message: ModelMessage): Promise<boolean> {
+  return database.transaction(async (sql) => {
+    const [row] = await sql<{ payload: unknown }[]>`select payload from nexum_message_history where session_id = ${sessionID} for update`
+    const current = row ? parsePayload<ModelMessage[]>(row.payload) : []
+    if (hasMessageSource(current, message)) return false
+    const next = [...current, message]
+    const payload = serializeJson(next)
+    await sql`insert into nexum_message_history (session_id, revision, payload, updated_at) values (${sessionID}, 1, ${payload}::jsonb, now()) on conflict (session_id) do update set revision = nexum_message_history.revision + 1, payload = excluded.payload, updated_at = excluded.updated_at`
+    return true
+  })
+}
+
+function hasMessageSource(messages: readonly ModelMessage[], message: ModelMessage): boolean {
+  const sourceID = "sourceID" in message ? message.sourceID : undefined
+  if (!sourceID) return false
+  return messages.some((current) => "sourceID" in current && current.sourceID === sourceID)
 }
 
 /** 保存经过脱敏的 Interaction 记录。 */

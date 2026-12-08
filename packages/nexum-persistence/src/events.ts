@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
-import type { EventSink, RuntimeEvent } from "@nexum/core"
+import type { EventSink, RuntimeEvent, RuntimeEventInput } from "@nexum/core"
 
 /** 可发布并按 Session 订阅运行事件的事件 Hub。 */
 export interface NexumEventHub extends EventSink {
@@ -16,6 +16,7 @@ export interface NexumEventHub extends EventSink {
   readonly lastSequence: (sessionID: string) => number
   readonly oldestSequence?: (sessionID: string) => Promise<number | undefined>
   readonly nextSequence: (sessionID: string) => Promise<number>
+  readonly append: (event: RuntimeEventInput) => Promise<RuntimeEvent>
   readonly delete: (sessionID: string) => Promise<void>
   /** 等待持久化事件文件首次加载完成；坏文件会以稳定错误拒绝。 */
   readonly ready?: () => Promise<void>
@@ -97,17 +98,39 @@ export function createNexumEventHub(options: NexumEventHubOptions = {}): NexumEv
   }
 
   return {
-    async publish(event) {
-      if (filePath === undefined) {
-        history = appendEvent(history, event)
-        reservedSequences.set(event.sessionID, Math.max(reservedSequences.get(event.sessionID) ?? 0, event.sequence))
+    async append(eventInput) {
+      const operation = writeQueue.then(async () => {
+        await load()
+        const existing = eventInput.eventID === undefined ? undefined : findEventByID(history, eventInput.eventID)
+        if (existing) return existing
+        const current = Math.max(
+          history.get(eventInput.sessionID)?.at(-1)?.sequence ?? 0,
+          reservedSequences.get(eventInput.sessionID) ?? 0,
+        )
+        const event: RuntimeEvent = {
+          ...eventInput,
+          eventID: eventInput.eventID ?? randomUUID(),
+          occurredAt: eventInput.occurredAt ?? new Date().toISOString(),
+          sequence: current + 1,
+        }
+        const next = appendEvent(history, event)
+        if (filePath !== undefined) await persistEvents(filePath, next)
+        history = next
+        reservedSequences.set(event.sessionID, event.sequence)
         notify(event)
-        return
-      }
+        return event
+      })
+      writeQueue = operation.then(
+        () => undefined,
+        () => undefined,
+      )
+      return operation
+    },
+    async publish(event) {
       const operation = writeQueue.then(async () => {
         await load()
         const next = appendEvent(history, event)
-        await persistEvents(filePath, next)
+        if (filePath !== undefined) await persistEvents(filePath, next)
         history = next
         reservedSequences.set(event.sessionID, Math.max(reservedSequences.get(event.sessionID) ?? 0, event.sequence))
         notify(event)
@@ -231,6 +254,10 @@ function createSubscriber(initial: readonly RuntimeEvent[] = []): Subscriber {
 
 function deliveryKey(event: RuntimeEvent): string {
   return event.eventID ?? `${event.sessionID}:${event.sequence}`
+}
+
+function findEventByID(history: Map<string, RuntimeEvent[]>, eventID: string): RuntimeEvent | undefined {
+  return [...history.values()].flat().find((event) => event.eventID === eventID)
 }
 
 function appendEvent(history: Map<string, RuntimeEvent[]>, event: RuntimeEvent): Map<string, RuntimeEvent[]> {

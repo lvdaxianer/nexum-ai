@@ -76,6 +76,21 @@ test("deletes one in-memory history while preserving other sessions", async () =
   expect(await store.load("session_keep")).toEqual([{ role: "user", content: "保留的会话" }])
 })
 
+test("appends one runtime settlement message idempotently", async () => {
+  const filePath = await temporaryFilePath()
+  const store = createFileMessageStore({ filePath })
+  const message: ModelMessage = {
+    role: "user",
+    source: "runtime",
+    sourceID: "runtime:subagent-settlement:result-001",
+    content: "子代理已完成",
+  }
+
+  await expect(store.append?.("session_runtime", message)).resolves.toBe(true)
+  await expect(store.append?.("session_runtime", message)).resolves.toBe(false)
+  await expect(createFileMessageStore({ filePath }).load("session_runtime")).resolves.toEqual([message])
+})
+
 test("persists every session to a fresh file store instance", async () => {
   const filePath = await temporaryFilePath()
   const store = createFileMessageStore({ filePath })

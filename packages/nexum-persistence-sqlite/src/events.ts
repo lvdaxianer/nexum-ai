@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
-import type { EventSink, RuntimeEvent } from "@nexum/core"
+import { randomUUID } from "node:crypto"
+import type { EventSink, RuntimeEvent, RuntimeEventInput } from "@nexum/core"
 
 export interface NexumSqliteEventHub extends EventSink {
   readonly subscribe: (
@@ -8,6 +9,7 @@ export interface NexumSqliteEventHub extends EventSink {
   ) => AsyncIterable<RuntimeEvent>
   readonly lastSequence: (sessionID: string) => number
   readonly nextSequence: (sessionID: string) => Promise<number>
+  readonly append: (event: RuntimeEventInput) => Promise<RuntimeEvent>
   readonly delete: (sessionID: string) => Promise<void>
   readonly ready: () => Promise<void>
 }
@@ -66,6 +68,20 @@ export function createSqliteEventHub(database: Database): NexumSqliteEventHub {
   })
 
   return {
+    async append(input: RuntimeEventInput) {
+      const eventID = input.eventID ?? randomUUID()
+      const duplicate = database.query("SELECT payload FROM nexum_event WHERE event_id = $eventID").get({ $eventID: eventID }) as { payload: string } | undefined
+      if (duplicate) return JSON.parse(duplicate.payload) as RuntimeEvent
+      const current = Math.max(history.get(input.sessionID)?.at(-1)?.sequence ?? 0, reservedSequences.get(input.sessionID) ?? 0)
+      const event: RuntimeEvent = {
+        ...input,
+        eventID,
+        occurredAt: input.occurredAt ?? new Date().toISOString(),
+        sequence: current + 1,
+      }
+      persistEvent(event)
+      return event
+    },
     async publish(event) {
       persistEvent(event)
     },

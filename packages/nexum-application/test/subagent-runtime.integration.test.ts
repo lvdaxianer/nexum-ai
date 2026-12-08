@@ -10,6 +10,7 @@ test("runs the parent Tool to child Session to parent summary event and catalog 
   const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
   const parent = await sessions.create({ directory: "/tmp/nexum-integration", name: "parent" })
   const events: RuntimeEvent[] = []
+  const messageStore = createInMemoryMessageStore()
   const loop: NexumCodingLoop = {
     async run(input) {
       await sessions.setStatus(input.sessionID, "running")
@@ -22,7 +23,7 @@ test("runs the parent Tool to child Session to parent summary event and catalog 
   const runtime = createNexumSubagentRuntime({
     store: createInMemorySubagentStore(),
     sessions,
-    messageStore: createInMemoryMessageStore(),
+    messageStore,
     events: { publish: async (event) => { events.push(event) } },
     codingLoop: () => loop,
   })
@@ -45,6 +46,9 @@ test("runs the parent Tool to child Session to parent summary event and catalog 
   expect(child?.sessionID).toBe(receipt.childSessionID)
   expect(events.map((event) => event.type)).toEqual(["subagent.started", "subagent.completed", "subagent.result.ready"])
   expect(events.every((event) => event.sessionID === parent.sessionID)).toBe(true)
+  expect(await messageStore.load(parent.sessionID)).toMatchObject([
+    { role: "user", source: "runtime", sourceID: expect.stringContaining("runtime:subagent-settlement:") },
+  ])
 })
 
 test("forwards effective child activity through subagent collection", async () => {
@@ -97,6 +101,70 @@ test("forwards effective child activity through subagent collection", async () =
   const result = await collection
   expect(result.ok).toBe(true)
   expect(activityReports).toBeGreaterThan(0)
+})
+
+test("keeps a pending settlement recoverable through idempotent collection", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const parent = await sessions.create({ directory: "/tmp/nexum-integration", name: "parent" })
+  const backingStore = createInMemoryMessageStore()
+  const messageStore = {
+    ...backingStore,
+    async append(sessionID: string, message: Parameters<NonNullable<typeof backingStore.append>>[1]) {
+      const sourceID = "sourceID" in message ? message.sourceID : undefined
+      throw new Error(`通知失败：${sessionID}:${sourceID ?? "unknown"}`)
+    },
+  }
+  const runtime = createNexumSubagentRuntime({
+    store: createInMemorySubagentStore(),
+    sessions,
+    messageStore,
+    events: { publish: async () => undefined },
+    codingLoop: () => ({
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        return sessions.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) { return sessions.setStatus(sessionID, "cancelled") },
+    }),
+  })
+
+  const receipt = await runtime.spawn({ parentSessionID: parent.sessionID, name: "worker", text: "执行任务" })
+  await waitForTerminal(runtime, receipt.childSessionID)
+  expect((await runtime.get(receipt.childSessionID))?.settlement?.status).toBe("pending")
+  const first = await runtime.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })
+  const second = await runtime.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })
+
+  expect(second).toEqual(first)
+})
+
+test("cancelling a collection wait does not cancel the child", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const parent = await sessions.create({ directory: "/tmp/nexum-integration", name: "parent" })
+  let releaseChild!: () => void
+  const childGate = new Promise<void>((resolve) => { releaseChild = resolve })
+  const runtime = createNexumSubagentRuntime({
+    store: createInMemorySubagentStore(),
+    sessions,
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async () => undefined },
+    codingLoop: () => ({
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        await childGate
+        return sessions.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) { return sessions.setStatus(sessionID, "cancelled") },
+    }),
+  })
+
+  const receipt = await runtime.spawn({ parentSessionID: parent.sessionID, name: "worker", text: "执行任务" })
+  const controller = new AbortController()
+  const waiting = runtime.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID, wait: true, signal: controller.signal })
+  controller.abort()
+  await expect(waiting).rejects.toMatchObject({ code: "result_pending" })
+  releaseChild()
+  await waitForTerminal(runtime, receipt.childSessionID)
+  expect((await runtime.get(receipt.childSessionID))?.status).toBe("completed")
 })
 
 async function waitForTerminal(runtime: { readonly get: (childSessionID: string) => Promise<{ readonly status: string } | undefined> }, childSessionID: string): Promise<void> {

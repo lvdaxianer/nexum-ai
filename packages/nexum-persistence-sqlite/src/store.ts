@@ -221,10 +221,22 @@ export function createSqliteMessageStore(database: Database): MessageStore {
     async save(sessionID, messages) {
       writeRecord(database, "message", sessionID, messages)
     },
+    async append(sessionID, message) {
+      const current = readRecord<ModelMessage[]>(database, "message", sessionID) ?? []
+      if (hasMessageSource(current, message)) return false
+      writeRecord(database, "message", sessionID, [...current, message])
+      return true
+    },
     async delete(sessionID) {
       deleteRecord(database, "message", sessionID)
     },
   }
+}
+
+function hasMessageSource(messages: readonly ModelMessage[], message: ModelMessage): boolean {
+  const sourceID = "sourceID" in message ? message.sourceID : undefined
+  if (!sourceID) return false
+  return messages.some((current) => "sourceID" in current && current.sourceID === sourceID)
 }
 
 export function createSqliteInteractionStore(database: Database): NexumInteractionStore {

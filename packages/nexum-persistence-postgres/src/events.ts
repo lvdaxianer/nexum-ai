@@ -1,4 +1,5 @@
-import type { EventSink, RuntimeEvent } from "@nexum/core"
+import { randomUUID } from "node:crypto"
+import type { EventSink, RuntimeEvent, RuntimeEventInput } from "@nexum/core"
 import type { NexumEventHub, NexumEventSubscriptionOptions } from "@nexum/persistence"
 import type { PostgresDatabase, PostgresTransaction } from "./database.ts"
 
@@ -15,6 +16,28 @@ export function createPostgresEventHub(database: PostgresDatabase): NexumEventHu
     for (const subscriber of subscribers.get(event.sessionID) ?? []) subscriber.push(event)
   }
   const hub: NexumEventHub = {
+    async append(input: RuntimeEventInput) {
+      await ready
+      const event = await database.transaction(async (sql) => {
+        const eventID = input.eventID ?? randomUUID()
+        const [duplicate] = await sql<{ payload: unknown }[]>`select payload from nexum_event where event_id = ${eventID}`
+        if (duplicate) return parsePayload<RuntimeEvent>(duplicate.payload)
+        const [row] = await sql<{ sequence: number }[]>`insert into nexum_event_sequence (session_id, sequence) values (${input.sessionID}, 1) on conflict (session_id) do update set sequence = nexum_event_sequence.sequence + 1 returning sequence`
+        const sequence = row ? Number(row.sequence) : 1
+        const committed: RuntimeEvent = {
+          ...input,
+          eventID,
+          occurredAt: input.occurredAt ?? new Date().toISOString(),
+          sequence,
+        }
+        await sql`insert into nexum_event (session_id, sequence, event_id, payload) values (${committed.sessionID}, ${committed.sequence}, ${eventID}, ${JSON.stringify(committed)}::jsonb) on conflict (session_id, sequence) do update set event_id = excluded.event_id, payload = excluded.payload`
+        await sql`delete from nexum_event where session_id = ${committed.sessionID} and sequence <= (select coalesce(max(sequence), 0) - ${HISTORY_LIMIT} from nexum_event where session_id = ${committed.sessionID})`
+        return committed
+      })
+      appendHistory(history, event)
+      notify(event)
+      return event
+    },
     async publish(event) {
       await ready
       const inserted = await database.transaction(async (sql) => {

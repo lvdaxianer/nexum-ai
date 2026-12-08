@@ -32,7 +32,7 @@ type ChatStatus = "streaming" | "running" | "waiting" | "completed" | "failed" |
 type PermissionRequest = NexumPermission
 type QuestionRequest = NexumQuestion
 type ContextSource = { readonly sourceID: string; readonly kind: string; readonly path: string }
-type SurfaceStatus = ChatStatus | ChatStateSnapshot["session"]["status"] | "no session" | "retrying" | "awaiting permission" | "awaiting question"
+type SurfaceStatus = ChatStatus | ChatStateSnapshot["session"]["status"] | "no session" | "retrying" | "recovering" | "awaiting permission" | "awaiting question"
 const NEXUM_EVENT_GAP_CODE = "NEXUM_EVENT_GAP"
 
 export type ChatFileContext = {
@@ -194,7 +194,7 @@ export function rebuildChatSnapshot(input: {
     canCancel: input.state.canCancel,
     permissions: [...input.state.pendingPermissions],
     questions: [...input.state.pendingQuestions],
-    lastSequence: input.history.lastSequence ?? input.state.lastSequence,
+    lastSequence: Math.max(input.history.lastSequence ?? 0, input.state.lastSequence),
     nextBefore: input.history.nextBefore,
     hasMore: input.history.hasMore,
     snapshotID: input.history.snapshotID,
@@ -899,6 +899,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
           if (!isCurrent(id, currentLifecycle)) return { sequence: eventSequences.get(id) ?? input.expectedSequence - 1, terminal: true }
           if (gapRecoveryAttempted) throw new ChatProtocolError({ code: NEXUM_EVENT_GAP_CODE, message: copy("eventGapRecoveryFailed") })
           gapRecoveryAttempted = true
+          setStatus("recovering")
+          setHistoryError("")
+          setNotice(copy("eventRecovering"))
           const recovery = await recoverSessionSnapshot(id, currentLifecycle, recoveryGeneration)
           terminal = recovery.terminal
           return recovery
@@ -941,6 +944,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
         if (isSubagentResultReadyEvent(event)) {
           const childSessionID = stringValue(eventDataOf(event.data).childSessionID)
           if (childSessionID) void loadSubagentResult(childSessionID, currentLifecycle)
+          void adapter.loadHistory({ sessionID: id, limit: historyPageSize }).then((history) => {
+            if (isCurrent(id, currentLifecycle)) applyHistory(history)
+          }).catch(() => undefined)
           eventBatch.push({ event, id, currentLifecycle })
           continue
         }
@@ -967,6 +973,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     } catch (error) {
       if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) {
         if (isEventGapError(error)) {
+          setStatus("recovering")
           setBusy(false)
           setContinueBusy(false)
           setCancelBusy(false)
@@ -2672,6 +2679,9 @@ export function historyItemsFromMessages(messages: NexumSessionMessages["message
     const message = entry.message
     if (message.role === "user") {
       lastAssistantRunID = undefined
+      if (message.source === "runtime") {
+        return [...items, { id: `history:runtime:${entry.index}`, kind: "status", title: "子代理结算", content: message.content, status: "completed", localTime: chatSurfaceText(locale, "history"), at: 0 }]
+      }
       return [...items, { ...userChatItem(message.content, `history:user:${entry.index}`, chatSurfaceText(locale, "history"), message.skills ?? [], message.attachments?.[0]?.name), at: 0 }]
     }
     if (message.role === "assistant") {
@@ -2861,7 +2871,7 @@ function projectChatEventChanges(items: ChatItem[], event: NexumEvent, locale = 
   }
   if (event.type === "session.completed" || event.type === "session.failed" || event.type === "session.cancelled") {
     const result = event.type === "session.failed" ? "failed" : event.type === "session.cancelled" ? "cancelled" : "completed"
-    return [...settleRunItems(items, event.runID, result, event.occurredAt), { id: `session:${event.runID}:${result}`, kind: "status", title: result === "failed" ? chatSurfaceText(locale, "failed") : result === "cancelled" ? chatSurfaceText(locale, "runCancelled") : chatSurfaceText(locale, "runCompleted"), content: result === "failed" ? value("message") || chatSurfaceText(locale, "runFailedContinue") : result === "cancelled" ? chatSurfaceText(locale, "runStopped") : chatSurfaceText(locale, "taskCompleted"), status: result, localTime: timestamp, eventType: event.type }]
+    return upsertChatItem(settleRunItems(items, event.runID, result, event.occurredAt), { id: `session:${event.runID}:${result}`, kind: "status", title: result === "failed" ? chatSurfaceText(locale, "failed") : result === "cancelled" ? chatSurfaceText(locale, "runCancelled") : chatSurfaceText(locale, "runCompleted"), content: result === "failed" ? value("message") || chatSurfaceText(locale, "runFailedContinue") : result === "cancelled" ? chatSurfaceText(locale, "runStopped") : chatSurfaceText(locale, "taskCompleted"), status: result, localTime: timestamp, eventType: event.type })
   }
   return items
 }
@@ -2895,6 +2905,7 @@ function statusLabel(value: SurfaceStatus | ChatStatus, locale?: string): string
     idle: "idle",
     "no session": "noSession",
     retrying: "retrying",
+    recovering: "eventRecovering",
     "awaiting permission": "awaitingPermission",
     "awaiting question": "awaitingQuestion",
   }
