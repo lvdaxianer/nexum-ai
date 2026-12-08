@@ -94,6 +94,15 @@ Prompt。
 
 Server 使用 Application 提供的 Runtime，再将其映射为 [`@nexum/protocol`](./nexum-protocol.md)；UI 不应直接依赖 Application 的内部组合对象。
 
+### 面向用户的 Subagent 委派
+
+用户可以直接对主 Agent 发送自然语言请求，例如“请启动一个前端子代理，负责
+实现登录页面并补充测试”。当 Subagent Runtime 已配置时，模型会通过 Tool
+Calling 选择 `subagent` 或 `subagent_fork`：前者创建独立 child Session，后者
+复制当前 Session 的历史后创建 child。Application 只负责暴露工具并校验参数，
+Core 负责父子关系、并发、取消和恢复；这里没有固定关键词匹配，也不需要
+`@subagent` 语法。未配置 Runtime 时，工具不会暴露，自然语言本身不能创建子代理。
+
 ## 依赖边界
 
 Application 依赖 Core、Persistence、Integrations，不能被 Client 或 UI 反向依赖。它是运行时组装层，不拥有 HTTP 路由；完整边界见 [`docs/architecture/module-boundaries.md`](../architecture/module-boundaries.md)。

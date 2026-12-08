@@ -278,6 +278,51 @@ reading the current value but presents the editor as read-only. See the
 [Surface Adapter API](docs/modules/nexum-surface-adapter.md) for the full
 integration boundary.
 
+## Use Subagents
+
+A Subagent is an independent child Session delegated by the main Agent. It is
+useful for work that can be split, run in parallel, or kept in a separate
+context, such as frontend implementation, test coverage, documentation, or
+code review. Users do not need a new command or an `@subagent` mention. Ask
+the main Agent in ordinary natural language:
+
+```text
+Start a subagent named “Frontend implementation” to build the login page,
+connect the API, and add tests. Report the result when it is done.
+```
+
+To let the child inherit the current Session history and task context, say so
+explicitly:
+
+```text
+Fork a “Quality check” subagent from the current Session to review the
+implementation and add missing tests.
+```
+
+When the Subagent Runtime is configured and delegation is appropriate, the
+main Agent uses model Tool Calling to invoke one of these tools:
+
+- `subagent`: create an independent child.
+- `subagent_fork`: create a child from the current Session history.
+- `subagent_collect`: read the persisted final result of a completed child
+  when needed.
+
+This is not a fixed Application-level keyword matcher and `@subagent` is not a
+special Skill syntax. The model decides whether to delegate after the
+Application exposes the tools, while Application validates the request and
+the Runtime manages the child Session.
+
+In ChatSurface, the parent message stream shows an activation receipt and the
+right-side panel lists the active children and their states. Selecting a child
+opens its read-only full Session transcript, including the user task, Agent
+responses, reasoning, tool calls, and tool results. The transcript has no
+composer or input box; follow-up instructions still go through the main
+Agent. Pending child permissions can be resolved from the detail view.
+
+If the host has not configured the Subagent Runtime, the main Agent does not
+receive these tools and the Subagent panel is unavailable. Natural language
+alone cannot bypass Runtime configuration or permission policy.
+
 ## Build your first complete Agent application
 
 If you are new to Nexum, start with [Build a complete Agent application](docs/examples/full-stack-chat.md).

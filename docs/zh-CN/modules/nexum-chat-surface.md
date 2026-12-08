@@ -89,11 +89,19 @@ Session，不替代全局 Skill 注册，也不影响显式 `@skill` 自动补�
 内联 receipt 卡片，显示名称、任务预览、运行状态和耗时；后续 `subagent.*`
 事件原地更新同一张卡片到终态，点击卡片通过 `onOpenSubagent` 打开 child
 Session。子代理目录在宽容器（≥720px）中显示为右侧栏，窄容器中显示为消息
-区顶部面板；点击列表项会展开该子代理的实时消息尾巴（思考、工具调用、输出
-摘要，每个子代理最多保留最近 20 条），宽屏为锚定弹框、窄屏为行内手风琴，
-支持 Esc、点击外部或关闭按钮收起，弹框内可直接停止运行中的子代理。嵌套子
-代理按深度缩进。组件只消费父 Session 的 `subagent.*` summary 事件和 child
-Session 的观察流，child transcript 只在 child Session 视图中加载。
+区顶部面板；点击列表项会从右侧打开只读 child Session transcript，加载该
+child 的完整历史并继续接收实时事件。弹框只显示标题、状态、关闭操作和完整
+交互过程，没有输入框、发送入口或概要尾巴；用户任务右对齐，子代理回答、思考、
+工具调用和工具结果左对齐，执行过程保持无卡片背景平面。支持 Esc、点击外部或
+关闭按钮收起，待审批权限仍在详情底部提供决定按钮。嵌套子代理按深度缩进。
+组件只消费父 Session 的 `subagent.*` summary 事件和 child Session 的观察流，
+child transcript 不会混入父消息流。
+
+用户不需要输入 `@subagent`。直接对主 Agent 说“请启动一个子代理，负责实现登录
+页面并补充测试”即可；如果需要继承当前 Session 上下文，可以说“基于当前会话
+fork 一个质量检查子代理”。这两个自然语言请求最终由模型 Tool Calling 选择
+`subagent` 或 `subagent_fork`，不是 Application 层的固定关键词匹配。未配置
+Subagent Runtime 时，相关工具和子代理面板不可用。
 
 ## 协议适配边界
 

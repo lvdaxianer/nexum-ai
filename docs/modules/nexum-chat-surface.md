@@ -51,14 +51,25 @@ event's position, showing the name, task preview, status, and elapsed time;
 later `subagent.*` events update the same card in place to its terminal state,
 and clicking it opens the child Session through `onOpenSubagent`. The subagent
 catalog appears as a right-side rail in wide containers (≥720px) and as a
-panel above the stream in narrow ones; selecting an entry expands that
-subagent's live message tail (reasoning, tool calls, and output summaries,
-capped at the latest 20 entries per child) — an anchored popover on wide
-containers, an inline accordion on narrow ones — dismissible via Escape, an
-outside click, or the close button, with a Stop action for running children.
-Nested subagents indent by depth. The component consumes only the parent
-Session's `subagent.*` summary events plus the child observation stream — the
-child transcript loads in the child Session view.
+panel above the stream in narrow ones; selecting an entry opens a read-only
+child Session transcript with the complete history and continued live events.
+The transcript shows the title, status, close action, user task, Agent
+responses, reasoning, tool calls, and tool results. It has no composer or
+input box. User tasks are right-aligned, child responses and execution items
+are left-aligned, and process rows use a flat transparent surface. Escape,
+outside click, or the close button dismisses it; pending child permissions
+remain actionable in the detail view. Nested subagents indent by depth. The
+component consumes only the parent Session's `subagent.*` summary events plus
+the child observation stream, and child transcript content never enters the
+parent conversation.
+
+Users invoke this flow with ordinary natural language, for example “Start a
+subagent to implement the login page and add tests.” To inherit the current
+Session history, they can ask to “fork a quality-check subagent from the
+current Session.” The model selects `subagent` or `subagent_fork` through Tool
+Calling after the Application exposes the tools; `@subagent` is not a special
+mention. Without the Subagent Runtime, these tools and the subagent panel are
+unavailable.
 
 ## Solid and Web Component forms
 
