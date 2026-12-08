@@ -38,6 +38,8 @@
 
 - [x] 7.1 运行根目录 `bun run check`、受影响包测试、`git diff --check` 和 OpenSpec 校验，逐条对照规格确认 Protocol、Core、Application、Server、Client、Surface 和浏览器验收项都有证据。
 - [x] 7.2 完成代码审查、可靠性审查、前端交互审查和 REST API 文档审查，修复审查发现并重新运行全部验证；本次变更按 Conventional Commit 提交时仅纳入任务文件，保留工作区中与本变更无关的用户修改。
+- [x] 7.3 修复超时、失败和取消终态不得继续发布 `session.completed` 的状态收敛错误，补充回归测试并重新验证父子 Session 的唯一终态语义。
+- [x] 7.4 将有效工具/子代理活动接入父 Coding Loop 的空闲超时续期：活动中的 child 不触发父超时，静默 child 仍由 watchdog 收敛；补充 Core/Application 回归测试。
 
 ## Workflow follow-up
 

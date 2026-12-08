@@ -57,6 +57,10 @@ Coordinator 的终态写入继续使用已有的 `lastExecutionID` 和终态检�
 
 Chat Surface 保留父消息中的 settled receipt 和可继续 child 的历史入口；活动目录只保留 starting、running、等待权限、等待响应和 fallback。一次性 child 收到 close 后移出活动目录，continuable child 的终态入口仍可留在恢复列表。目录刷新与实时事件合并时继续使用较新 `updatedAt` 优先，防止旧快照覆盖新终态。
 
+### 7. 有效活动续期父任务的空闲边界
+
+父 Coding Loop 的总运行边界不能把正在等待有效 child 活动的 `subagent_collect` 误判为父任务卡住。工具活动通过已有 `ToolRequest.onActivity` 续期当前运行边界；子代理收集器只在 child 的真实事件时间推进或权限等待时调用该回调。child 没有真实活动时不续期，仍由 child watchdog 负责在有限窗口后失败并把结果交还父 Agent。
+
 ## Risks / Trade-offs
 
 - [EventHub 暂时不可读] → watchdog 将没有新序号视为无活动；生产 Runtime 使用持久化 EventHub，测试通过可注入时钟和序号端口覆盖。
