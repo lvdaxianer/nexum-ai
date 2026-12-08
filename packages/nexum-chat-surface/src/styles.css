@@ -931,7 +931,8 @@
 }
 
 .nexum-chat-subagent-transcript-entry .nexum-chat-reasoning {
-  max-width: 760px;
+  width: 100%;
+  max-width: none;
 }
 
 .nexum-chat-subagent-transcript-entry .nexum-chat-reasoning-fold-inner {
@@ -1393,7 +1394,8 @@
 }
 
 .nexum-chat-reasoning {
-  max-width: 640px;
+  width: 100%;
+  max-width: none;
 }
 
 .nexum-chat-reasoning-head {
