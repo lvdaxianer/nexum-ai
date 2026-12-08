@@ -69,7 +69,13 @@ Server SHALL 将请求校验、Session 冲突、不可继续、模型上游失�
 
 ### Requirement: Tool execution SHALL have an observable terminal outcome
 
-运行时 SHALL 为工具执行发布开始、完成、失败、超时和取消中的可观察状态；工具未能正常退出时，运行 SHALL 仍在有限时间内进入 failed 或 cancelled 终态。工具生命周期事件 SHALL 按工具调用顺序稳定重放。
+运行时 SHALL 为工具执行发布开始、完成、失败、超时和取消中的可观察状态；工具超时 SHALL 作为带有 `timeout` 状态的工具结果追加到当前模型上下文并允许 Coding Loop 进入下一模型步骤，工具未能正常退出时，运行 SHALL 仍在有限时间内进入 failed 或 cancelled 终态。工具生命周期事件 SHALL 按工具调用顺序稳定重放。
+
+#### Scenario: Tool timeout is recoverable
+
+- **WHEN** 工具执行超过其工具级截止时间且父运行未被取消
+- **THEN** Protocol SHALL 发布一次工具超时结果
+- **AND** Coding Loop SHALL 将安全的超时摘要交给下一模型步骤，而不是直接终止父 Loop
 
 #### Scenario: Tool timeout settles the run
 
@@ -85,3 +91,10 @@ Server SHALL 将请求校验、Session 冲突、不可继续、模型上游失�
 
 - **WHEN** 工具进程无法在优雅终止期限内退出
 - **THEN** 运行时 SHALL 执行硬清理并发布稳定的清理失败摘要，不得把 Session 永久留在 running
+
+#### Scenario: Overall timeout is resumable
+
+- **WHEN** run 超过显式配置的整体截止时间
+- **THEN** Protocol SHALL 发布 `run.timeout` 和 `NEXUM_RUN_TIMEOUT`
+- **AND** Session SHALL 保留可继续的 canonical 上下文
+- **AND** Application SHALL 不因该 timeout 自动取消仍在运行的子代理

@@ -268,12 +268,19 @@ test("treats the run deadline as a failed timeout instead of cancellation", asyn
   await rm(directory, { recursive: true, force: true })
 })
 
-test("times out a hanging tool without accepting its late result", async () => {
+test("recovers from a hanging tool timeout without accepting its late result", async () => {
   const { directory, session, sessions } = await createSession()
   let executed = 0
+  let modelCalls = 0
   const model: ModelPort = {
     async *prompt() {
-      yield { type: "tool-call", toolCallID: "call_timeout", toolName: "shell", toolInput: {} }
+      modelCalls += 1
+      if (modelCalls === 1) {
+        yield { type: "tool-call", toolCallID: "call_timeout", toolName: "shell", toolInput: {} }
+        return
+      }
+      yield { type: "text", content: "超时后继续完成" }
+      yield { type: "completed" }
     },
   }
   const tool: ToolPort = {
@@ -294,9 +301,10 @@ test("times out a hanging tool without accepting its late result", async () => {
     maxModelRetries: 0,
   })
 
-  await expect(loop.run({ sessionID: session.sessionID, text: "工具超时" })).rejects.toMatchObject({ code: "timeout" })
+  await expect(loop.run({ sessionID: session.sessionID, text: "工具超时" })).resolves.toMatchObject({ status: "completed" })
   expect(executed).toBe(1)
-  expect(events).toEqual(["model.attempt", "tool.request", "tool.result", "session.failed", "run.usage", "run.settled"])
+  expect(events).toEqual(["model.attempt", "tool.request", "tool.result", "model.attempt", "assistant.text", "session.completed", "run.usage", "run.settled"])
+  expect((await sessions.get(session.sessionID))?.status).toBe("completed")
   await rm(directory, { recursive: true, force: true })
 })
 
@@ -577,9 +585,16 @@ test("rejects continue when the history ends with an assistant answer", async ()
 test("publishes a stable tool result before settling a timed out tool", async () => {
   const { directory, session, sessions } = await createSession()
   const events: Array<{ type: string; data?: Record<string, unknown> }> = []
+  let modelCalls = 0
   const model: ModelPort = {
     async *prompt() {
-      yield { type: "tool-call", toolCallID: "call_timeout", toolName: "shell", toolInput: { command: "hang" } }
+      modelCalls += 1
+      if (modelCalls === 1) {
+        yield { type: "tool-call", toolCallID: "call_timeout", toolName: "shell", toolInput: { command: "hang" } }
+        return
+      }
+      yield { type: "text", content: "继续完成" }
+      yield { type: "completed" }
     },
   }
   const tool: ToolPort = {
@@ -596,11 +611,11 @@ test("publishes a stable tool result before settling a timed out tool", async ()
     toolTimeoutMs: 10,
   })
 
-  await expect(loop.run({ sessionID: session.sessionID, text: "执行超时命令" })).rejects.toMatchObject({ code: "timeout" })
+  await expect(loop.run({ sessionID: session.sessionID, text: "执行超时命令" })).resolves.toMatchObject({ status: "completed" })
 
-  expect(events).toContainEqual({ type: "tool.result", data: { toolCallID: "call_timeout", ok: false, errorCode: "timeout", status: "timeout", output: "工具执行超时" } })
-  expect(events.at(-1)).toEqual({ type: "run.settled", data: { result: "timeout" } })
-  expect((await sessions.get(session.sessionID))?.status).toBe("failed")
+  expect(events).toContainEqual({ type: "tool.result", data: { toolCallID: "call_timeout", ok: false, errorCode: "timeout", status: "timeout", output: "工具执行超时，执行结果未知；请决定是否继续" } })
+  expect(events.at(-1)).toEqual({ type: "run.settled", data: { result: "completed" } })
+  expect((await sessions.get(session.sessionID))?.status).toBe("completed")
   await rm(directory, { recursive: true, force: true })
 })
 

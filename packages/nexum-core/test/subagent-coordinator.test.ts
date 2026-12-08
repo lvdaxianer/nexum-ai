@@ -93,6 +93,217 @@ test("continues a completed parent once after child settlement", async () => {
   expect(entry?.settlement?.continuationStatus).toBe("completed")
 })
 
+test("pushes a child settlement while the parent runs and continues at the next boundary", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  await sessions.setStatus(parent.sessionID, "running")
+  let releaseChild!: () => void
+  const childReleased = new Promise<void>((resolve) => { releaseChild = resolve })
+  let continuations = 0
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        await childReleased
+        return sessions.setStatus(input.sessionID, "completed")
+      },
+      async continue(sessionID) {
+        continuations += 1
+        await sessions.setStatus(sessionID, "running")
+        return sessions.setStatus(sessionID, "completed")
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "worker", text: "执行任务", mode: "continuable" })
+  await waitForStatus(store, receipt.childSessionID, "running")
+  releaseChild()
+  await waitForStatus(store, receipt.childSessionID, "completed")
+
+  expect(continuations).toBe(0)
+  expect(await messageStore.load(parent.sessionID)).toMatchObject([{ sourceID: expect.stringContaining("runtime:subagent-settlement:") }])
+
+  await sessions.setStatus(parent.sessionID, "completed")
+  await coordinator.flushSettlements(parent.sessionID)
+  expect(continuations).toBe(1)
+  expect((await coordinator.get(receipt.childSessionID))?.settlement?.continuationStatus).toBe("completed")
+})
+
+test("preserves a child settlement after parent timeout without auto-continuing", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  let releaseChild!: () => void
+  const childReleased = new Promise<void>((resolve) => { releaseChild = resolve })
+  let continuations = 0
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        await childReleased
+        return sessions.setStatus(input.sessionID, "completed")
+      },
+      async continue(sessionID) {
+        continuations += 1
+        return sessions.setStatus(sessionID, "completed")
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "worker", text: "执行任务", mode: "continuable" })
+  await waitForStatus(store, receipt.childSessionID, "running")
+  await sessions.setStatus(parent.sessionID, "running")
+  await sessions.setStatus(parent.sessionID, "failed")
+  releaseChild()
+  await waitForStatus(store, receipt.childSessionID, "completed")
+
+  expect(continuations).toBe(0)
+  expect((await coordinator.get(receipt.childSessionID))?.settlement?.continuationStatus).toBe("blocked")
+  expect(await messageStore.load(parent.sessionID)).toMatchObject([{ sourceID: expect.stringContaining("runtime:subagent-settlement:") }])
+})
+
+test("blocks a delivered settlement when the parent fails at the next boundary", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  await sessions.setStatus(parent.sessionID, "running")
+  let continuations = 0
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        return sessions.setStatus(input.sessionID, "completed")
+      },
+      async continue(sessionID) {
+        continuations += 1
+        return sessions.setStatus(sessionID, "completed")
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "worker", text: "执行任务", mode: "continuable" })
+  await waitForStatus(store, receipt.childSessionID, "completed")
+  expect((await coordinator.get(receipt.childSessionID))?.settlement?.continuationStatus).toBe("pending")
+
+  await sessions.setStatus(parent.sessionID, "failed")
+  await coordinator.flushSettlements(parent.sessionID)
+
+  expect(continuations).toBe(0)
+  expect((await coordinator.get(receipt.childSessionID))?.settlement?.continuationStatus).toBe("blocked")
+})
+
+test("retries a started settlement after coordinator recovery", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  const messageStore = createInMemoryMessageStore()
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  await sessions.setStatus(parent.sessionID, "running")
+  await sessions.setStatus(parent.sessionID, "completed")
+  const child = await sessions.create({ directory: "/tmp/nexum-parent", name: "child" })
+  const result = {
+    resultID: `${child.sessionID}:execution_started`,
+    parentSessionID: parent.sessionID,
+    childSessionID: child.sessionID,
+    executionID: "execution_started",
+    status: "completed" as const,
+    summary: "待恢复结算",
+    completedAt: "2026-12-06T00:00:02.000Z",
+    version: 1 as const,
+  }
+  await store.save({
+    parentSessionID: parent.sessionID,
+    childSessionID: child.sessionID,
+    name: child.name,
+    mode: "continuable",
+    status: "completed",
+    depth: 1,
+    createdAt: child.createdAt,
+    updatedAt: child.updatedAt,
+    completedAt: result.completedAt,
+    result,
+    settlement: {
+      notificationID: `runtime:subagent-settlement:${result.resultID}`,
+      status: "delivered",
+      continuationID: `runtime:subagent-continuation:${result.resultID}`,
+      continuationStatus: "started",
+    },
+  })
+  let continuations = 0
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore,
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) { return (await sessions.get(input.sessionID))! },
+      async continue(sessionID) {
+        continuations += 1
+        await sessions.setStatus(sessionID, "running")
+        return sessions.setStatus(sessionID, "completed")
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+
+  await coordinator.recover()
+
+  expect(continuations).toBe(1)
+  expect((await coordinator.get(child.sessionID))?.settlement?.continuationStatus).toBe("completed")
+})
+
+test("allows five parallel one-shot children with the default capacity", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  let releaseChildren!: () => void
+  const childrenReleased = new Promise<void>((resolve) => { releaseChildren = resolve })
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        await childrenReleased
+        return sessions.setStatus(input.sessionID, "completed")
+      },
+      async cancel(sessionID) { return sessions.setStatus(sessionID, "cancelled") },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+
+  const receipts = await Promise.all(Array.from({ length: 5 }, (_, index) => coordinator.spawn({
+    parentSessionID: parent.sessionID,
+    name: `worker-${index}`,
+    text: "执行并行任务",
+    mode: "one_shot",
+  })))
+
+  expect(receipts).toHaveLength(5)
+  expect(await coordinator.list(parent.sessionID)).toHaveLength(5)
+  releaseChildren()
+  await coordinator.closeChildren(parent.sessionID, "parent_cancelled")
+})
+
 test("inherits goal mode when creating a child Session", async () => {
   const fixture = createFixture()
   const parent = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "parent", goalMode: true })

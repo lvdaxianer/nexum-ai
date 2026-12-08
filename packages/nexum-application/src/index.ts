@@ -10,6 +10,7 @@ import {
   createNexumPluginInvocationPort,
   createMcpRegistry,
   McpError,
+  NexumRunError,
   normalizeMcpServerConfig,
   type EventSink,
   type RuntimeEvent,
@@ -406,7 +407,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     isLongRunningTool: (request: ToolRequest) => request.toolName === "subagent_collect",
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
     beforeTerminal: async (input: { readonly sessionID: string; readonly reason: NexumCodingLoopTerminalReason }) => {
-      if (input.reason === "completed") return
+      if (input.reason === "completed" || input.reason === "timeout") return
       await subagentCoordinator.closeChildren(input.sessionID, parentTerminalReason(input.reason))
     },
     ...(options.contextCompaction ? { contextCompaction: options.contextCompaction } : {}),
@@ -509,11 +510,10 @@ function withSubagentDrain(loop: NexumCodingLoop, coordinator: NexumSubagentCoor
         await coordinator.closeChildren(input.sessionID, reason)
         return result
       } catch (error) {
-        const reason = error instanceof Error && "code" in error && error.code === "timeout"
-          ? "parent_timeout"
-          : error instanceof Error && "code" in error && error.code === "cancelled"
-            ? "parent_cancelled"
-            : "parent_failed"
+        if (error instanceof NexumRunError && error.code === "timeout") throw error
+        const reason = error instanceof NexumRunError && error.code === "cancelled"
+          ? "parent_cancelled"
+          : "parent_failed"
         await coordinator.closeChildren(input.sessionID, reason)
         throw error
       }

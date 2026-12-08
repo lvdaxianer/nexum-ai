@@ -51,7 +51,7 @@ export interface NexumSubagentCoordinatorOptions {
 /** 创建 Core 子代理协调器；激活只写入目录并异步运行，不阻塞父 Agent。 */
 export function createNexumSubagentCoordinator(options: NexumSubagentCoordinatorOptions): NexumSubagentCoordinator {
   const maxDepth = normalizeLimit(options.maxDepth, 3)
-  const maxConcurrentChildren = normalizeLimit(options.maxConcurrentChildren, 4)
+  const maxConcurrentChildren = normalizeLimit(options.maxConcurrentChildren, 8)
   const maxRecoveryAttempts = normalizeLimit(options.maxRecoveryAttempts, 3)
   const responseWindowMs = normalizeLimit(options.responseWindowMs, 2_000)
   const maxMissedAttempts = normalizeLimit(options.maxMissedAttempts, 10)
@@ -308,6 +308,22 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         }
       }),
     )
+    await Promise.all(entries.filter((entry) => entry.result && entry.settlement?.continuationStatus === "started").map(async (entry) => {
+      const parent = await options.runner.sessions.get(entry.parentSessionID)
+      if (!parent || parent.status === "running" || parent.status === "cancelled") return
+      await queueForParent(entry.parentSessionID, async () => {
+        const current = await options.store.get(entry.childSessionID)
+        if (!current?.settlement || current.settlement.continuationStatus !== "started") return
+        await options.store.update(entry.childSessionID, {
+          ...current,
+          updatedAt: new Date().toISOString(),
+          settlement: {
+            ...current.settlement,
+            continuationStatus: parent.status === "failed" ? "blocked" : "pending",
+          },
+        })
+      })
+    }))
     await Promise.all([...new Set(entries.map((entry) => entry.parentSessionID))].map((parentSessionID) => flushSettlements(parentSessionID).catch(() => undefined)))
     return recovered
   }
@@ -572,16 +588,25 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
   async function deliverSettlement(entry: NexumSubagentEntry): Promise<void> {
     if (!entry.result) return
     const parent = await options.runner.sessions.get(entry.parentSessionID)
-    if (!parent || parent.status === "running" || parent.status === "failed" || parent.status === "cancelled") return
+    if (!parent || parent.status === "cancelled") return
     await queueForParent(entry.parentSessionID, async () => {
       const current = await options.store.get(entry.childSessionID)
       if (!current?.result) return
+      const parent = await options.runner.sessions.get(current.parentSessionID)
+      if (!parent || parent.status === "cancelled") return
       if (current.settlement?.status === "delivered") {
+        if (current.settlement.continuationStatus === "blocked" || parent.status === "running") return
+        if (parent.status === "failed") {
+          await options.store.update(current.childSessionID, {
+            ...current,
+            updatedAt: new Date().toISOString(),
+            settlement: { ...current.settlement, continuationStatus: "blocked" },
+          })
+          return
+        }
         await continueSettlement(current)
         return
       }
-      const parent = await options.runner.sessions.get(current.parentSessionID)
-      if (!parent || parent.status === "running" || parent.status === "failed" || parent.status === "cancelled") return
       const notificationID = current.settlement?.notificationID ?? settlementNotificationID(current.result.resultID)
       const message: ModelMessage = {
         role: "user",
@@ -599,11 +624,11 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
           status: "delivered",
           deliveredAt,
           continuationID: settlementContinuationID(current.result.resultID),
-          continuationStatus: "pending",
+          continuationStatus: parent.status === "failed" ? "blocked" : "pending",
         },
       }
       await options.store.update(current.childSessionID, delivered)
-      await continueSettlement(delivered)
+      if (parent.status !== "running" && parent.status !== "failed") await continueSettlement(delivered)
     })
   }
 
@@ -644,9 +669,9 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
 
   async function flushSettlements(parentSessionID: string): Promise<void> {
     const parent = await options.runner.sessions.get(parentSessionID)
-    if (!parent || parent.status === "running" || parent.status === "failed" || parent.status === "cancelled") return
+    if (!parent || parent.status === "running" || parent.status === "cancelled") return
     const entries = await options.store.list(parentSessionID)
-    await Promise.all(entries.filter((entry) => entry.result && (entry.settlement?.status !== "delivered" || entry.settlement.continuationStatus === "pending")).map((entry) => deliverSettlement(entry)))
+    await Promise.all(entries.filter((entry) => entry.result && (entry.settlement?.status !== "delivered" || entry.settlement.continuationStatus === "pending" || entry.settlement.continuationStatus === "started")).map((entry) => deliverSettlement(entry)))
   }
 
   async function appendSettlementMessage(parentSessionID: string, message: ModelMessage): Promise<void> {
