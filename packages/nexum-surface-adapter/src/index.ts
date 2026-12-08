@@ -173,6 +173,8 @@ export interface ChatProtocolAdapter {
   updateSessionPrompt?(input: { readonly sessionID: ChatSessionID; readonly sessionPrompt: string | null }): Promise<void>
   /** 切换会话 Agent 模式；提供后输入栏内置 Plan/Build 开关，无需宿主注入。 */
   setMode?(input: { readonly sessionID: ChatSessionID; readonly mode: ChatAgentMode }): Promise<void>
+  /** 切换当前 Session 的目标模式；提供后输入栏显示自动放行复选框。 */
+  setGoalMode?(input: { readonly sessionID: ChatSessionID; readonly enabled: boolean }): Promise<void>
   /** 读取全局权限模式；提供后输入栏内置权限 chip 与设置弹层。 */
   loadPermissionMode?(sessionID: ChatSessionID): Promise<ChatPermissionModeSnapshot>
   /** 应用全局权限模式。 */
@@ -273,6 +275,9 @@ export function createChatProtocolAdapter(options: NexumClientOptions = {}): Cha
     },
     setMode: async (input) => {
       await readData(client.experimental.nexum.session.setMode(input))
+    },
+    setGoalMode: async (input) => {
+      await readData(client.experimental.nexum.session.setGoalMode(input))
     },
     loadPermissionMode: (sessionID) => loadPermissionModeSnapshot(policyClient, sessionID),
     applyPermissionMode: (input) => applyPermissionMode(policyClient, input.sessionID, input.mode),
