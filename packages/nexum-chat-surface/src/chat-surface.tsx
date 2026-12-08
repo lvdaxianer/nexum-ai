@@ -641,7 +641,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
         visibleSubagents.forEach((item) => {
           if (item.status === "starting" || item.status === "running") {
             void loadSubagentPermissions(item.childSessionID, currentLifecycle)
-            void connectSubagentEvents(item.childSessionID, currentLifecycle)
           }
           if (item.status === "completed" || item.status === "failed" || item.status === "cancelled" || item.status === "inactive") void loadSubagentResult(item.childSessionID, currentLifecycle)
         })
@@ -713,6 +712,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       closeSubagentTranscript()
       return
     }
+    stopSubagentEvents()
     subagentTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     setSubagentLiveTarget(childSessionID)
     void loadSubagentTranscript(childSessionID, lifecycle).then(() => {
@@ -721,6 +721,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   }
 
   function closeSubagentTranscript() {
+    stopSubagentEvents()
     setSubagentLiveTarget("")
     subagentTrigger?.focus()
     subagentTrigger = undefined
@@ -811,6 +812,18 @@ export function ChatSurface(props: ChatSurfaceProps) {
     subagentReconnectTimers.set(childSessionID, timer)
   }
 
+  /** 释放 child 观察流；同一时刻只允许当前打开的 child 占用长期连接。 */
+  function stopSubagentEvents(childSessionID?: string) {
+    const targets = childSessionID ? [childSessionID] : [...subagentControllers.keys()]
+    for (const id of targets) {
+      subagentControllers.get(id)?.abort()
+      subagentControllers.delete(id)
+      const timer = subagentReconnectTimers.get(id)
+      if (timer) clearTimeout(timer)
+      subagentReconnectTimers.delete(id)
+    }
+  }
+
   async function toggleSessionSkill(skillID: string, enabled: boolean) {
     const sessionID = props.sessionID
     if (!sessionID || sessionSkillBusy() || inputLocked()) return
@@ -879,7 +892,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
           setNotice(subagentNotice(event.type, locale()))
           const childSessionID = stringValue(eventDataOf(event.data).childSessionID)
           if (childSessionID) {
-            void connectSubagentEvents(childSessionID, currentLifecycle)
             if (event.type !== "subagent.started") void loadSubagentResult(childSessionID, currentLifecycle)
           }
           eventBatch.push({ event, id, currentLifecycle })
@@ -892,7 +904,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
             if (event.type === "subagent.permission.requested") {
               rememberSubagentPermission(childSessionID, data)
               setSubagentActivity((current) => ({ ...current, [childSessionID]: copy("subagentWaitingPermission") }))
-              void connectSubagentEvents(childSessionID, currentLifecycle)
             } else {
               clearSubagentPermission(childSessionID, stringValue(data.requestID))
               setSubagentActivity((current) => ({ ...current, [childSessionID]: copy("subagentPermissionApproving") }))
