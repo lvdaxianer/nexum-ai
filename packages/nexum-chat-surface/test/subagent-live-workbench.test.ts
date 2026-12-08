@@ -41,3 +41,16 @@ test("子代理列表不会为每个 child 预先建立长期事件流", async (
   expect(openSubagent).not.toContain("connectSubagentEvents")
   expect(parentSubagentBranch).not.toContain("connectSubagentEvents")
 })
+
+test("子代理权限和工具状态会同步到右侧列表", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
+  const rail = source.slice(source.indexOf("function SubagentRail"), source.indexOf("function SubagentTranscriptModal"))
+  const permissionBranch = source.slice(source.indexOf('if (event.type === "subagent.permission.requested"'), source.indexOf('if (isSubagentResultReadyEvent(event))'))
+  const childStream = source.slice(source.indexOf("async function connectSubagentEvents"), source.indexOf("async function connectEvents"))
+
+  expect(source).toContain('updateSubagentActivityState(childSessionID, "waiting_permission")')
+  expect(permissionBranch).toContain('updateSubagentActivityState(childSessionID, "active")')
+  expect(childStream).toContain("updateSubagentActivityState(childSessionID, childActivityStateFromEvent(event.type))")
+  expect(rail).toContain("readonly permissions: Readonly<Record<string, readonly ChatSubagentPermission[]>>")
+  expect(rail).toContain("props.permissions[item.childSessionID]")
+})

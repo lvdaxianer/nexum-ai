@@ -460,6 +460,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const eventSequences = new Map<string, number>()
   const subagentControllers = new Map<string, AbortController>()
   const subagentReconnectTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const subagentPermissionVersions = new Map<string, number>()
   const eventBatch = createFrameBatch(
     (entries: readonly { readonly event: NexumEvent; readonly id: string; readonly currentLifecycle: number }[]) => {
       const latest = entries.at(-1)
@@ -584,6 +585,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
     return id === props.sessionID && currentLifecycle === lifecycle
   }
 
+  function updateSubagentActivityState(childSessionID: string, activityState: ChatSubagentCatalogItem["activityState"] | undefined) {
+    if (!activityState) return
+    setSubagents((current) => current.map((item) => item.childSessionID === childSessionID ? { ...item, activityState } : item))
+  }
+
   async function initialize(id: string, currentLifecycle: number) {
     recoveryGeneration += 1
     gapRecoveryAttempted = false
@@ -652,14 +658,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   async function loadSubagentPermissions(childSessionID: string, currentLifecycle: number) {
     if (!adapter.listSubagentPermissions || !isCurrent(props.sessionID, currentLifecycle)) return
+    const version = subagentPermissionVersions.get(childSessionID) ?? 0
     try {
       const permissions = await adapter.listSubagentPermissions({ parentSessionID: props.sessionID, childSessionID })
-      if (isCurrent(props.sessionID, currentLifecycle)) {
-        setSubagentPermissions((current) => {
-          const known = current[childSessionID] ?? []
-          const returned = new Set(permissions.map((permission) => permission.id))
-          return { ...current, [childSessionID]: [...permissions, ...known.filter((permission) => !returned.has(permission.id))] }
-        })
+      if (isCurrent(props.sessionID, currentLifecycle) && subagentPermissionVersions.get(childSessionID) === version) {
+        setSubagentPermissions((current) => ({ ...current, [childSessionID]: permissions }))
       }
     } catch (error) {
       if (isCurrent(props.sessionID, currentLifecycle)) setSubagentError(messageFrom(error, copy("subagentPermissionFailed")))
@@ -779,6 +782,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         const data = eventDataOf(event.data)
         const nextActivity = childActivityFromEvent(event.type, data, locale())
         if (nextActivity) setSubagentActivity((current) => ({ ...current, [childSessionID]: nextActivity }))
+        updateSubagentActivityState(childSessionID, childActivityStateFromEvent(event.type))
         if (event.type === "permission.requested") rememberSubagentPermission(childSessionID, data)
         const entry = projectSubagentActivityEntry(event, locale())
         if (entry) setSubagentActivityLog((current) => appendSubagentActivityLog(current, childSessionID, entry))
@@ -904,9 +908,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
             if (event.type === "subagent.permission.requested") {
               rememberSubagentPermission(childSessionID, data)
               setSubagentActivity((current) => ({ ...current, [childSessionID]: copy("subagentWaitingPermission") }))
+              updateSubagentActivityState(childSessionID, "waiting_permission")
             } else {
               clearSubagentPermission(childSessionID, stringValue(data.requestID))
               setSubagentActivity((current) => ({ ...current, [childSessionID]: copy("subagentPermissionApproving") }))
+              updateSubagentActivityState(childSessionID, "active")
             }
           }
           continue
@@ -1183,6 +1189,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setSubagentActivity({})
     setSubagentResults({})
     setSubagentActivityLog({})
+    subagentPermissionVersions.clear()
     setSubagentLiveTarget("")
     setSubagentTranscriptItems({})
     setSubagentTranscriptLoading("")
@@ -1208,6 +1215,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       childSessionID,
       status: "pending",
     }
+    bumpSubagentPermissionVersion(childSessionID)
     setSubagentPermissions((current) => ({
       ...current,
       [childSessionID]: [...(current[childSessionID] ?? []).filter((item) => item.id !== requestID), permission],
@@ -1216,10 +1224,15 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   function clearSubagentPermission(childSessionID: string, requestID: string) {
     if (!requestID) return
+    bumpSubagentPermissionVersion(childSessionID)
     setSubagentPermissions((current) => ({
       ...current,
       [childSessionID]: (current[childSessionID] ?? []).filter((item) => item.id !== requestID),
     }))
+  }
+
+  function bumpSubagentPermissionVersion(childSessionID: string) {
+    subagentPermissionVersions.set(childSessionID, (subagentPermissionVersions.get(childSessionID) ?? 0) + 1)
   }
 
   async function replySubagentPermission(childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") {
@@ -1955,6 +1968,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         items={subagents()}
         activity={subagentActivity()}
         results={subagentResults()}
+        permissions={subagentPermissions()}
         locale={locale()}
         liveTarget={subagentLiveTarget()}
         onToggleLive={toggleSubagentLive}
@@ -2194,6 +2208,12 @@ function childActivityFromEvent(type: string, data: Record<string, unknown>, loc
   return undefined
 }
 
+function childActivityStateFromEvent(type: string): ChatSubagentCatalogItem["activityState"] | undefined {
+  if (type === "permission.requested") return "waiting_permission"
+  if (type === "permission.resolved" || type === "assistant.text" || type === "assistant.reasoning" || type === "assistant.thinking" || type === "tool.request" || type === "tool.result" || type === "model.attempt" || type === "model.retry" || type === "run.retry") return "active"
+  return undefined
+}
+
 /** 子代理实时消息尾巴中的一条压缩条目。 */
 export type ChatSubagentActivityEntry = {
   readonly id: string
@@ -2377,6 +2397,7 @@ function SubagentRail(props: {
   readonly items: readonly ChatSubagentCatalogItem[]
   readonly activity: Readonly<Record<string, string>>
   readonly results: Readonly<Record<string, ChatSubagentResult>>
+  readonly permissions: Readonly<Record<string, readonly ChatSubagentPermission[]>>
   readonly locale: string
   readonly liveTarget: string
   readonly onToggleLive: (childSessionID: string) => void
@@ -2400,7 +2421,7 @@ function SubagentRail(props: {
                 <strong>{item.label || item.name}</strong>
                 <span>{props.results[item.childSessionID]?.summary ? item.taskPreview || item.name : props.activity[item.childSessionID] || item.taskPreview || item.name}</span>
               </span>
-              <span class="nexum-chat-subagent-rail-meta">{item.elapsedMs !== undefined && item.status !== "running" ? formatElapsed(item.elapsedMs) : subagentDisplayLabel(item, props.locale)}</span>
+              <span class="nexum-chat-subagent-rail-meta">{item.elapsedMs !== undefined && item.status !== "running" ? formatElapsed(item.elapsedMs) : subagentDisplayLabel(item, props.locale, props.permissions[item.childSessionID])}</span>
             </button>
           )}</For>
         </div>
@@ -2454,7 +2475,7 @@ function SubagentTranscriptModal(props: {
             <header class="nexum-chat-subagent-transcript-header">
               <div>
                 <h2>{item().label || item().name}</h2>
-                <span class={`nexum-chat-subagent-transcript-status status-${item().status}`}><i aria-hidden="true" />{subagentDisplayLabel(item(), props.locale)}<Show when={item().elapsedMs !== undefined}> · {formatElapsed(item().elapsedMs ?? 0)}</Show></span>
+                <span class={`nexum-chat-subagent-transcript-status status-${item().status}`}><i aria-hidden="true" />{subagentDisplayLabel(item(), props.locale, props.permissions)}<Show when={item().elapsedMs !== undefined}> · {formatElapsed(item().elapsedMs ?? 0)}</Show></span>
               </div>
               <button type="button" class="nexum-chat-subagent-transcript-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
             </header>
@@ -2506,7 +2527,8 @@ function subagentStatusLabel(status: ChatSubagentCatalogItem["status"], locale?:
   return chatSurfaceText(locale, key[status])
 }
 
-function subagentDisplayLabel(item: ChatSubagentCatalogItem, locale?: string): string {
+function subagentDisplayLabel(item: ChatSubagentCatalogItem, locale?: string, permissions: readonly ChatSubagentPermission[] = []): string {
+  if (permissions.length > 0) return chatSurfaceText(locale, "subagentWaitingPermission")
   if (item.activityState === "waiting_permission") return chatSurfaceText(locale, "subagentWaitingPermission")
   if (item.activityState === "waiting_response") return chatSurfaceText(locale, "subagentWaitingResponse", { missed: item.missedAttempts ?? 0 })
   if (item.activityState === "fallback") return chatSurfaceText(locale, "subagentFallback")
