@@ -278,6 +278,42 @@ test("rejects deletion when a persisted execution claim is still running", async
   expect(await service.get(session.sessionID)).toMatchObject({ sessionID: session.sessionID })
 })
 
+test("returns a deletion conflict without waiting behind a queued session operation", async () => {
+  const directory = await makeDirectory()
+  const baseStore = createInMemorySessionStore()
+  let blockNextSave = false
+  let releaseSave: () => void = () => undefined
+  let resolveSaveStarted: () => void = () => undefined
+  const saveGate = new Promise<void>((resolve) => { releaseSave = resolve })
+  const saveStarted = new Promise<void>((resolve) => { resolveSaveStarted = resolve })
+  const store = {
+    ...baseStore,
+    async save(session: Parameters<typeof baseStore.save>[0]) {
+      if (blockNextSave) {
+        blockNextSave = false
+        resolveSaveStarted()
+        await saveGate
+      }
+      await baseStore.save(session)
+    },
+  }
+  const service = createNexumSessionService({ store })
+  const session = await service.create({ directory })
+
+  blockNextSave = true
+  const update = service.update(session.sessionID, { name: "等待中的更新" })
+  await saveStarted
+
+  const result = await Promise.race([
+    service.delete(session.sessionID).then(() => "deleted", (error: unknown) => error),
+    new Promise((resolve) => setTimeout(() => resolve("timed-out"), 100)),
+  ])
+
+  releaseSave()
+  await update
+  expect(result).toMatchObject({ code: "session_busy" })
+})
+
 test("delegates a configured atomic delete after validating session state", async () => {
   const directory = await makeDirectory()
   const store = createInMemorySessionStore()
@@ -344,6 +380,6 @@ test("serializes concurrent update and deletion for one session", async () => {
     service.delete(second.sessionID),
   ])
   expect(updateFirst[0]).toMatchObject({ status: "fulfilled", value: { name: "已更新" } })
-  expect(updateFirst[1]).toMatchObject({ status: "fulfilled" })
-  expect(await service.get(second.sessionID)).toBeUndefined()
+  expect(updateFirst[1]).toMatchObject({ status: "rejected", reason: { code: "session_busy" } })
+  expect(await service.get(second.sessionID)).toMatchObject({ name: "已更新" })
 })

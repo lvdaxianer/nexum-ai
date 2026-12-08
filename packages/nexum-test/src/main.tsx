@@ -32,6 +32,8 @@ type ModelField =
   | "multimodalCredential"
 type ModelFieldErrors = Partial<Record<ModelField, string>>
 type ActionState = "idle" | "pending" | "success" | "error"
+type ActiveChildSession = { readonly parentSessionID: string; readonly childSessionID: string }
+type ActiveSessionDeletionTargets = { readonly parentActive: boolean; readonly children: readonly ActiveChildSession[] }
 
 const CHILD_SESSION_STOP_TIMEOUT_MS = 5_000
 const CHILD_SESSION_POLL_INTERVAL_MS = 100
@@ -1065,9 +1067,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     } catch (error) {
       if (error instanceof NexumClientError && error.code === "NEXUM_SESSION_RUN_CONFLICT") {
         try {
-          const activeChildSessions = await loadActiveChildSessions(deletingID)
-          if (activeChildSessions.length > 0) {
-            setForceDeleteCount(activeChildSessions.length)
+          const targets = await loadActiveSessionDeletionTargets(deletingID)
+          if (targets.parentActive || targets.children.length > 0) {
+            setForceDeleteCount(targets.children.length + (targets.parentActive ? 1 : 0))
             setDeleteMessage("")
             setDeleteState("idle")
             setDeleteConfirmOpen(false)
@@ -1102,23 +1104,26 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     if (!deletingID || deleteBusy()) return
     setDeleteBusy(true)
     setDeleteState("pending")
-    setDeleteMessage(`正在停止 ${forceDeleteCount()} 个子 Session…`)
+    setDeleteMessage(`正在停止 ${forceDeleteCount()} 个父子 Session…`)
     try {
-      const activeChildSessions = await loadActiveChildSessions(deletingID)
+      const targets = await loadActiveSessionDeletionTargets(deletingID)
       const cancelResults = await Promise.allSettled(
-        activeChildSessions.map((childSession) => client.experimental.nexum.subagent.cancel({
-          parentSessionID: childSession.parentSessionID,
-          childSessionID: childSession.childSessionID,
-        })),
+        [
+          ...(targets.parentActive ? [client.experimental.nexum.session.cancel({ sessionID: deletingID })] : []),
+          ...targets.children.map((childSession) => client.experimental.nexum.subagent.cancel({
+            parentSessionID: childSession.parentSessionID,
+            childSessionID: childSession.childSessionID,
+          })),
+        ],
       )
       if (cancelResults.some((result) => result.status === "rejected")) {
-        throw new Error("部分子 Session 停止失败，请重试")
+        throw new Error("部分父子 Session 停止失败，请重试")
       }
-      await waitForChildSessionsToStop(deletingID, activeChildSessions.map((childSession) => childSession.childSessionID))
-      setDeleteMessage("子 Session 已停止，正在删除全部记录…")
+      await waitForSessionTreeToStop(deletingID, targets)
+      setDeleteMessage("父子 Session 已停止，正在删除全部记录…")
       await client.experimental.nexum.session.delete({ sessionID: deletingID })
     } catch (error) {
-      const message = messageFrom(error, "停止子 Session 或删除失败，请重试")
+      const message = messageFrom(error, "停止父子 Session 或删除失败，请重试")
       setDeleteState("error")
       setDeleteMessage(message)
       setNotice(message)
@@ -1139,7 +1144,15 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
    * @author lvdaxianer@yeah.net
    * @date 2026-12-07
    */
-  async function loadActiveChildSessions(parentSessionID: string, visitedSessionIDs = new Set<string>()): Promise<readonly { parentSessionID: string; childSessionID: string }[]> {
+  async function loadActiveSessionDeletionTargets(parentSessionID: string): Promise<ActiveSessionDeletionTargets> {
+    const [sessionState, children] = await Promise.all([
+      client.experimental.nexum.session.state({ sessionID: parentSessionID }),
+      loadActiveChildSessions(parentSessionID),
+    ])
+    return { parentActive: sessionState.data.session.status === "running", children }
+  }
+
+  async function loadActiveChildSessions(parentSessionID: string, visitedSessionIDs = new Set<string>()): Promise<readonly ActiveChildSession[]> {
     if (visitedSessionIDs.has(parentSessionID)) return []
     visitedSessionIDs.add(parentSessionID)
     const response = await client.experimental.nexum.subagent.list({ parentSessionID })
@@ -1161,13 +1174,15 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
    * @author lvdaxianer@yeah.net
    * @date 2026-12-07
    */
-  async function waitForChildSessionsToStop(parentSessionID: string, childSessionIDs: readonly string[]): Promise<void> {
-    const targetIDs = new Set(childSessionIDs)
+  async function waitForSessionTreeToStop(parentSessionID: string, targets: ActiveSessionDeletionTargets): Promise<void> {
+    const targetIDs = new Set(targets.children.map((childSession) => childSession.childSessionID))
     const deadline = Date.now() + CHILD_SESSION_STOP_TIMEOUT_MS
     while (true) {
+      const sessionState = await client.experimental.nexum.session.state({ sessionID: parentSessionID })
       const activeChildSessions = await loadActiveChildSessions(parentSessionID)
-      if (!activeChildSessions.some((childSession) => targetIDs.has(childSession.childSessionID))) return
-      if (Date.now() >= deadline) throw new Error("等待子 Session 停止超时，请重试")
+      const parentStillActive = targets.parentActive && sessionState.data.session.status === "running"
+      if (!parentStillActive && !activeChildSessions.some((childSession) => targetIDs.has(childSession.childSessionID))) return
+      if (Date.now() >= deadline) throw new Error("等待父子 Session 停止超时，请重试")
       await new Promise((resolve) => setTimeout(resolve, CHILD_SESSION_POLL_INTERVAL_MS))
     }
   }
@@ -2054,8 +2069,8 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
           onConfirm={confirmDeleteSession}
         />
         <ConfirmDialog
-          title="停止子 Session 并删除全部？"
-          description={`当前 Session 有 ${forceDeleteCount()} 个子 Session 仍在运行。确认后会先停止它们，再删除父 Session 及其全部子 Session；工作目录不会删除。`}
+          title="停止父子 Session 并删除全部？"
+          description={`当前 Session 树有 ${forceDeleteCount()} 个活动 Session。确认后会先停止父 Session 及全部子 Session，再删除整棵 Session 树；工作目录不会删除。`}
           confirmLabel="停止并删除全部"
           open={forceDeleteConfirmOpen()}
           onOpenChange={setForceDeleteConfirmOpen}
