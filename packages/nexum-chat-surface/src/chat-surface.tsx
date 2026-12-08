@@ -381,6 +381,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [agentMode, setAgentMode] = createSignal<ChatAgentMode>("build")
   const [internalModeBusy, setInternalModeBusy] = createSignal(false)
   const [modeError, setModeError] = createSignal("")
+  const [goalMode, setGoalMode] = createSignal(false)
+  const [goalModeBusy, setGoalModeBusy] = createSignal(false)
+  const [goalModeError, setGoalModeError] = createSignal("")
   const [adapterModel, setAdapterModel] = createSignal<string | undefined>(undefined)
 
   /** 全局模型名经 adapter 加载一次；宿主传入 props.model 时优先。 */
@@ -1027,6 +1030,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setPermissions([...state.pendingPermissions])
     setQuestions([...state.pendingQuestions])
     setAgentMode(state.session.mode === "plan" ? "plan" : "build")
+    setGoalMode(state.session.goalMode === true)
+    setGoalModeError("")
     setSessionPrompt(nextSessionPrompt)
     if (replaceDraft) setSessionPromptDraft(nextSessionPrompt)
     setChatItems((current) => mergePendingChatItems(current, state, locale()))
@@ -1090,10 +1095,12 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   /** 组件内置控制组：adapter 提供对应能力即默认渲染，宿主可经 props 接管或整体改用 composerExtras。 */
   const supportsModeControl = () => Boolean(props.onModeChange || adapter.setMode)
+  const supportsGoalModeControl = () => Boolean(adapter.setGoalMode)
   const supportsPermissionControl = () => Boolean(adapter.loadPermissionMode && adapter.applyPermissionMode)
   const effectiveMode = (): ChatAgentMode => props.mode ?? agentMode()
   const modeBusyNow = () => props.modeBusy ?? internalModeBusy()
   const modeControlDisabled = () => !props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)
+  const goalModeControlDisabled = () => !props.sessionID || busy() || inputLocked() || goalModeBusy() || Boolean(props.composerDisabledHint)
 
   async function handleModeChange(mode: ChatAgentMode) {
     if (props.onModeChange) {
@@ -1110,6 +1117,26 @@ export function ChatSurface(props: ChatSurfaceProps) {
       setModeError(messageFrom(error, copy("modeChangeFailed")))
     } finally {
       setInternalModeBusy(false)
+    }
+  }
+
+  async function handleGoalModeChange(enabled: boolean) {
+    if (!adapter.setGoalMode || !props.sessionID || goalModeControlDisabled()) return
+    const sessionID = props.sessionID
+    const currentLifecycle = lifecycle
+    setGoalMode(enabled)
+    setGoalModeBusy(true)
+    setGoalModeError("")
+    try {
+      await adapter.setGoalMode({ sessionID, enabled })
+      if (!isCurrent(sessionID, currentLifecycle)) return
+      setNotice(copy(enabled ? "goalModeEnabled" : "goalModeDisabled"))
+    } catch (error) {
+      if (!isCurrent(sessionID, currentLifecycle)) return
+      setGoalMode(!enabled)
+      setGoalModeError(messageFrom(error, copy("goalModeChangeFailed")))
+    } finally {
+      if (isCurrent(sessionID, currentLifecycle)) setGoalModeBusy(false)
     }
   }
 
@@ -1170,6 +1197,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setPermissionError("")
     setPermissionOpen(false)
     setModeError("")
+    setGoalMode(false)
+    setGoalModeBusy(false)
+    setGoalModeError("")
     setFollowTail(true)
     setPermissions([])
     setQuestions([])
@@ -1961,6 +1991,21 @@ export function ChatSurface(props: ChatSurfaceProps) {
               <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label={copy("uploadAttachment")}>
                 <span class="nexum-chat-file-icon" aria-hidden="true">📎</span>{fileBusy() ? copy("parsing") : copy("uploadAttachment")}
               </button>
+              <Show when={supportsGoalModeControl()}>
+                <label class="nexum-chat-goal-toggle" classList={{ "is-active": goalMode(), "is-disabled": goalModeControlDisabled() }} title={copy("goalModeHint")}>
+                  <input
+                    type="checkbox"
+                    checked={goalMode()}
+                    aria-label={copy("goalMode")}
+                    disabled={goalModeControlDisabled()}
+                    onChange={(event) => void handleGoalModeChange(event.currentTarget.checked)}
+                  />
+                  <span>{copy("goalMode")}</span>
+                </label>
+                <Show when={goalModeError()}>
+                  <small class="nexum-chat-goal-error" role="alert">{goalModeError()}</small>
+                </Show>
+              </Show>
               <span class="nexum-chat-hint" classList={{ "is-blocked": Boolean(props.composerDisabledHint) }}>
                 {props.composerDisabledHint ?? (inputLocked() ? copy("agentReplying") : (<><span class="hint-enter">{copy("enterSend")}<span class="hint-sep"> · </span></span><span class="hint-shift">{copy("shiftNewline")} · </span>{copy("citeSkill")}</>))}
               </span>

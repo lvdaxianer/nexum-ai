@@ -103,6 +103,24 @@ test("default adapter keeps stable Nexum error details", async () => {
   })
 })
 
+test("default adapter switches Session Goal mode through the stable endpoint", async () => {
+  const requests: Request[] = []
+  const adapter = createChatProtocolAdapter({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({ data: { goalMode: true }, meta: { protocolVersion: "nexum.runtime.v1", traceId } })
+    },
+  })
+
+  await adapter.setGoalMode?.({ sessionID: "session/001", enabled: true })
+
+  expect(requests[0]?.method).toBe("PUT")
+  expect(new URL(requests[0]!.url).pathname).toBe("/api/nexum/session/session%2F001/goal-mode")
+  expect(await requests[0]?.json()).toEqual({ enabled: true })
+})
+
 test("default adapter forwards the optional gap recovery callback", async () => {
   const requests: Request[] = []
   let calls = 0

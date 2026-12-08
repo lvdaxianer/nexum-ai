@@ -53,7 +53,7 @@ Nexum 不是绑定某个 UI 的完整聊天产品，也不是把所有能力塞�
 ### 一个包,所有形态
 
 - 只需 `npm install nexum-ai`,通过带类型的 ESM subpath 按需导入
-- 可嵌入的 `ChatSurface` 组件:容器自适应、明暗主题、CSS 变量覆盖,不绑定固定页面布局
+- 可嵌入的 `ChatSurface` 组件:容器自适应、明暗主题、CSS 变量覆盖,不绑定固定页面布局，并提供按 Session 开启的目标模式复选框；目标模式自动通过需要询问的权限，但仍保留显式拒绝和 Host/Sandbox 安全限制
 - CLI、TUI 和 HTTP/SSE Server 由同一套 Runtime 支撑
 
 ## 为什么叫 Nexum

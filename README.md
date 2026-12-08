@@ -73,7 +73,9 @@ runtime semantics:
 - `npm install nexum-ai` once and import only what you need through typed ESM
   subpaths
 - Embeddable `ChatSurface` component: container-responsive, light/dark themes,
-  CSS-variable overrides, no fixed page layout
+  CSS-variable overrides, no fixed page layout, and an optional per-Session Goal
+  mode checkbox that automatically approves ask-only permissions while keeping
+  explicit denies and Host/Sandbox safety checks enforced
 - CLI, TUI, and an HTTP/SSE Server ship from the same runtime
 
 ## Why the name Nexum?

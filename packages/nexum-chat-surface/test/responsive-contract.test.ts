@@ -4,6 +4,9 @@ test("ChatSurface composer publishes semantic top control and action rows", asyn
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
   expect(source).toContain('class="nexum-chat-composer-top"')
   expect(source).toContain('class="nexum-chat-composer-bar prompt-bar"')
+  expect(source).toContain('class="nexum-chat-goal-toggle"')
+  expect(source).toContain('type="checkbox"')
+  expect(source).toContain("handleGoalModeChange")
 })
 
 test("ChatSurface composer keeps actions usable in narrow containers", async () => {
@@ -13,6 +16,8 @@ test("ChatSurface composer keeps actions usable in narrow containers", async () 
   expect(styles).toContain("flex-wrap: wrap")
   expect(styles).toContain("min-height: var(--nexum-chat-tap-min)")
   expect(styles).not.toContain(".nexum-chat-composer-top { display: none")
+  expect(styles).toContain(".nexum-chat-goal-toggle")
+  expect(styles).not.toContain(":has(")
 })
 
 test("ChatSurface bubble theme exposes user/agent bubble and motion tokens", async () => {

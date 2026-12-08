@@ -11,8 +11,8 @@
   - Agent：protocol-goal-mode；依赖 T1；不在范围：ChatSurface UI 和 README。
   - 验证：受影响包 focused tests、`bun run generate`（如公共 HttpApi 变化）、`bun typecheck`。
   - 交接证据：字段/路由契约、错误映射和生成客户端检查。
-- [ ] T3 ChatSurface 控件、测试与 README
-  - 边界：`packages/nexum-chat-surface`、相关 README 与 UI 测试。
+- [x] T3 ChatSurface 控件、测试与 README
+  - 边界：`packages/nexum-surface-adapter`、`packages/nexum-chat-surface`、相关 README 与 UI 测试；复选框采用输入栏底部的 A 方案。
   - Agent：surface-goal-mode；依赖 T2；不在范围：Core 权限语义。
   - 验证：ChatSurface focused tests、`bun typecheck`、README 检查。
   - 交接证据：复选框交互状态、可访问性、失败恢复、README 说明。
