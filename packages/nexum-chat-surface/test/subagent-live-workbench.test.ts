@@ -34,8 +34,10 @@ test("右侧子代理列表使用选中态打开 transcript", async () => {
 test("子代理列表不会为每个 child 预先建立长期事件流", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
   const loadSubagents = source.slice(source.indexOf("async function loadSubagents"), source.indexOf("async function loadSubagentPermissions"))
+  const openSubagent = source.slice(source.indexOf("async function openSubagent"), source.indexOf("async function loadSubagentTranscript"))
   const parentSubagentBranch = source.slice(source.indexOf("if (isSubagentEvent(event))"), source.indexOf("if (event.type === \"run.usage\")"))
 
   expect(loadSubagents).not.toContain("connectSubagentEvents")
+  expect(openSubagent).not.toContain("connectSubagentEvents")
   expect(parentSubagentBranch).not.toContain("connectSubagentEvents")
 })

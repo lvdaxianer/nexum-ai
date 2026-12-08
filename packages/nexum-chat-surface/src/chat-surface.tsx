@@ -669,7 +669,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
   /** 面板卡片与消息流 receipt 共用同一个打开 child Session 的入口。 */
   async function openSubagent(childSessionID: string) {
     try {
-      void connectSubagentEvents(childSessionID, lifecycle)
       if (!adapter.getSubagent) return
       const detail = await adapter.getSubagent({ parentSessionID: props.sessionID, childSessionID })
       await props.onOpenSubagent?.(detail)
