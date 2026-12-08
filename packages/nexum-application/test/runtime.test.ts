@@ -90,6 +90,25 @@ test("passes the Runtime default Agent mode to new Sessions", async () => {
   await runtime.close()
 })
 
+test("uses Session Goal mode for the default permission broker", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-runtime-goal-mode-"))
+  directories.push(directory)
+  const runtime = createEmbeddedRuntime()
+  const session = await runtime.sessions.create({ directory })
+
+  await runtime.sessions.setGoalMode(session.sessionID, true)
+
+  await expect(runtime.permissionBroker.evaluate({
+    sessionID: session.sessionID,
+    toolName: "read",
+    action: "read",
+    resource: join(directory, "README.md"),
+    input: {},
+  })).resolves.toBe("allow")
+  await expect(runtime.permissionBroker.list(session.sessionID)).resolves.toEqual([])
+  await runtime.close()
+})
+
 test("captures Runtime locale changes only in new Sessions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-runtime-locale-"))
   directories.push(directory)

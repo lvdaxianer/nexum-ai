@@ -607,6 +607,10 @@ export type NexumSessionModeInput = {
   readonly mode: NexumAgentMode
 }
 
+export type NexumSessionGoalModeInput = {
+  readonly enabled: boolean
+}
+
 export type NexumSessionModelInput = {
   readonly modelID: string
 }
@@ -636,6 +640,7 @@ export type NexumSession = {
   readonly directory: string
   readonly status: NexumSessionStatus
   readonly mode: NexumAgentMode
+  readonly goalMode?: boolean
   readonly createdAt: string
   readonly updatedAt: string
   readonly promptProfile?: NexumPromptProfile

@@ -20,7 +20,7 @@ as ordered SSE frames.
 | Route group | Endpoints documented in this module |
 | --- | --- |
 | Health and discovery | Health, capabilities, model, model registry, role prompt, experimental locale |
-| Session | List/create, update/delete, mode, state, prompt, cancel, events, messages, continue |
+| Session | List/create, update/delete, mode, goal mode, state, prompt, cancel, events, messages, continue |
 | Human interaction | Permission requests, policy rules, Questions |
 | Skills | Global list, detail, register, refresh, validate, activate, unregister, remove source, and Session bindings |
 | MCP | Registration, connection control, catalogs, OAuth |
@@ -148,6 +148,7 @@ supported: create a new Session after changing the global locale.
 | `POST` | `/api/nexum/session` | Create a Session |
 | `PUT` | `/api/nexum/session/{sessionID}` | Rename/update a Session |
 | `PUT` | `/api/nexum/session/{sessionID}/mode` | Switch between Plan and Build Agent modes |
+| `PUT` | `/api/nexum/session/{sessionID}/goal-mode` | Enable or disable automatic approval of ask-only permissions |
 | `DELETE` | `/api/nexum/session/{sessionID}` | Delete Session history and runtime records |
 | `GET` | `/api/nexum/session/{sessionID}/state` | Read status, pending interactions, and event cursor |
 | `GET` | `/api/nexum/session/{sessionID}/skills` | List this Session's Skill bindings |
@@ -254,6 +255,74 @@ Example error (`409 Conflict`):
   "meta": { "protocolVersion": "nexum.runtime.v1", "traceId": "trace_mode_002" }
 }
 ```
+
+### Switch Goal mode
+
+Goal mode is a per-Session convenience setting. When enabled, permissions whose
+policy result is `ask` are automatically allowed for the current Session, so
+the main Agent and inherited subagents do not block on confirmation prompts.
+Explicit policy `deny`, Plan-mode restrictions, and Host/Sandbox security
+checks still apply. The setting is persisted with the Session, inherited by
+new child Sessions, and defaults to `false` for new Sessions.
+
+#### Method and URL
+
+```http
+PUT /api/nexum/session/{sessionID}/goal-mode
+Content-Type: application/json
+Accept: application/json
+
+{ "enabled": true }
+```
+
+| Parameter | Location | Type | Required | Values / constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `{sessionID}` | path | string | yes | URL-encoded Session ID | Target Session |
+| `enabled` | JSON body | boolean | yes | `true` or `false` | Whether to enable Goal mode |
+
+Request headers: `Content-Type: application/json` is required for a JSON body;
+`Accept` is optional. Request cookies are not applicable. No idempotency key is
+used; setting the already active value is idempotent.
+
+```bash
+curl --request PUT 'http://127.0.0.1:4097/api/nexum/session/<SESSION_ID>/goal-mode' \
+  --header 'Content-Type: application/json' \
+  --header 'Accept: application/json' \
+  --data '{"enabled":true}'
+```
+
+Successful response (`200 OK`) returns the updated Session, including its
+`goalMode` boolean:
+
+```json
+{
+  "data": {
+    "id": "session_01",
+    "name": "My Agent",
+    "directory": "/workspace/demo",
+    "status": "idle",
+    "mode": "build",
+    "goalMode": true,
+    "createdAt": "2026-11-27T08:00:00.000Z",
+    "updatedAt": "2026-11-27T08:02:00.000Z"
+  },
+  "meta": {
+    "protocolVersion": "nexum.runtime.v1",
+    "traceId": "trace_goal_mode_001"
+  }
+}
+```
+
+The response headers include `Content-Type: application/json` and `x-trace-id`;
+response cookies are not applicable. The `goalMode` field is returned by
+create, list, update, and state responses as well.
+
+| HTTP status | `errorCode` | Meaning and caller action |
+| --- | --- | --- |
+| `400` | `NEXUM_INVALID_REQUEST` | Body is missing or `enabled` is not boolean; correct the request. |
+| `404` | `NEXUM_SESSION_NOT_FOUND` | Session does not exist; refresh the Session list. |
+| `405` | `NEXUM_METHOD_NOT_ALLOWED` | Use `PUT` to update Goal mode. |
+| `500` | `NEXUM_SESSION_GOAL_MODE_UPDATE_FAILED` | Server-side update failure; retain the current UI value and report the `traceId`. |
 
 ### List, switch, and restore
 

@@ -30,6 +30,7 @@ import {
   type NexumSessionCreateInput,
   type NexumSessionContinueInput,
   type NexumSessionModeInput,
+  type NexumSessionGoalModeInput,
   type NexumSessionModelInput,
   type NexumSessionDeleteResult,
   type NexumExecutionRecovery,
@@ -107,6 +108,7 @@ export type {
   NexumSessionCreateInput,
   NexumSessionContinueInput,
   NexumSessionModeInput,
+  NexumSessionGoalModeInput,
   NexumSessionModelInput,
   NexumSessionDeleteResult,
   NexumSessionForkInput,
@@ -351,6 +353,11 @@ export const Nexum = {
               request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/mode`, {
                 method: "PUT",
                 body: JSON.stringify({ mode: input.mode }),
+              }),
+            setGoalMode: (input: { readonly sessionID: string } & NexumSessionGoalModeInput) =>
+              request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/goal-mode`, {
+                method: "PUT",
+                body: JSON.stringify({ enabled: input.enabled }),
               }),
             model: (input: { readonly sessionID: string } & NexumSessionModelInput) =>
               request<NexumSession>(`/session/${encodeURIComponent(input.sessionID)}/model`, {

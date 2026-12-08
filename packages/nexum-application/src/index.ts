@@ -275,6 +275,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
   const permission = options.permissionBroker ?? createNexumPermissionBroker({
     ...(interactionStore ? { interactionStore } : {}),
     policyStore: permissionPolicyStore,
+    isGoalMode: async (sessionID) => (await sessions.get(sessionID))?.goalMode === true,
   })
   const question = options.questionPort ?? createNexumQuestionPort({ ...(interactionStore ? { interactionStore } : {}) })
   const skills = options.skillRegistry ?? createNexumSkillRegistry({

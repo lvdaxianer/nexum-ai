@@ -284,6 +284,37 @@ test("exposes and updates the Session Agent mode", async () => {
   expect(((await busy.json()) as { errorCode: string }).errorCode).toBe("NEXUM_SESSION_RUN_CONFLICT")
 })
 
+test("exposes and updates Session goal mode through Protocol", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-goal-mode-"))
+  directories.push(directory)
+  const sessionService = createNexumSessionService()
+  const session = await sessionService.create({ directory })
+  const server = await startNexumServer({ port: 0, sessionService })
+  servers.push(server)
+
+  const listed = await fetch(new URL("/api/nexum/session", server.url))
+  const listedBody = (await listed.json()) as { data: readonly [{ id: string; goalMode?: boolean }] }
+  expect(listedBody.data[0]).toMatchObject({ id: session.sessionID, goalMode: false })
+
+  const changed = await fetch(new URL(`/api/nexum/session/${session.sessionID}/goal-mode`, server.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: true }),
+  })
+  const changedBody = (await changed.json()) as { data: { goalMode?: boolean } }
+  expect(changed.status).toBe(200)
+  expect(changedBody.data.goalMode).toBe(true)
+  await expect(sessionService.get(session.sessionID)).resolves.toMatchObject({ goalMode: true })
+
+  const invalid = await fetch(new URL(`/api/nexum/session/${session.sessionID}/goal-mode`, server.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: "yes" }),
+  })
+  expect(invalid.status).toBe(400)
+  expect(((await invalid.json()) as { errorCode: string }).errorCode).toBe("NEXUM_INVALID_REQUEST")
+})
+
 test("emits SSE event and id fields and replays after Last-Event-ID", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-events-"))
   directories.push(directory)
