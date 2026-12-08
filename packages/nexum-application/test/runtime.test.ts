@@ -19,7 +19,7 @@ import {
   createNexumModelConfigStore,
 } from "@nexum/persistence-memory"
 import { createHttpMcpAdapter, createLocalHostAdapter, createOpenAICompatibleModelPort } from "../../nexum-integrations/src/index.ts"
-import { createNexumSessionService, normalizeNexumToolRequest, type McpConnection, type McpServerConfigStore, type ModelPort, type NexumCodingLoop } from "@nexum/core"
+import { createNexumSessionService, NexumModelError, NexumRunError, normalizeNexumToolRequest, type McpConnection, type McpServerConfigStore, type ModelPort, type NexumCodingLoop } from "@nexum/core"
 
 const directories: string[] = []
 
@@ -79,6 +79,65 @@ test("keeps the parent Coding Loop alive while it orchestrates a child", async (
   await expect(runtime.prompt({ sessionID: parent.sessionID, text: "开始编排" })).resolves.toMatchObject({ status: "completed" })
   const [child] = await runtime.subagentCoordinator.list(parent.sessionID)
   expect(child).toMatchObject({ status: "completed", activityState: "closed", result: { summary: "子任务完成" } })
+  await runtime.close()
+})
+
+test("does not close active children when the parent run times out", async () => {
+  let parentSessionID = ""
+  let childCancelled = false
+  let runtime: ReturnType<typeof createEmbeddedRuntime>
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await runtime.sessions.setStatus(input.sessionID, "running")
+      if (input.sessionID === parentSessionID) {
+        await runtime.subagentCoordinator.spawn({ parentSessionID, name: "worker", text: "执行子任务", mode: "one_shot" })
+        throw new NexumRunError("timeout", "Coding Loop 运行超时")
+      }
+      while (!childCancelled) await new Promise((resolve) => setTimeout(resolve, 1))
+      return runtime.sessions.setStatus(input.sessionID, "cancelled")
+    },
+    async cancel(sessionID) {
+      childCancelled = true
+      return runtime.sessions.setStatus(sessionID, "cancelled")
+    },
+  }
+  runtime = createEmbeddedRuntime({ codingLoop: loop })
+  const parent = await runtime.sessions.create({ directory: "/tmp" })
+  parentSessionID = parent.sessionID
+
+  await expect(runtime.prompt({ sessionID: parent.sessionID, text: "开始" })).rejects.toMatchObject({ code: "timeout" })
+  await expect(runtime.subagentCoordinator.list(parent.sessionID)).resolves.toMatchObject([{ status: "running" }])
+  await runtime.subagentCoordinator.closeChildren(parent.sessionID, "parent_cancelled")
+  await runtime.close()
+})
+
+test("closes active children when the model request times out", async () => {
+  let parentSessionID = ""
+  let childCancelled = false
+  let runtime: ReturnType<typeof createEmbeddedRuntime>
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await runtime.sessions.setStatus(input.sessionID, "running")
+      if (input.sessionID === parentSessionID) {
+        await runtime.subagentCoordinator.spawn({ parentSessionID, name: "worker", text: "执行子任务", mode: "one_shot" })
+        throw new NexumModelError("timeout", "模型响应超时")
+      }
+      while (!childCancelled) await new Promise((resolve) => setTimeout(resolve, 1))
+      return runtime.sessions.setStatus(input.sessionID, "cancelled")
+    },
+    async cancel(sessionID) {
+      childCancelled = true
+      return runtime.sessions.setStatus(sessionID, "cancelled")
+    },
+  }
+  runtime = createEmbeddedRuntime({ codingLoop: loop })
+  const parent = await runtime.sessions.create({ directory: "/tmp" })
+  parentSessionID = parent.sessionID
+
+  await expect(runtime.prompt({ sessionID: parent.sessionID, text: "开始" })).rejects.toMatchObject({ code: "timeout" })
+  await expect(runtime.subagentCoordinator.list(parent.sessionID)).resolves.toMatchObject([
+    { status: "cancelled", activityState: "closed", failureCode: "parent_failed" },
+  ])
   await runtime.close()
 })
 

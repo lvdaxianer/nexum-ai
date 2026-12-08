@@ -106,7 +106,7 @@ export interface NexumSubagentEntry {
     readonly status: NexumSubagentSettlementStatus
     readonly deliveredAt?: string
     readonly continuationID?: string
-    readonly continuationStatus?: "pending" | "started" | "completed"
+    readonly continuationStatus?: "pending" | "started" | "completed" | "blocked"
   }
   /** 已结算的最终结果快照；与 child 实时事件流分离，重复读取不会重新执行 child。 */
   readonly result?: NexumSubagentResult

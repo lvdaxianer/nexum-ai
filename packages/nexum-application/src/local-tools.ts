@@ -100,7 +100,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
     "edit",
     "shell",
     ...(options.skillRegistry ? ["skill_registry" as const] : []),
-    ...(options.subagent ? ["subagent" as const, "subagent_fork" as const, "subagent_collect" as const] : []),
+    ...(options.subagent ? ["subagent" as const, "subagent_fork" as const] : []),
   ]
   const builtinDefinitions: readonly ModelToolDefinition[] = [
     {
@@ -150,7 +150,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
       },
     },
     ...(options.skillRegistry ? [skillRegistryDefinition] : []),
-    ...(options.subagent ? [subagentDefinition, subagentForkDefinition, subagentCollectDefinition] : []),
+    ...(options.subagent ? [subagentDefinition, subagentForkDefinition] : []),
   ]
   const definitions: ModelToolDefinition[] = [...builtinDefinitions]
   const mcpBindings = new Map<string, { serverID: string; toolName: string }>()
@@ -310,25 +310,14 @@ const subagentParameters = {
 
 const subagentDefinition: ModelToolDefinition = {
   name: "subagent",
-  description: "启动一个独立的本地子代理处理任务，并立即返回 activation receipt。child 完成后通常会自动把安全结算摘要通知父 Agent；仅在通知缺失或需要完整结果时调用 subagent_collect",
+  description: "启动一个独立的本地子代理处理任务，并立即返回 activation receipt。Runtime 会自动推送安全结算摘要；只剩等待时请结束当前回合，不要轮询或调用 collect",
   parameters: subagentParameters,
 }
 
 const subagentForkDefinition: ModelToolDefinition = {
   name: "subagent_fork",
-  description: "从当前 Session 历史创建一个独立子代理并立即返回 activation receipt。child 完成后通常会自动通知父 Agent；仅在通知缺失或需要完整结果时调用 subagent_collect",
+  description: "从当前 Session 历史创建一个独立子代理并立即返回 activation receipt。Runtime 会自动推送安全结算摘要；只剩等待时请结束当前回合，不要轮询或调用 collect",
   parameters: subagentParameters,
-}
-
-const subagentCollectDefinition: ModelToolDefinition = {
-  name: "subagent_collect",
-  description: "读取子代理的持久化最终结果；这是自动结算通知缺失、断线恢复或需要完整结果时的兜底查询。设置等待时，运行中的 child 会等待到完成、失败或取消",
-  parameters: {
-    type: "object",
-    properties: { childSessionID: { type: "string", description: "要收集结果的 child Session ID" } },
-    required: ["childSessionID"],
-    additionalProperties: false,
-  },
 }
 
 function executeSubagentTool(

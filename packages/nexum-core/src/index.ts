@@ -1418,22 +1418,31 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                     (error instanceof NexumCancellationError ||
                       runState.cancelled ||
                       runState.controller.signal.aborted)
-                  await publish("tool.result", {
-                    toolCallID,
-                    ok: false,
-                    errorCode: timedOut ? "timeout" : cancelled ? "cancelled" : "tool_failed",
-                    status: timedOut ? "timeout" : cancelled ? "cancelled" : "failed",
-                    output: cancelled ? "工具执行已取消" : timedOut ? "工具执行超时" : safeErrorMessage(error),
-                  })
-                  if (contextualLifecycle) {
-                    await publish("tool.completed", {
+                  if (timedOut) {
+                    result = {
+                      ok: false,
+                      output: "工具执行超时，执行结果未知；请决定是否继续",
+                      errorCode: "timeout",
+                      status: "timeout",
+                    }
+                  } else {
+                    await publish("tool.result", {
                       toolCallID,
                       ok: false,
-                      errorCode: timedOut ? "timeout" : cancelled ? "cancelled" : "tool_failed",
-                      status: timedOut ? "timeout" : cancelled ? "cancelled" : "failed",
+                      errorCode: cancelled ? "cancelled" : "tool_failed",
+                      status: cancelled ? "cancelled" : "failed",
+                      output: cancelled ? "工具执行已取消" : safeErrorMessage(error),
                     })
+                    if (contextualLifecycle) {
+                      await publish("tool.completed", {
+                        toolCallID,
+                        ok: false,
+                        errorCode: cancelled ? "cancelled" : "tool_failed",
+                        status: cancelled ? "cancelled" : "failed",
+                      })
+                    }
+                    throw error
                   }
-                  throw error
                 } finally {
                   runState.controller.signal.removeEventListener("abort", abortTool)
                 }
@@ -1455,7 +1464,6 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                   })
                 }
                 appendCanonical([{ role: "tool", toolCallID, content: result.output }])
-                if (result.status === "timeout") throw new NexumRunError("timeout", "工具执行超时", input.sessionID)
                 if (result.status === "cancelled") throw new NexumCancellationError()
               }
               await persist()

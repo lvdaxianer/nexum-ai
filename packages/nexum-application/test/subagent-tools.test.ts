@@ -62,9 +62,11 @@ test("registers subagent tools and returns an async-safe activation receipt", as
     recover: async () => [],
   }
   const registry = createNexumToolRegistry({ sessions, subagent: coordinator })
-  expect(registry.names).toEqual(expect.arrayContaining(["subagent", "subagent_fork", "subagent_collect"]))
+  expect(registry.names).toEqual(expect.arrayContaining(["subagent", "subagent_fork"]))
+  expect(registry.names).not.toContain("subagent_collect")
   expect(registry.definitions.find((definition) => definition.name === "subagent")?.description).toContain("自动")
-  expect(registry.definitions.find((definition) => definition.name === "subagent_collect")?.description).toContain("兜底")
+  expect(registry.definitions.find((definition) => definition.name === "subagent")?.description).toContain("结束当前回合")
+  expect(registry.definitions.find((definition) => definition.name === "subagent_collect")).toBeUndefined()
   const result = await registry.port.execute({
     sessionID: parent.sessionID,
     toolName: "subagent_fork",
