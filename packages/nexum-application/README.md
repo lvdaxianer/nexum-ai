@@ -36,6 +36,18 @@ activation receipt；子代理目录、父子关系、并发限制、幂等键�
 Core 负责，子代理自己的事件仍写入 child Session，而父 Session 只接收安全的
 `subagent.*` summary event。
 
+从用户视角看，Subagent 通过主 Agent 的自然语言委派使用。用户可以直接说
+“请启动一个前端子代理，负责实现登录页面并补充测试”；模型在看到已注册的
+`subagent` Tool 后会生成 `name` 和 `text` 参数并请求 Application 激活子代理。
+如果任务需要当前 Session 的历史上下文，用户可以说“基于当前会话 fork 一个
+质量检查子代理”，主 Agent 会选择 `subagent_fork`。Application 负责工具参数
+校验，Core 负责父子关系、并发、取消和恢复；这不是固定关键词匹配，也不需要
+`@subagent` 语法。
+
+子代理完成后，用户可以在 ChatSurface 的消息流和右侧列表观察状态，并点击条目
+查看 child Session 的完整只读交互过程。详情窗口不提供输入框；后续要求仍然
+通过父 Session 的自然语言请求发送。
+
 `createLocalRuntime`、`createSqliteRuntime` 和 `createPostgresRuntime` 使用对应
 Persistence 的子代理 Store。启动时 Application 会异步扫描 `starting`/`running`
 条目并执行有限次数恢复；不可继续或超过尝试次数的条目会变成 `inactive`，不会

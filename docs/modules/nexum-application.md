@@ -92,6 +92,15 @@ its own Session history and event stream. The parent receives only safe
 `subagent.*` summary events, so a ChatSurface never copies the child transcript
 into the parent conversation.
 
+From the user's perspective, the main Agent can delegate through ordinary
+natural language, such as “Start a subagent to implement the login page and
+add tests.” The model chooses `subagent` or `subagent_fork` through Tool
+Calling after Application exposes the definitions; Application validates the
+tool input and Core runs the child. This is not a fixed keyword matcher and
+`@subagent` is not a special mention. If the Subagent Runtime is not
+configured, the tools are not exposed and natural language alone cannot create
+a child.
+
 File, SQLite, and PostgreSQL runtime creators wire their corresponding
 Persistence subagent store. Startup recovery scans `starting` and `running`
 entries asynchronously and retries only within the configured recovery budget.

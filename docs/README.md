@@ -43,6 +43,7 @@ with [Nexum composition examples](examples/README.md):
 | --- | --- | --- |
 | Create, list, and recover Sessions | [Session](capabilities/session.md) | create, list, state, Prompt, history, continue, cancel, and delete |
 | Observe a run | [Events and SSE](capabilities/events.md) | event types, sequence cursors, replay, reconnect, and terminal states |
+| Use Subagents | [Subagent guide](../README.md#use-subagents) | natural-language delegation, independent/fork children, and live transcripts |
 | Configure a role and model | [Model / Runtime](capabilities/model-runtime.md) | model settings, role prompts, composition, and probing |
 | Handle tool authorization | [Permission](ui/permission.md) | pending requests, policies, and user decisions |
 | Handle Agent Questions | [Question](ui/question.md) | structured questions, answers, cancellation, and errors |

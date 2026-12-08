@@ -247,6 +247,39 @@ export function AgentPanel(props: { sessionID: string; serverUrl: string }) {
 [Session 会话能力](docs/zh-CN/capabilities/session.md)和
 [Surface Adapter API](docs/zh-CN/modules/nexum-surface-adapter.md)。
 
+## 使用 Subagent 子代理
+
+Subagent 是由当前主 Agent 委派出去的独立子 Session，适合处理可以拆分、可以
+并行或需要单独上下文的工作，例如前端实现、测试补充、文档整理和代码审查。
+用户不需要学习新的命令，也不需要输入 `@subagent`；直接用自然语言告诉主 Agent
+要委派什么任务即可：
+
+```text
+请启动一个名为“前端实现”的子代理，负责实现登录页面，完成 UI、接口接入和测试。
+完成后汇报结果。
+```
+
+如果希望子代理继承当前 Session 的对话历史和任务上下文，可以明确说明：
+
+```text
+请基于当前会话上下文 fork 一个“质量检查”子代理，检查刚才的实现并补充测试。
+```
+
+主 Agent 会在 Subagent Runtime 已配置且任务适合委派时，通过模型工具调用启动子代理。
+这不是 Application 层通过固定关键词直接匹配，也不是 Skill mention；模型会调用：
+
+- `subagent`：创建一个独立子代理。
+- `subagent_fork`：复制当前 Session 历史后创建子代理。
+- `subagent_collect`：在需要时读取已完成子代理的持久化最终结果。
+
+启动后，主聊天消息流会出现任务 receipt，右侧会显示多个子代理及其状态。点击某个
+子代理后，会打开只读的完整 child Session 交互过程，包括用户任务、Agent 回复、
+思考、工具调用和工具结果；这个窗口没有输入框，继续任务或补充要求仍通过主 Agent
+的自然语言请求完成。运行中的子代理如果触发权限请求，用户可以在详情窗口中处理。
+
+如果宿主没有配置 Subagent Runtime，主 Agent 不会获得这些工具，右侧子代理面板也
+不会出现；仅仅发送自然语言并不能绕过 Runtime 配置或权限策略。
+
 ## 手把手构建一个完整 Agent 应用
 
 如果你是第一次使用 Nexum，建议先完成这个案例：后端使用 SQLite 保存数据，Server 提供 HTTP/SSE，前端使用 Nexum 的 Client、Surface Adapter 和 Chat Surface 展示聊天界面。
