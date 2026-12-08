@@ -750,6 +750,8 @@ export type NexumMessage =
   | {
       readonly role: "user"
       readonly content: string
+      readonly source?: "runtime"
+      readonly sourceID?: string
       readonly skills?: readonly NexumSkillReference[]
       readonly attachments?: readonly NexumAttachmentSummary[]
     }

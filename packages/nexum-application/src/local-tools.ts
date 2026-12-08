@@ -310,19 +310,19 @@ const subagentParameters = {
 
 const subagentDefinition: ModelToolDefinition = {
   name: "subagent",
-  description: "启动一个独立的本地子代理处理任务，并立即返回 activation receipt",
+  description: "启动一个独立的本地子代理处理任务，并立即返回 activation receipt。child 完成后通常会自动把安全结算摘要通知父 Agent；仅在通知缺失或需要完整结果时调用 subagent_collect",
   parameters: subagentParameters,
 }
 
 const subagentForkDefinition: ModelToolDefinition = {
   name: "subagent_fork",
-  description: "从当前 Session 历史创建一个独立子代理并立即返回 activation receipt",
+  description: "从当前 Session 历史创建一个独立子代理并立即返回 activation receipt。child 完成后通常会自动通知父 Agent；仅在通知缺失或需要完整结果时调用 subagent_collect",
   parameters: subagentParameters,
 }
 
 const subagentCollectDefinition: ModelToolDefinition = {
   name: "subagent_collect",
-  description: "读取已完成子代理的持久化最终结果；不会把子代理实时事件或完整上下文注入当前 Session",
+  description: "读取子代理的持久化最终结果；这是自动结算通知缺失、断线恢复或需要完整结果时的兜底查询。设置等待时，运行中的 child 会等待到完成、失败或取消",
   parameters: {
     type: "object",
     properties: { childSessionID: { type: "string", description: "要收集结果的 child Session ID" } },

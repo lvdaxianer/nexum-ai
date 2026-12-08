@@ -6,6 +6,8 @@ import type { ModelMessage } from "./index.js"
 export interface MessageStore {
   readonly load: (sessionID: string) => Promise<readonly ModelMessage[]>
   readonly save: (sessionID: string, messages: readonly ModelMessage[]) => Promise<void>
+  /** 原子追加一条 canonical 消息；返回 false 表示同一 sourceID 已存在。 */
+  readonly append?: (sessionID: string, message: ModelMessage) => Promise<boolean>
   readonly delete: (sessionID: string) => Promise<void>
 }
 

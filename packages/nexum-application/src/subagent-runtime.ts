@@ -3,6 +3,7 @@
 import {
   createNexumSubagentCoordinator,
   NexumRunError,
+  NexumSessionError,
   type EventSink,
   type MessageStore,
   type NexumCodingLoop,
@@ -48,10 +49,16 @@ export function createNexumSubagentRuntime(options: NexumSubagentRuntimeOptions)
         const canContinue = options.codingLoop().canContinue
         return canContinue ? canContinue(sessionID) : false
       },
-      continue: async (sessionID) => {
-        const continuation = options.codingLoop().continue
-        if (!continuation) throw new NexumRunError("not_continuable", "子代理没有可继续的历史", sessionID)
-        return continuation(sessionID)
+      continue: async (sessionID, context) => {
+        const codingLoop = options.codingLoop()
+        if (codingLoop.continueStart) {
+          const started = await codingLoop.continueStart(sessionID, context)
+          if (started.accepted) return started.promise
+          if (started.reason === "not_continuable") throw new NexumRunError("not_continuable", "子代理没有可继续的历史", sessionID)
+          throw new NexumSessionError("session_busy", "Session 当前正在运行", sessionID)
+        }
+        if (!codingLoop.continue) throw new NexumRunError("not_continuable", "子代理没有可继续的历史", sessionID)
+        return codingLoop.continue(sessionID)
       },
     },
   })

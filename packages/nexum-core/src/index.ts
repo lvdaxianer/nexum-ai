@@ -156,6 +156,9 @@ export type ModelMessage =
   | {
       readonly role: "user"
       readonly content: string
+      /** Runtime 生成消息的稳定来源；普通用户消息不设置。 */
+      readonly source?: "runtime"
+      readonly sourceID?: string
       readonly skills?: readonly NexumSkillReference[]
       /**
        * 兼容直接调用 ModelPort 的旧输入；Coding Loop 不会写入此字段。
@@ -867,6 +870,10 @@ export interface NexumCodingLoopOptions {
   readonly toolTimeoutMs?: number
   /** 一次 Coding Loop 运行的总最大毫秒数；0 或省略表示不启用该边界。 */
   readonly runTimeoutMs?: number
+  /** 父 Agent 进入子代理编排态后暂缓总超时，由子代理协调器负责收敛 child。 */
+  readonly shouldDeferRunTimeout?: (sessionID: string) => boolean | Promise<boolean>
+  /** 由工具自身生命周期负责收敛的长任务工具，不使用通用工具超时。 */
+  readonly isLongRunningTool?: (request: ToolRequest) => boolean
   /** 模型无增量输出时仍向交互层发送思考心跳；设为 0 可关闭。 */
   readonly thinkingHeartbeatMs?: number
   readonly maxOutputContinuations?: number
@@ -1000,16 +1007,23 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     const contextualLifecycle = Object.keys(context).length > 0
     const publish = async (type: string, data?: Record<string, unknown>) => {
       eventCount += 1
+      const event = {
+        eventID: crypto.randomUUID(),
+        runID,
+        sessionID: input.sessionID,
+        type,
+        occurredAt: new Date().toISOString(),
+        ...context,
+        data,
+      }
+      if (options.events.append) {
+        await options.events.append(event)
+        return
+      }
       if (options.events.nextSequence) {
         await options.events.publish({
-          eventID: crypto.randomUUID(),
-          runID,
-          sessionID: input.sessionID,
-          type,
+          ...event,
           sequence: await options.events.nextSequence(input.sessionID),
-          occurredAt: new Date().toISOString(),
-          ...context,
-          data,
         })
         return
       }
@@ -1017,14 +1031,8 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       const sequence = (sessionSequences.get(input.sessionID) ?? 0) + 1
       sessionSequences.set(input.sessionID, sequence)
       await options.events.publish({
-        eventID: crypto.randomUUID(),
-        runID,
-        sessionID: input.sessionID,
-        type,
+        ...event,
         sequence,
-        occurredAt: new Date().toISOString(),
-        ...context,
-        data,
       })
     }
     const publishSettled = async (
@@ -1386,6 +1394,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                 let result: ToolResult
                 try {
                   let resetToolTimeout = () => {}
+                  const requestToolTimeoutMs = options.isLongRunningTool?.(request) ? undefined : toolTimeoutMs
                   const toolPromise = options.tool.execute({
                     ...request,
                     signal: toolController.signal,
@@ -1397,7 +1406,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                   result = await waitForAbortable(
                     toolPromise,
                     runState.controller.signal,
-                    toolTimeoutMs,
+                    requestToolTimeoutMs,
                     new NexumRunError("timeout", "工具执行超时", input.sessionID),
                     abortTool,
                     (reset) => { resetToolTimeout = reset },
@@ -1567,20 +1576,31 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       timedOut: false,
       executionID,
     }
+    activeRuns.set(input.sessionID, runState)
     const timeoutMs = normalizeTimeout(options.runTimeoutMs)
     if (timeoutMs !== undefined) {
       const scheduleTimeout = () => {
-        if (runState.timedOut || runState.cancelled) return
+        if (runState.timedOut || runState.cancelled || activeRuns.get(input.sessionID) !== runState) return
         if (runState.timeoutTimer) clearTimeout(runState.timeoutTimer)
         runState.timeoutTimer = setTimeout(() => {
-          runState.timedOut = true
-          runState.controller.abort()
+          void (async () => {
+            if (runState.timedOut || runState.cancelled || activeRuns.get(input.sessionID) !== runState) return
+            if (await options.shouldDeferRunTimeout?.(input.sessionID)) {
+              scheduleTimeout()
+              return
+            }
+            runState.timedOut = true
+            runState.controller.abort()
+          })().catch(() => {
+            if (runState.timedOut || runState.cancelled || activeRuns.get(input.sessionID) !== runState) return
+            runState.timedOut = true
+            runState.controller.abort()
+          })
         }, timeoutMs)
       }
       runState.refreshTimeout = scheduleTimeout
       scheduleTimeout()
     }
-    activeRuns.set(input.sessionID, runState)
     const requiresPreparation =
       "mode" in input ? false : options.promptPreparer !== undefined || (input.attachments?.length ?? 0) > 0
     let sessionAdmission: Promise<SessionRecord> | undefined
@@ -1820,6 +1840,8 @@ function sanitizeCanonicalMessage(message: ModelMessage): ModelMessage {
   return {
     role: "user",
     content: message.content,
+    ...(message.source ? { source: message.source } : {}),
+    ...(message.sourceID ? { sourceID: message.sourceID } : {}),
     ...(message.skills ? { skills: message.skills } : {}),
     attachmentSummaries: message.attachmentSummaries ?? message.attachments.map((attachment) => ({
       name: attachment.name,
@@ -2365,9 +2387,14 @@ export interface RuntimeEvent {
   readonly data?: Record<string, unknown>
 }
 
+/** 不包含序号的运行事件输入，由事件 Hub 在串行边界内补齐序号。 */
+export type RuntimeEventInput = Omit<RuntimeEvent, "sequence">
+
 /** 运行事件端口。 */
 export interface EventSink {
   readonly publish: (event: RuntimeEvent) => Promise<void>
+  /** 原子追加事件，并由拥有持久化边界的实现分配序号。 */
+  readonly append?: (event: RuntimeEventInput) => Promise<RuntimeEvent>
   /**
    * 可选能力：返回该 Session 已发布的最后序号。
    *

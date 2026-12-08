@@ -32,6 +32,14 @@ test("ChatSurface projects canonical history into user, assistant, reasoning and
   ])
 })
 
+test("ChatSurface renders runtime settlement as a status item instead of a user bubble", () => {
+  const items = historyItemsFromMessages([
+    { index: 1, message: { role: "user", source: "runtime", sourceID: "runtime:subagent-settlement:r1", content: "子代理已完成" } },
+  ])
+
+  expect(items[0]).toMatchObject({ kind: "status", title: "子代理结算", content: "子代理已完成" })
+})
+
 test("ChatSurface batches same-frame updates in arrival order", () => {
   const callbacks = new Map<number, () => void>()
   let nextID = 0
@@ -249,6 +257,16 @@ test("ChatSurface settles streamed items when a run completes", () => {
   expect(settled.find((item) => item.kind === "assistant")?.status).toBe("completed")
   expect(settled.some((item) => item.status === "running" || item.status === "streaming")).toBe(false)
   expect(settled.some((item) => item.kind === "subagent")).toBe(false)
+})
+
+test("ChatSurface does not duplicate a replayed Session terminal event", () => {
+  const terminal = event("session.completed", {}, 4)
+  const once = projectChatEvent([], terminal)
+  const twice = projectChatEvent(once, terminal)
+
+  expect(once).toHaveLength(1)
+  expect(twice).toHaveLength(1)
+  expect(twice[0]).toMatchObject({ id: "session:run_001:completed", status: "completed" })
 })
 
 test("ChatSurface removes the optimistic thinking placeholder when a run completes", () => {

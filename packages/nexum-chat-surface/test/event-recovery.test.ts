@@ -35,7 +35,7 @@ test("rebuilds ChatSurface messages and interaction state from a completed snaps
 
   expect(snapshot.status).toBe("completed")
   expect(snapshot.canCancel).toBe(false)
-  expect(snapshot.lastSequence).toBe(80)
+  expect(snapshot.lastSequence).toBe(111)
   expect(snapshot.items.some((item) => item.thinking)).toBe(false)
   expect(snapshot.items.map((item) => item.content)).toEqual(["请完成任务", "任务已完成"])
 })
@@ -68,6 +68,42 @@ test("rebuilds pending permissions and questions from the recovered state", () =
   expect(snapshot.items.map((item) => item.id)).toEqual(["permission:permission_001", "question:question_001"])
 })
 
+test("gap recovery restores a hidden child settlement from canonical history and terminal state", () => {
+  const snapshot = rebuildChatSnapshot({
+    state: {
+      session: {
+        id: "session_001",
+        name: "测试",
+        directory: "/tmp/nexum",
+        status: "completed",
+        mode: "build",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:02.000Z",
+      },
+      canContinue: false,
+      canCancel: false,
+      pendingPermissions: [],
+      pendingQuestions: [],
+      lastSequence: 120,
+    },
+    history: {
+      messages: [
+        { index: 1, message: { role: "user", source: "runtime", sourceID: "runtime:subagent-settlement:result_001", content: "子代理已完成：检查代码" } },
+      ],
+      total: 1,
+      hasMore: false,
+      snapshotID: "snapshot_120",
+      lastSequence: 118,
+    },
+    locale: "zh-CN",
+  })
+
+  expect(snapshot.status).toBe("completed")
+  expect(snapshot.lastSequence).toBe(120)
+  expect(snapshot.items).toHaveLength(1)
+  expect(snapshot.items[0]).toMatchObject({ kind: "status", title: "子代理结算", status: "completed" })
+})
+
 test("allows one active event connection and one pending reconnect", async () => {
   const coordinator = createEventConnectionCoordinator()
 
@@ -96,5 +132,7 @@ test("keeps the business status when event-gap recovery fails", async () => {
   const source = await Bun.file(new URL("../src/chat-surface.tsx", import.meta.url)).text()
 
   expect(source).not.toContain('if (isEventGapError(error)) {\n          setStatus("failed")')
+  expect(source).toContain('setStatus("recovering")')
+  expect(source).toContain('setNotice(copy("eventRecovering"))')
   expect(source).toContain("await loadSubagents(id, currentLifecycle, true)")
 })

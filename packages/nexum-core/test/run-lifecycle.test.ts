@@ -373,6 +373,57 @@ test("extends the overall run window when a tool reports effective activity", as
   await rm(directory, { recursive: true, force: true })
 })
 
+test("defers the overall run timeout while the parent is orchestrating children", async () => {
+  const { directory, session, sessions } = await createSession()
+  const loop = dependencies(
+    { async publish() {} },
+    {
+      async *prompt() {
+        await new Promise((resolve) => setTimeout(resolve, 35))
+        yield { type: "text", content: "父任务完成" }
+        yield { type: "completed" }
+      },
+    },
+    { sessions, runTimeoutMs: 10, shouldDeferRunTimeout: () => true, maxModelRetries: 0 },
+  )
+
+  await expect(loop.run({ sessionID: session.sessionID, text: "等待子任务" })).resolves.toMatchObject({ status: "completed" })
+  await rm(directory, { recursive: true, force: true })
+})
+
+test("does not apply the generic tool timeout to subagent collection", async () => {
+  const { directory, session, sessions } = await createSession()
+  let modelCalls = 0
+  const loop = createNexumCodingLoop({
+    model: {
+      async *prompt() {
+        modelCalls += 1
+        if (modelCalls === 1) {
+          yield { type: "tool-call", toolCallID: "call_collect", toolName: "subagent_collect", toolInput: {} }
+          return
+        }
+        yield { type: "text", content: "子任务完成" }
+        yield { type: "completed" }
+      },
+    },
+    tool: {
+      async execute() {
+        await new Promise((resolve) => setTimeout(resolve, 35))
+        return { ok: true, output: "结果" }
+      },
+    },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    toolTimeoutMs: 10,
+    isLongRunningTool: (request) => request.toolName === "subagent_collect",
+    maxModelRetries: 0,
+  })
+
+  await expect(loop.run({ sessionID: session.sessionID, text: "收集子任务" })).resolves.toMatchObject({ status: "completed" })
+  await rm(directory, { recursive: true, force: true })
+})
+
 test("cancels retry backoff without starting another model attempt", async () => {
   const { directory, session, sessions } = await createSession()
   let attempts = 0

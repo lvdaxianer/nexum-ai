@@ -36,6 +36,9 @@ export type NexumSubagentParentTerminalReason =
   | "parent_timeout"
   | "parent_failed"
 
+/** 子代理结算通知的持久化投递状态。 */
+export type NexumSubagentSettlementStatus = "pending" | "delivered"
+
 /** 子代理领域错误码。 */
 export type NexumSubagentErrorCode =
   | "invalid_prompt"
@@ -97,6 +100,14 @@ export interface NexumSubagentEntry {
   readonly lastEventAt?: string
   readonly activityState?: NexumSubagentActivityState
   readonly closedAt?: string
+  /** 父 Session 的自动结算通知；旧目录项缺失时按 pending 兼容。 */
+  readonly settlement?: {
+    readonly notificationID: string
+    readonly status: NexumSubagentSettlementStatus
+    readonly deliveredAt?: string
+    readonly continuationID?: string
+    readonly continuationStatus?: "pending" | "started" | "completed"
+  }
   /** 已结算的最终结果快照；与 child 实时事件流分离，重复读取不会重新执行 child。 */
   readonly result?: NexumSubagentResult
 }
@@ -205,10 +216,14 @@ export interface NexumSubagentCoordinator {
   readonly fork: (input: NexumSubagentStartInput) => Promise<NexumSubagentActivationReceipt>
   readonly prompt: (input: NexumSubagentStartInput & { readonly childSessionID: string }) => Promise<NexumSubagentActivationReceipt>
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
+  /** 父 Agent 已进入子代理编排态；父总超时在该阶段由上层暂缓。 */
+  readonly isOrchestrating: (parentSessionID: string) => Promise<boolean>
   readonly get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined>
   readonly cancel: (childSessionID: string) => Promise<NexumSubagentEntry>
   /** 父 Session 进入终态前取消并关闭仍在运行的直接子代理。 */
   readonly closeChildren: (parentSessionID: string, reason?: NexumSubagentParentTerminalReason) => Promise<void>
+  /** 父 Session 到达安全边界后补投递 pending settlement。 */
+  readonly flushSettlements: (parentSessionID: string) => Promise<void>
   /** 父代理作用域内幂等关闭 child 运行实例，不删除持久化历史。 */
   readonly close?: (input: { readonly parentSessionID: string; readonly childSessionID: string }) => Promise<NexumSubagentCloseReceipt>
   readonly collect: (input: {

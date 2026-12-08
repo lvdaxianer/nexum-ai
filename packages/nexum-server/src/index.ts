@@ -2291,6 +2291,8 @@ function publicMessage(message: ModelMessage): NexumMessage {
     return {
       role: "user",
       content: redactNexumSensitiveValue(message.content) as string,
+      ...(message.source ? { source: message.source } : {}),
+      ...(message.sourceID ? { sourceID: message.sourceID } : {}),
       ...(message.skills ? { skills: message.skills } : {}),
       ...(attachments ? { attachments: publicAttachmentSummaries(attachments) } : {}),
     }

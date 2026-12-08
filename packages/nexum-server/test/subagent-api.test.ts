@@ -15,6 +15,7 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
   const otherParent = await sessions.create({ directory: "/tmp/nexum-server", name: "other-parent" })
   const entries = new Map<string, NexumSubagentEntry>()
   const coordinator: NexumSubagentCoordinator = {
+    isOrchestrating: async () => false,
     async list(parentSessionID) {
       return Array.from(entries.values()).filter((entry) => entry.parentSessionID === parentSessionID)
     },
@@ -41,6 +42,7 @@ test("lists, starts, prompts, and cancels subagents through experimental Protoco
       return updated
     },
     closeChildren: async () => undefined,
+    flushSettlements: async () => undefined,
     async close(input) {
       const entry = entries.get(input.childSessionID)!
       if (entry.parentSessionID !== input.parentSessionID) throw new Error("parent mismatch")
