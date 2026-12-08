@@ -468,6 +468,9 @@ export class NexumSessionError extends Error {
 /** Coding Loop 运行边界错误。 */
 export type NexumRunErrorCode = "timeout" | "cancelled" | "session_disconnected" | "transport" | "not_continuable"
 
+/** Coding Loop 终态通知原因；用于在发布父 Session 终态前收敛子代理。 */
+export type NexumCodingLoopTerminalReason = "completed" | "cancelled" | "timeout" | "failed"
+
 /** Coding Loop 运行边界错误，供 Protocol 映射稳定公共错误。 */
 export class NexumRunError extends Error {
   constructor(
@@ -869,7 +872,7 @@ export interface NexumCodingLoopOptions {
   readonly maxOutputContinuations?: number
   readonly maxRecoveryAttempts?: number
   /** 发布父 Session 终态事件前等待其直接子代理收敛。 */
-  readonly beforeTerminal?: (input: { readonly sessionID: string }) => Promise<void>
+  readonly beforeTerminal?: (input: { readonly sessionID: string; readonly reason: NexumCodingLoopTerminalReason }) => Promise<void>
 }
 
 /** 单 Agent Nexum Coding Loop。 */
@@ -1269,7 +1272,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                 }
                 appendCanonical(appendAssistantMessage([], assistantText, assistantReasoning))
                 await persist()
-                await options.beforeTerminal?.({ sessionID: input.sessionID })
+                await options.beforeTerminal?.({ sessionID: input.sessionID, reason: "completed" })
                 await publishTerminalEvents("session.completed", undefined, "completed")
                 const completed = await options.sessions.setStatus(input.sessionID, "completed")
                 await settleExecution(executionID, "completed")
@@ -1279,7 +1282,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
               if (finalizing) {
                 appendCanonical(appendAssistantMessage([], assistantText, assistantReasoning))
                 await persist()
-                await options.beforeTerminal?.({ sessionID: input.sessionID })
+                await options.beforeTerminal?.({ sessionID: input.sessionID, reason: "completed" })
                 await publishTerminalEvents("session.completed", undefined, "completed")
                 const completed = await options.sessions.setStatus(input.sessionID, "completed")
                 await settleExecution(executionID, "completed")
@@ -1477,7 +1480,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         if (continued) continue
         appendCanonical(appendAssistantMessage([], assistantText, assistantReasoning))
         await persist()
-        await options.beforeTerminal?.({ sessionID: input.sessionID })
+        await options.beforeTerminal?.({ sessionID: input.sessionID, reason: "completed" })
         await publishTerminalEvents("session.completed", undefined, "completed")
         const completed = await options.sessions.setStatus(input.sessionID, "completed")
         await settleExecution(executionID, "completed")
@@ -1496,6 +1499,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         const failureData = contextualLifecycle
           ? { failureCode, failureFingerprint: createFailureFingerprint(failureCode, "cancelled") }
           : undefined
+        await options.beforeTerminal?.({ sessionID: input.sessionID, reason: "cancelled" })
         await publishTerminalEvents("session.cancelled", failureData, "cancelled")
         const cancelled =
           current?.status === "cancelled" ? current : await options.sessions.setStatus(input.sessionID, "cancelled")
@@ -1511,6 +1515,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
               failureFingerprint: createFailureFingerprint(failureCode, "timeout"),
             }
           : { message: safeErrorMessage(error) }
+        await options.beforeTerminal?.({ sessionID: input.sessionID, reason: "timeout" })
         await publishTerminalEvents("session.failed", failureData, "timeout")
         await options.sessions.setStatus(input.sessionID, "failed")
         await settleExecution(executionID, "failed", "timeout")
@@ -1524,6 +1529,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
             failureFingerprint: createFailureFingerprint(failureCode, "failed"),
           }
         : { message: safeErrorMessage(error) }
+      await options.beforeTerminal?.({ sessionID: input.sessionID, reason: "failed" })
       await publishTerminalEvents("session.failed", failureData, "failed")
       await options.sessions.setStatus(input.sessionID, "failed")
       await settleExecution(executionID, "failed")
@@ -2555,6 +2561,7 @@ export type {
   NexumSubagentCoordinator,
   NexumSubagentActivityState,
   NexumSubagentCloseReceipt,
+  NexumSubagentParentTerminalReason,
 } from "./subagent.js"
 export { createNexumSubagentCoordinator } from "./subagent-coordinator.js"
 export type { NexumSubagentCoordinatorOptions } from "./subagent-coordinator.js"

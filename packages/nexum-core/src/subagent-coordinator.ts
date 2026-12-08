@@ -17,6 +17,7 @@ import type {
   NexumSubagentErrorCode,
   NexumSubagentRunner,
   NexumSubagentPermissionRequest,
+  NexumSubagentParentTerminalReason,
   NexumSubagentResult,
   NexumSubagentStartInput,
   NexumSubagentStore,
@@ -72,6 +73,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     readonly reject: (error: unknown) => void
   }>>()
   const closeAdmissions = new Map<string, Promise<unknown>>()
+  const parentCloseReasons = new Map<string, NexumSubagentParentTerminalReason>()
 
   options.permissions?.observe?.((request) => relayPermission(request).catch(() => undefined))
 
@@ -189,11 +191,27 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     const baselineMessageCount = await options.messageStore.load(running.childSessionID).then((messages) => messages.length, () => 0)
     const stopWatchdog = startWatchdog(running, input.executionID, input.input)
     try {
-      await options.runner.run({ sessionID: running.childSessionID, text: input.text, executionID: input.executionID, ...toContext(input.input) })
-      await finalizeEntry(running, input.executionID, "completed", undefined, baselineMessageCount, input.input)
+      const result = await options.runner.run({ sessionID: running.childSessionID, text: input.text, executionID: input.executionID, ...toContext(input.input) })
+      const parentReason = parentCloseReasons.get(running.childSessionID)
+      if (parentReason) {
+        await finalizeEntry(running, input.executionID, "cancelled", parentReason, baselineMessageCount, input.input)
+      } else if (result.status === "cancelled") {
+        await finalizeEntry(running, input.executionID, "cancelled", "cancelled", baselineMessageCount, input.input)
+      } else if (result.status === "failed") {
+        await finalizeEntry(running, input.executionID, "failed", undefined, baselineMessageCount, input.input)
+      } else {
+        await finalizeEntry(running, input.executionID, "completed", undefined, baselineMessageCount, input.input)
+      }
     } catch (error) {
-      const failureCode = childFailureCode(error)
-      await finalizeEntry(running, input.executionID, "failed", failureCode, baselineMessageCount, input.input)
+      const parentReason = parentCloseReasons.get(running.childSessionID)
+      await finalizeEntry(
+        running,
+        input.executionID,
+        parentReason ? "cancelled" : "failed",
+        parentReason ?? childFailureCode(error),
+        baselineMessageCount,
+        input.input,
+      )
     } finally {
       stopWatchdog()
     }
@@ -335,22 +353,27 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     }
   }
 
-  async function closeChildren(parentSessionID: string): Promise<void> {
+  async function closeChildren(
+    parentSessionID: string,
+    reason: NexumSubagentParentTerminalReason = "parent_completed",
+  ): Promise<void> {
     const children = await options.store.list(parentSessionID)
     await Promise.all(children.map(async (entry) => {
       const current = await options.store.get(entry.childSessionID)
       if (!current || current.closedAt) return
       if (!isNexumSubagentTerminalStatus(current.status)) {
+        if (!parentCloseReasons.has(current.childSessionID)) parentCloseReasons.set(current.childSessionID, reason)
         await options.runner.cancel(current.childSessionID).then(() => undefined, () => undefined)
         const cancelled = await options.store.get(current.childSessionID)
         if (cancelled && !isNexumSubagentTerminalStatus(cancelled.status)) {
-          await finalizeEntry(cancelled, cancelled.lastExecutionID ?? randomUUID(), "cancelled", "parent_completed", undefined, {})
+          await finalizeEntry(cancelled, cancelled.lastExecutionID ?? randomUUID(), "cancelled", reason, undefined, {})
         }
       }
       const terminal = await options.store.get(current.childSessionID)
       if (terminal && !terminal.closedAt && isNexumSubagentTerminalStatus(terminal.status)) {
         await closeSubagent({ parentSessionID, childSessionID: terminal.childSessionID }).then(() => undefined, () => undefined)
       }
+      parentCloseReasons.delete(current.childSessionID)
     }))
   }
 

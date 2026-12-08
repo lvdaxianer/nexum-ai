@@ -91,3 +91,10 @@ test("uses retryable copy for gap recovery failures", () => {
   expect(chatSurfaceText("en-US", "eventGapRecoveryFailed")).toContain("retry")
   expect(chatSurfaceText("ja-JP", "eventGapRecoveryFailed")).toContain("再試行")
 })
+
+test("keeps the business status when event-gap recovery fails", async () => {
+  const source = await Bun.file(new URL("../src/chat-surface.tsx", import.meta.url)).text()
+
+  expect(source).not.toContain('if (isEventGapError(error)) {\n          setStatus("failed")')
+  expect(source).toContain("await loadSubagents(id, currentLifecycle, true)")
+})

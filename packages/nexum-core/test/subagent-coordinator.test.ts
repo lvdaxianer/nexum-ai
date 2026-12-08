@@ -84,6 +84,39 @@ test("keeps a child timeout isolated from the parent Session", async () => {
   expect((await sessions.get(parent.sessionID))?.status).toBe("idle")
 })
 
+test("closes active children with the parent terminal reason and stays idempotent", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const store = createInMemorySubagentStore()
+  let cancelled = false
+  const coordinator = createNexumSubagentCoordinator({
+    store,
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run(input) {
+        await sessions.setStatus(input.sessionID, "running")
+        while (!cancelled) await new Promise((resolve) => setTimeout(resolve, 1))
+        return (await sessions.get(input.sessionID))!
+      },
+      async cancel(sessionID) {
+        cancelled = true
+        await sessions.setStatus(sessionID, "cancelled")
+        return (await sessions.get(sessionID))!
+      },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  await coordinator.spawn({ parentSessionID: parent.sessionID, name: "worker", text: "执行计算" })
+
+  await coordinator.closeChildren(parent.sessionID, "parent_timeout")
+  await coordinator.closeChildren(parent.sessionID, "parent_failed")
+
+  await expect(coordinator.list(parent.sessionID)).resolves.toMatchObject([
+    { status: "cancelled", activityState: "closed", failureCode: "parent_timeout" },
+  ])
+})
+
 test("relays child permissions to the parent and replies through the parent-child scope", async () => {
   const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
   const store = createInMemorySubagentStore()

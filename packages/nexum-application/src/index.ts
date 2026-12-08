@@ -13,6 +13,7 @@ import {
   normalizeMcpServerConfig,
   type EventSink,
   type NexumCodingLoop,
+  type NexumCodingLoopTerminalReason,
   type NexumInteractionStore,
   type NexumExecutionStore,
   type NexumModelConfigStore,
@@ -51,6 +52,7 @@ import {
   type NexumRuntime,
   type NexumSubagentCoordinator,
   type NexumSubagentEntry,
+  type NexumSubagentParentTerminalReason,
   type NexumSubagentStore,
   type ModelMessage,
   type ContextCompactionPort,
@@ -391,7 +393,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     runTimeoutMs: options.runTimeoutMs,
     toolTimeoutMs: options.toolTimeoutMs,
     estimateContextTokens: options.estimateContextTokens ?? estimateContextTokensByChars,
-    beforeTerminal: async (input: { readonly sessionID: string }) => subagentCoordinator.closeChildren(input.sessionID),
+    beforeTerminal: async (input: { readonly sessionID: string; readonly reason: NexumCodingLoopTerminalReason }) => subagentCoordinator.closeChildren(input.sessionID, parentTerminalReason(input.reason)),
     ...(options.contextCompaction ? { contextCompaction: options.contextCompaction } : {}),
     ...(options.compactionThreshold !== undefined ? { compactionThreshold: options.compactionThreshold } : {}),
     ...(options.compactionKeepRecent !== undefined ? { compactionKeepRecent: options.compactionKeepRecent } : {}),
@@ -478,11 +480,46 @@ function withSubagentDrain(loop: NexumCodingLoop, coordinator: NexumSubagentCoor
   return {
     ...loop,
     run: async (input) => {
-      const result = await loop.run(input)
-      await coordinator.closeChildren(input.sessionID)
+      try {
+        const result = await loop.run(input)
+        const reason = result.status === "cancelled"
+          ? "parent_cancelled"
+          : result.status === "failed"
+            ? "parent_failed"
+            : "parent_completed"
+        await coordinator.closeChildren(input.sessionID, reason)
+        return result
+      } catch (error) {
+        const reason = error instanceof Error && "code" in error && error.code === "timeout"
+          ? "parent_timeout"
+          : error instanceof Error && "code" in error && error.code === "cancelled"
+            ? "parent_cancelled"
+            : "parent_failed"
+        await coordinator.closeChildren(input.sessionID, reason)
+        throw error
+      }
+    },
+    cancel: async (sessionID) => {
+      const result = await loop.cancel(sessionID)
+      if (result.status === "cancelled") await coordinator.closeChildren(sessionID, "parent_cancelled")
       return result
     },
   }
+}
+
+/**
+ * 将 Coding Loop 终态原因映射为子代理收敛原因。
+ *
+ * @param reason - Coding Loop 的终态原因
+ * @returns 子代理目录使用的稳定收敛原因
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-08
+ */
+function parentTerminalReason(reason: NexumCodingLoopTerminalReason): NexumSubagentParentTerminalReason {
+  if (reason === "completed") return "parent_completed"
+  if (reason === "cancelled") return "parent_cancelled"
+  if (reason === "timeout") return "parent_timeout"
+  return "parent_failed"
 }
 
 export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefaultRuntime {

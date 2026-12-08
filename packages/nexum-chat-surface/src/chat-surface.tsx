@@ -641,14 +641,14 @@ export function ChatSurface(props: ChatSurfaceProps) {
     }
   }
 
-  async function loadSubagents(id: string, currentLifecycle: number) {
+  async function loadSubagents(id: string, currentLifecycle: number, replace = false) {
     if (!adapter.listSubagents) return
     const loadSequence = ++subagentLoadSequence
     try {
       const nextSubagents = await adapter.listSubagents(id)
       if (isCurrent(id, currentLifecycle) && loadSequence === subagentLoadSequence) {
         const visibleSubagents = retainVisibleSubagents(nextSubagents)
-        setSubagents((current) => retainVisibleSubagents(mergeSubagentCatalog(current, visibleSubagents)))
+        setSubagents((current) => replace ? visibleSubagents : retainVisibleSubagents(mergeSubagentCatalog(current, visibleSubagents)))
         visibleSubagents.forEach((item) => {
           if (item.status === "starting" || item.status === "running") {
             void loadSubagentPermissions(item.childSessionID, currentLifecycle)
@@ -967,8 +967,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
     } catch (error) {
       if (!controller.signal.aborted && isCurrent(id, currentLifecycle)) {
         if (isEventGapError(error)) {
-          setStatus("failed")
-          setCanCancel(false)
           setBusy(false)
           setContinueBusy(false)
           setCancelBusy(false)
@@ -1015,6 +1013,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setBusy(false)
     setContinueBusy(false)
     setCancelBusy(false)
+    await loadSubagents(id, currentLifecycle, true)
     seenEventIDs.set(id, new Set())
     eventSequences.set(id, snapshot.lastSequence)
     if (snapshot.terminal) props.onSessionStatusChange?.(id, snapshot.status)

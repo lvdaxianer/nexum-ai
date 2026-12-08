@@ -6,6 +6,7 @@ import {
   NexumModelError,
   NexumRunError,
   type EventSink,
+  type NexumCodingLoopTerminalReason,
   type ModelMessage,
   type ModelPort,
   type PermissionPort,
@@ -223,6 +224,29 @@ test("publishes one settled event after a model timeout", async () => {
   expect(events.map((event) => event.type)).toEqual(["model.attempt", "session.failed", "run.usage", "run.settled"])
   expect(events.at(-1)?.data).toEqual({ result: "failed" })
   expect((await sessions.get(session.sessionID))?.status).toBe("failed")
+  await rm(directory, { recursive: true, force: true })
+})
+
+test("runs parent terminal cleanup before publishing a timeout failure", async () => {
+  const { directory, session, sessions } = await createSession()
+  const order: string[] = []
+  const loop = dependencies(
+    {
+      async publish(event) {
+        if (event.type === "session.failed") order.push("session.failed")
+      },
+    },
+    { async *prompt() { await new Promise(() => {}) } },
+    {
+      sessions,
+      runTimeoutMs: 10,
+      maxModelRetries: 0,
+      beforeTerminal: async (input: { readonly reason: NexumCodingLoopTerminalReason }) => { order.push(`beforeTerminal:${input.reason}`) },
+    },
+  )
+
+  await expect(loop.run({ sessionID: session.sessionID, text: "超时后清理" })).rejects.toMatchObject({ code: "timeout" })
+  expect(order).toEqual(["beforeTerminal:timeout", "session.failed"])
   await rm(directory, { recursive: true, force: true })
 })
 
