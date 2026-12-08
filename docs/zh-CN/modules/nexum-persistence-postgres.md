@@ -3,8 +3,9 @@
 [English](../../modules/nexum-persistence-postgres.md)
 
 PostgreSQL Persistence 是面向生产 Server 的持久层适配器，目标是在单个
-Server 进程中支撑多个并发 Session。当前仍是实现预览：适配器和 Application
-Runtime 组合完成前，不发布 `nexum-ai/persistence/postgres` 公共 subpath。
+Server 进程中支撑多个并发 Session。设置 `NEXUM_POSTGRES_URL`（或显式
+`NEXUM_PERSISTENCE=postgres`）后，Application Runtime 会组装全部
+PostgreSQL Store。
 
 ## 连接配置
 
@@ -52,9 +53,7 @@ const persistence = await createPostgresPersistence({
 `nexum_record` 用于模型配置、角色提示词、权限策略、Memory、Skill 注册、locale 和 MCP Server 配置。模型密钥使用 `credentialRef` 或外部凭据端口；MCP OAuth 凭据属于独立安全边界，普通配置读取、事件、HTTP 响应和日志都不得返回明文。
 
 Session Skill 表是 Core `NexumSessionSkillBindingStore` Port 在适配器中的表
-示。它不保存 Skill 原文、可执行函数、连接对象或凭据。本包当前仍是
-not-ready 骨架：已公开 schema 和 Port 组合契约，但在 PostgreSQL 适配器真正
-实现前，运行时调用会稳定返回 `not_ready`。
+示。它不保存 Skill 原文、可执行函数、连接对象或凭据。
 
 ## 删除、备份和迁移边界
 

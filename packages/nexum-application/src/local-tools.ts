@@ -30,6 +30,8 @@ export interface NexumToolRegistryOptions {
   readonly host?: HostPort
   readonly sandbox?: NexumSandboxOptions
   readonly shellTimeoutMs?: number
+  readonly shellIdleTimeoutMs?: number
+  readonly shellMaxExecutionMs?: number
   readonly shellCleanupTimeoutMs?: number
   readonly skillRegistry?: NexumSkillRegistry
   readonly mcp?: McpPort
@@ -85,7 +87,12 @@ export function normalizeNexumToolRequest(
  * @date 2026-11-19
  */
 export function createNexumToolRegistry(options: NexumToolRegistryOptions): NexumToolRegistry {
-  const localHost = options.host ?? createLocalHostAdapter({ timeoutMs: options.shellTimeoutMs, cleanupTimeoutMs: options.shellCleanupTimeoutMs })
+  const localHost = options.host ?? createLocalHostAdapter({
+    timeoutMs: options.shellTimeoutMs,
+    idleTimeoutMs: options.shellIdleTimeoutMs,
+    maxExecutionMs: options.shellMaxExecutionMs,
+    cleanupTimeoutMs: options.shellCleanupTimeoutMs,
+  })
   const host = options.sandbox ? createSandboxHost(localHost, options.sandbox) : localHost
   const names: string[] = [
     "read",

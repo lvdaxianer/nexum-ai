@@ -221,6 +221,8 @@ export interface ToolRequest {
   readonly risk?: NexumHostRisk
   readonly input: Record<string, unknown>
   readonly signal?: AbortSignal
+  /** 工具产生可观测进展时调用，用于续期空闲超时。 */
+  readonly onActivity?: () => void
 }
 
 /** 工具调用结果。 */
@@ -1362,12 +1364,19 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
                 runState.controller.signal.addEventListener("abort", abortTool, { once: true })
                 let result: ToolResult
                 try {
+                  let resetToolTimeout = () => {}
+                  const toolPromise = options.tool.execute({
+                    ...request,
+                    signal: toolController.signal,
+                    onActivity: () => resetToolTimeout(),
+                  })
                   result = await waitForAbortable(
-                    options.tool.execute({ ...request, signal: toolController.signal }),
+                    toolPromise,
                     runState.controller.signal,
                     toolTimeoutMs,
                     new NexumRunError("timeout", "工具执行超时", input.sessionID),
                     abortTool,
+                    (reset) => { resetToolTimeout = reset },
                   )
                 } catch (error) {
                   const timedOut = runState.timedOut || (error instanceof NexumRunError && error.code === "timeout")
@@ -1808,12 +1817,15 @@ function waitForAbortable<T>(
   timeoutMs: number | undefined,
   timeoutError?: Error,
   onTimeout?: () => void,
+  registerActivity?: (reset: () => void) => void,
 ): Promise<T> {
   if (signal.aborted) return Promise.reject(new NexumCancellationError())
   const timeout = normalizeTimeout(timeoutMs)
   return new Promise<T>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined
+    let settled = false
     const cleanup = () => {
+      settled = true
       if (timer) clearTimeout(timer)
       signal.removeEventListener("abort", onAbort)
     }
@@ -1826,13 +1838,17 @@ function waitForAbortable<T>(
       onAbort()
       return
     }
-    if (timeout !== undefined) {
+    const scheduleTimeout = () => {
+      if (settled || timeout === undefined) return
+      if (timer) clearTimeout(timer)
       timer = setTimeout(() => {
         onTimeout?.()
         cleanup()
         reject(timeoutError ?? new NexumRunError("timeout", "运行超时"))
       }, timeout)
     }
+    registerActivity?.(scheduleTimeout)
+    scheduleTimeout()
     void promise.then(
       (value) => {
         cleanup()

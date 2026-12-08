@@ -148,7 +148,8 @@ Plugin 通过 `nexum.plugin-hook.v1` 导出声明 Hook，并接收带版本的�
 其中包含 `sessionID`、未被 Nexum 拆解的 `extensionContext` 和事件 `data`。
 是否统计用量、如何按业务维度聚合、是否发送到其他系统，由 Plugin 或产品自行
 决定。Nexum 只提供事件传输和失败隔离边界；Hook 失败不会导致 Agent 运行失败。
-协议格式和挂载约定见 [Plugin 能力文档](docs/capabilities/plugins.md)。
+接入方先阅读 [Plugin 接入指南](docs/zh-CN/capabilities/plugin-integration.md)，
+完整的 Manifest 和控制面约定见 [Plugin 能力文档](docs/capabilities/plugins.md)。
 
 ## 全局角色提示词与 Session 提示词
 

@@ -158,6 +158,8 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly runTimeoutMs?: number
   readonly toolTimeoutMs?: number
   readonly shellTimeoutMs?: number
+  readonly shellIdleTimeoutMs?: number
+  readonly shellMaxExecutionMs?: number
   readonly shellCleanupTimeoutMs?: number
   readonly model?: ModelPort
   readonly sessionTitleGenerator?: NexumSessionTitleGenerator
@@ -335,12 +337,19 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     sessionSkills: sessionSkillRuntime,
   })
   const localFunctions = createNexumLocalFunctionRegistry(options.localFunctions ?? [])
-  const host = options.host ?? createLocalHostAdapter()
+  const host = options.host ?? createLocalHostAdapter({
+    timeoutMs: options.shellTimeoutMs,
+    idleTimeoutMs: options.shellIdleTimeoutMs,
+    maxExecutionMs: options.shellMaxExecutionMs,
+    cleanupTimeoutMs: options.shellCleanupTimeoutMs,
+  })
   const tools = createNexumToolRegistry({
     sessions,
     host,
     sandbox: options.sandbox,
     shellTimeoutMs: options.shellTimeoutMs ?? options.toolTimeoutMs,
+    shellIdleTimeoutMs: options.shellIdleTimeoutMs,
+    shellMaxExecutionMs: options.shellMaxExecutionMs,
     shellCleanupTimeoutMs: options.shellCleanupTimeoutMs,
     skillRegistry: skills,
     localFunctions,

@@ -8,7 +8,12 @@ import type { HostPort, ToolResult } from "@nexum/core"
 
 export interface LocalHostOptions {
   readonly shell?: string
+  /** 兼容旧配置：同时作为空闲超时和最大执行时长。 */
   readonly timeoutMs?: number
+  /** 一段时间没有 stdout/stderr 时终止 Shell。 */
+  readonly idleTimeoutMs?: number
+  /** 无论是否有输出，Shell 单次执行的硬上限。 */
+  readonly maxExecutionMs?: number
   readonly cleanupTimeoutMs?: number
   readonly maxReadBytes?: number
   readonly maxWriteBytes?: number
@@ -17,7 +22,14 @@ export interface LocalHostOptions {
 
 export function createLocalHostAdapter(options: LocalHostOptions = {}): HostPort {
   const shell = options.shell ?? "sh"
-  const timeoutMs = options.timeoutMs === 0 ? undefined : normalizeTimeout(options.timeoutMs) ?? DEFAULT_SHELL_TIMEOUT_MS
+  const legacyTimeout = normalizeTimeout(options.timeoutMs)
+  const timeoutsDisabled = options.timeoutMs === 0 && options.idleTimeoutMs === undefined && options.maxExecutionMs === undefined
+  const idleTimeoutMs = timeoutsDisabled || options.idleTimeoutMs === 0
+    ? undefined
+    : normalizeTimeout(options.idleTimeoutMs) ?? legacyTimeout ?? DEFAULT_SHELL_IDLE_TIMEOUT_MS
+  const maxExecutionMs = timeoutsDisabled || options.maxExecutionMs === 0
+    ? undefined
+    : normalizeTimeout(options.maxExecutionMs) ?? legacyTimeout ?? DEFAULT_SHELL_MAX_EXECUTION_MS
   const cleanupTimeoutMs = normalizeTimeout(options.cleanupTimeoutMs) ?? DEFAULT_SHELL_CLEANUP_TIMEOUT_MS
   const maxReadBytes = normalizeLimit(options.maxReadBytes) ?? DEFAULT_MAX_READ_BYTES
   const maxWriteBytes = normalizeLimit(options.maxWriteBytes) ?? DEFAULT_MAX_WRITE_BYTES
@@ -55,12 +67,13 @@ export function createLocalHostAdapter(options: LocalHostOptions = {}): HostPort
         stderr: "pipe",
         detached: true,
       })
-      return runShellProcess(child, input.signal, timeoutMs, cleanupTimeoutMs, maxOutputBytes)
+      return runShellProcess(child, input.signal, idleTimeoutMs, maxExecutionMs, cleanupTimeoutMs, maxOutputBytes, input.onActivity)
     },
   }
 }
 
-const DEFAULT_SHELL_TIMEOUT_MS = 120_000
+const DEFAULT_SHELL_IDLE_TIMEOUT_MS = 120_000
+const DEFAULT_SHELL_MAX_EXECUTION_MS = 600_000
 const DEFAULT_SHELL_CLEANUP_TIMEOUT_MS = 250
 const DEFAULT_MAX_READ_BYTES = 1_048_576
 const DEFAULT_MAX_WRITE_BYTES = 4_194_304
@@ -101,13 +114,22 @@ function normalizeLimit(value: number | undefined): number | undefined {
  *
  * @param child - 已启动的 Shell 子进程
  * @param signal - 外部取消信号
- * @param timeoutMs - 总执行时限
+ * @param idleTimeoutMs - 无输出活动的空闲时限
+ * @param maxExecutionMs - 总执行硬上限
+ * @param onActivity - 注册 Shell 活动回调
  * @returns Shell 的生命周期结果
  * @author lvdaxianer@yeah.net
  * @date 2026-11-25
  */
-async function waitForShellOutcome(child: Bun.ReadableSubprocess, signal: AbortSignal | undefined, timeoutMs: number | undefined): Promise<ShellOutcome> {
-  let timeoutTimer: ReturnType<typeof setTimeout> | undefined
+async function waitForShellOutcome(
+  child: Bun.ReadableSubprocess,
+  signal: AbortSignal | undefined,
+  idleTimeoutMs: number | undefined,
+  maxExecutionMs: number | undefined,
+  onActivity: (reset: () => void) => void,
+): Promise<ShellOutcome> {
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  let maxExecutionTimer: ReturnType<typeof setTimeout> | undefined
   let abort: (() => void) | undefined
   const termination = new Promise<ShellTermination>((resolve) => {
     let settled = false
@@ -116,7 +138,14 @@ async function waitForShellOutcome(child: Bun.ReadableSubprocess, signal: AbortS
       settled = true
       resolve(reason)
     }
-    timeoutTimer = timeoutMs === undefined ? undefined : setTimeout(() => settle("timeout"), timeoutMs)
+    const resetIdleTimer = () => {
+      if (settled) return
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = idleTimeoutMs === undefined ? undefined : setTimeout(() => settle("timeout"), idleTimeoutMs)
+    }
+    resetIdleTimer()
+    maxExecutionTimer = maxExecutionMs === undefined ? undefined : setTimeout(() => settle("timeout"), maxExecutionMs)
+    onActivity(resetIdleTimer)
     abort = () => settle("cancelled")
     signal?.addEventListener("abort", abort, { once: true })
   })
@@ -124,7 +153,8 @@ async function waitForShellOutcome(child: Bun.ReadableSubprocess, signal: AbortS
     child.exited.then((exitCode) => ({ type: "exit" as const, exitCode })),
     termination.then((type) => ({ type })),
   ])
-  if (timeoutTimer) clearTimeout(timeoutTimer)
+  if (idleTimer) clearTimeout(idleTimer)
+  if (maxExecutionTimer) clearTimeout(maxExecutionTimer)
   if (abort) signal?.removeEventListener("abort", abort)
   return outcome
 }
@@ -134,7 +164,8 @@ async function waitForShellOutcome(child: Bun.ReadableSubprocess, signal: AbortS
  *
  * @param child - 已启动的 Shell 子进程
  * @param signal - 外部取消信号
- * @param timeoutMs - 总执行时限
+ * @param idleTimeoutMs - 无输出活动的空闲时限
+ * @param maxExecutionMs - 总执行硬上限
  * @param cleanupTimeoutMs - 进程清理时限
  * @returns 工具执行结果
  * @author lvdaxianer@yeah.net
@@ -143,13 +174,25 @@ async function waitForShellOutcome(child: Bun.ReadableSubprocess, signal: AbortS
 async function runShellProcess(
   child: Bun.ReadableSubprocess,
   signal: AbortSignal | undefined,
-  timeoutMs: number | undefined,
+  idleTimeoutMs: number | undefined,
+  maxExecutionMs: number | undefined,
   cleanupTimeoutMs: number,
   maxOutputBytes: number,
+  onActivity: (() => void) | undefined,
 ): Promise<ToolResult> {
-  const stdout = captureOutput(child.stdout, maxOutputBytes)
-  const stderr = captureOutput(child.stderr, maxOutputBytes)
-  const outcome = await waitForShellOutcome(child, signal, timeoutMs)
+  let resetShellActivity = () => {}
+  const outcomePromise = waitForShellOutcome(child, signal, idleTimeoutMs, maxExecutionMs, (reset) => {
+    resetShellActivity = reset
+  })
+  const stdout = captureOutput(child.stdout, maxOutputBytes, () => {
+    onActivity?.()
+    resetShellActivity()
+  })
+  const stderr = captureOutput(child.stderr, maxOutputBytes, () => {
+    onActivity?.()
+    resetShellActivity()
+  })
+  const outcome = await outcomePromise
   if (outcome.type === "exit") return { ok: outcome.exitCode === 0, output: await readOutput(stdout, stderr, cleanupTimeoutMs) }
   signalProcess(child, "SIGTERM")
   await Promise.race([child.exited, delay(cleanupTimeoutMs)])
@@ -195,11 +238,12 @@ async function readOutput(stdout: CapturedOutput, stderr: CapturedOutput, timeou
  * 增量捕获输出，保证清理超时时仍可返回已经读取的内容。
  *
  * @param stream - 子进程输出流
+ * @param onActivity - 每次收到输出时调用
  * @returns 可等待且可读取当前内容的输出捕获器
  * @author lvdaxianer@yeah.net
  * @date 2026-11-25
  */
-function captureOutput(stream: ReadableStream<Uint8Array>, maxBytes: number): CapturedOutput {
+function captureOutput(stream: ReadableStream<Uint8Array>, maxBytes: number, onActivity: () => void): CapturedOutput {
   const chunks: string[] = []
   let outputBytes = 0
   let truncated = false
@@ -212,6 +256,7 @@ function captureOutput(stream: ReadableStream<Uint8Array>, maxBytes: number): Ca
         if (!truncated) chunks.push(decoder.decode())
         return formatCapturedOutput(chunks, truncated)
       }
+      onActivity()
       if (outputBytes >= maxBytes) {
         truncated = true
         continue

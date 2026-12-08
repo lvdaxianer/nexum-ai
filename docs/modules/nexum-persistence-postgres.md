@@ -3,10 +3,9 @@
 [中文](../zh-CN/modules/nexum-persistence-postgres.md)
 
 PostgreSQL Persistence is the production-oriented persistence adapter for a
-Server process that handles many concurrent Sessions. It is currently an
-implementation-preview source package; the public `nexum-ai/persistence/postgres`
-subpath is not released until the adapter and Application Runtime composition
-are complete.
+Server process that handles many concurrent Sessions. Setting
+`NEXUM_POSTGRES_URL` (or explicitly `NEXUM_PERSISTENCE=postgres`) makes the
+Application Runtime compose the full set of PostgreSQL stores.
 
 ## Connection configuration
 
@@ -71,10 +70,7 @@ events, HTTP responses, or logs.
 
 The Session Skill table is an adapter-owned representation of the Core
 `NexumSessionSkillBindingStore` Port. It stores no Skill source text, executable
-functions, connection objects, or credentials. This package currently remains a
-not-ready skeleton: it publishes the schema and Port composition contract, but
-runtime calls return a stable `not_ready` error until the PostgreSQL adapter is
-implemented.
+functions, connection objects, or credentials.
 
 ## Delete, backup, and migration boundaries
 

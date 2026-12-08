@@ -276,6 +276,42 @@ test("times out a hanging tool without accepting its late result", async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
+test("extends the tool wait window when the tool reports activity", async () => {
+  const { directory, session, sessions } = await createSession()
+  let modelCalls = 0
+  const model: ModelPort = {
+    async *prompt() {
+      modelCalls += 1
+      if (modelCalls === 1) {
+        yield { type: "tool-call", toolCallID: "call_activity", toolName: "shell", toolInput: {} }
+        return
+      }
+      yield { type: "text", content: "完成" }
+      yield { type: "completed" }
+    },
+  }
+  const tool: ToolPort = {
+    async execute(request) {
+      return new Promise((resolve) => {
+        setTimeout(() => request.onActivity?.(), 25)
+        setTimeout(() => resolve({ ok: true, output: "still working" }), 55)
+      })
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool,
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    toolTimeoutMs: 40,
+    maxModelRetries: 0,
+  })
+
+  await expect(loop.run({ sessionID: session.sessionID, text: "持续执行" })).resolves.toMatchObject({ status: "completed" })
+  await rm(directory, { recursive: true, force: true })
+})
+
 test("cancels retry backoff without starting another model attempt", async () => {
   const { directory, session, sessions } = await createSession()
   let attempts = 0

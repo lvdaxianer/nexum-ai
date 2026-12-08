@@ -51,6 +51,8 @@ export interface HostShellInput {
   readonly directory: string
   readonly command: unknown
   readonly signal?: AbortSignal
+  /** Shell 产生 stdout/stderr 活动时调用，用于续期工具空闲超时。 */
+  readonly onActivity?: () => void
 }
 
 export interface HostPort {

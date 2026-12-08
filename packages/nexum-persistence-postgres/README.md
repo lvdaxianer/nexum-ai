@@ -1,8 +1,12 @@
 # Nexum PostgreSQL Persistence
 
-这是 Nexum 的 PostgreSQL Persistence 适配器，面向单个 Server 进程内多个并发 Session 的生产持久化场景。
+这是 Nexum 的 PostgreSQL Persistence 适配器，面向单个 Server 进程内多个并发 Session 的生产持久化场景，发布入口为 `nexum-ai/persistence/postgres`。
 
 > 状态：可用。Runtime 启动时会检查连接、执行幂等 migration，并组装全部 PostgreSQL Store。
+
+```bash
+npm install nexum-ai
+```
 
 ## 快速结论
 
@@ -25,7 +29,7 @@ NEXUM_POSTGRES_URL='postgresql://nexum_runtime:<password>@postgres.example.com:5
 Runtime 组合器使用显式配置创建 PostgreSQL Persistence：
 
 ```ts
-import { createPostgresPersistence } from "@nexum/persistence-postgres"
+import { createPostgresPersistence } from "nexum-ai/persistence/postgres"
 
 const persistence = await createPostgresPersistence({
   databaseUrl: process.env.NEXUM_POSTGRES_URL,

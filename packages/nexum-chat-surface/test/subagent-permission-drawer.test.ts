@@ -26,3 +26,14 @@ test("打开子代理详情时刷新当前 child 的待审批权限", async () =
 
   expect(toggle).toContain("loadSubagentPermissions(childSessionID, lifecycle)")
 })
+
+test("打开子代理详情时只加载最近 10 条历史并继续订阅实时事件", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
+  const load = source.slice(source.indexOf("async function loadSubagentTranscript"), source.indexOf("/** 右侧列表与窄屏顶部面板共用的 transcript 开关。 */"))
+
+  expect(source).toContain("const subagentTranscriptPageSize = 10")
+  expect(load).toContain("adapter.loadHistory({ sessionID: childSessionID, limit: subagentTranscriptPageSize })")
+
+  const toggle = source.slice(source.indexOf("function toggleSubagentLive"), source.indexOf("function closeSubagentTranscript"))
+  expect(toggle).toContain("connectSubagentEvents(childSessionID, lifecycle)")
+})

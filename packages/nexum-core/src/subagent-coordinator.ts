@@ -191,11 +191,18 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       await options.runner.run({ sessionID: running.childSessionID, text: input.text, executionID: input.executionID, ...toContext(input.input) })
       await finalizeEntry(running, input.executionID, "completed", undefined, baselineMessageCount, input.input)
     } catch (error) {
-      const failureCode = error instanceof NexumSubagentError ? error.code : error instanceof Error ? error.name : "unknown"
+      const failureCode = childFailureCode(error)
       await finalizeEntry(running, input.executionID, "failed", failureCode, baselineMessageCount, input.input)
     } finally {
       stopWatchdog()
     }
+  }
+
+  function childFailureCode(error: unknown): string {
+    if (error instanceof NexumSubagentError) return error.code
+    if (error instanceof Error && "code" in error && typeof error.code === "string") return error.code
+    if (error instanceof Error) return error.name
+    return "unknown"
   }
 
   function startWatchdog(entry: NexumSubagentEntry, executionID: string, context: NexumExecutionContext): () => void {

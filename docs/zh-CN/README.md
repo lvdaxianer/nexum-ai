@@ -37,6 +37,7 @@
 | 处理工具授权         | [Permission](ui/permission.md)                            | pending 请求、策略和用户决定                     |
 | 处理 Agent 反问      | [Question](ui/question.md)                                | 结构化问题、选项、回答和取消                     |
 | 接入 Skill           | [Skill 能力](capabilities/skills.md)                      | Skill 发现、注册、激活和权限                     |
+| 接入 Plugin / Hook   | [Plugin 接入指南](capabilities/plugin-integration.md)      | Plugin 激活、Hook、Session 上下文和产品侧用量统计 |
 | 接入 MCP             | [MCP 能力](capabilities/mcp.md)                           | HTTP/stdio Server、工具、资源、Prompt 和授权    |
 | 注册本地函数         | [本地函数](capabilities/local-functions.md)                | 进程内 JavaScript Function Calling             |
 | 了解上下文和历史     | [Context 与 History](capabilities/context-and-history.md) | 项目上下文、消息历史、压缩和恢复                 |

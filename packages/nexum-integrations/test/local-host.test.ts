@@ -20,6 +20,18 @@ test("settles a shell command that keeps output pipes open after timeout", async
   await rm(workingDirectory, { recursive: true, force: true })
 })
 
+test("times out a silent shell on idle without waiting for the hard execution cap", async () => {
+  const workingDirectory = await directory()
+  const host = createLocalHostAdapter({ idleTimeoutMs: 20, maxExecutionMs: 200, cleanupTimeoutMs: 20 })
+  const startedAt = Date.now()
+
+  const result = await host.runShell({ directory: workingDirectory, command: "sleep .08" })
+
+  expect(Date.now() - startedAt).toBeLessThan(180)
+  expect(result).toMatchObject({ ok: false, errorCode: "timeout", status: "timeout" })
+  await rm(workingDirectory, { recursive: true, force: true })
+})
+
 test("terminates a shell command when its signal is aborted", async () => {
   const workingDirectory = await directory()
   const host = createLocalHostAdapter({ timeoutMs: 5_000, cleanupTimeoutMs: 20 })

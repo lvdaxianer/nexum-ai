@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test"
-import type { NexumSubagentEntry, NexumSubagentRunner, RuntimeEvent } from "../src/index.ts"
-import { createNexumSubagentCoordinator } from "../src/index.ts"
+import { createNexumSubagentCoordinator, NexumRunError, type NexumSubagentEntry, type NexumSubagentRunner, type RuntimeEvent } from "../src/index.ts"
 import { createInMemoryMessageStore } from "../../nexum-persistence/src/message-store.ts"
 import { createInMemorySubagentStore } from "../../nexum-persistence/src/subagent-store.ts"
 import { createNexumSessionService } from "./test-ports.ts"
@@ -50,6 +49,30 @@ test("spawns one direct child and publishes a settled parent event", async () =>
   expect(result).toMatchObject({ childSessionID: receipt.childSessionID, status: "completed", version: 1 })
   await expect(fixture.coordinator.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID })).resolves.toEqual(result)
   expect((await fixture.coordinator.list(parent.sessionID))).toHaveLength(1)
+})
+
+test("keeps a child timeout isolated from the parent Session", async () => {
+  const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
+  const coordinator = createNexumSubagentCoordinator({
+    store: createInMemorySubagentStore(),
+    messageStore: createInMemoryMessageStore(),
+    events: { publish: async () => undefined },
+    runner: {
+      sessions,
+      async run() {
+        throw new NexumRunError("timeout", "工具执行超时")
+      },
+      async cancel(sessionID) { return (await sessions.get(sessionID))! },
+    },
+  })
+  const parent = await sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "worker", text: "执行计算" })
+
+  await expect(coordinator.collect({ parentSessionID: parent.sessionID, childSessionID: receipt.childSessionID, wait: true })).resolves.toMatchObject({
+    status: "failed",
+    failureCode: "timeout",
+  })
+  expect((await sessions.get(parent.sessionID))?.status).toBe("idle")
 })
 
 test("relays child permissions to the parent and replies through the parent-child scope", async () => {

@@ -174,8 +174,9 @@ event envelope with `sessionID`, the unchanged `extensionContext`, and the
 event `data`. The Plugin or product decides whether to aggregate usage, apply
 business dimensions, or send the event to another system. Nexum only provides
 the transport and failure isolation boundary; a failing Hook does not fail the
-Agent run. See [Plugin capabilities](docs/capabilities/plugins.md) for the
-manifest and mount contract.
+Agent run. Start with the [Plugin integration guide](docs/capabilities/plugin-integration.md),
+then see [Plugin capabilities](docs/capabilities/plugins.md) for the full
+manifest and control-plane reference.
 
 ## Use global and Session prompts
 

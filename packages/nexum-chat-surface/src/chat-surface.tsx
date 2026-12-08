@@ -203,6 +203,7 @@ export function rebuildChatSnapshot(input: {
 }
 
 const historyPageSize = 50
+const subagentTranscriptPageSize = 10
 export const CHAT_FILE_MAX_BYTES = ATTACHMENT_LIMITS.textBytes
 export const CHAT_TABLE_MAX_BYTES = ATTACHMENT_LIMITS.tableBytes
 
@@ -687,7 +688,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setSubagentTranscriptErrors((current) => ({ ...current, [childSessionID]: "" }))
     try {
       const [history, state] = await Promise.all([
-        adapter.loadHistory({ sessionID: childSessionID, limit: historyPageSize }),
+        adapter.loadHistory({ sessionID: childSessionID, limit: subagentTranscriptPageSize }),
         adapter.loadState(childSessionID),
       ])
       if (!isCurrent(props.sessionID, currentLifecycle) || loadSequence !== subagentTranscriptLoadSequence) return
@@ -2063,7 +2064,12 @@ function AgentItemBody(props: { readonly item: ChatItem; readonly locale?: strin
         <strong>{props.item.title}</strong>
         <span>{props.item.content}</span>
         <em>{statusLabel(props.item.status, props.locale)}</em>
-        <Show when={props.item.detail}><details><summary>{chatSurfaceText(props.locale, "viewDetails")}</summary><pre>{props.item.detail}</pre></details></Show>
+        <Show when={props.item.detail}>
+          <details class="nexum-chat-execution-detail">
+            <summary title={chatSurfaceText(props.locale, "viewDetails")} aria-label={chatSurfaceText(props.locale, "viewDetails")} />
+            <pre>{props.item.detail}</pre>
+          </details>
+        </Show>
       </div>
     </Match>
     <Match when={props.item.kind === "subagent"}>
@@ -2431,7 +2437,7 @@ function SubagentRail(props: {
   )
 }
 
-/** 选中子代理后的只读完整 transcript modal；内容直接来自 child Session。 */
+/** 选中子代理后的只读 transcript modal：先展示最近 10 条，再继续追加实时事件。 */
 function SubagentTranscriptModal(props: {
   readonly item: ChatSubagentCatalogItem | undefined
   readonly items: readonly ChatItem[]

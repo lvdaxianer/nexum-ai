@@ -576,12 +576,12 @@
 .nexum-chat-subagent-receipt {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   max-width: none;
-  padding: 8px 12px;
+  padding: 5px 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font-size: 13px;
@@ -602,7 +602,7 @@
 .nexum-chat-subagent-receipt-main strong {
   overflow: hidden;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -624,7 +624,7 @@
 }
 
 .nexum-chat-item.subagent.status-running .nexum-chat-subagent-receipt em { color: var(--nexum-chat-accent); }
-.nexum-chat-item.subagent.status-completed .nexum-chat-subagent-receipt em { color: var(--nexum-chat-success); }
+.nexum-chat-item.subagent.status-completed .nexum-chat-subagent-receipt em { visibility: hidden; }
 .nexum-chat-item.subagent.status-failed .nexum-chat-subagent-receipt em { color: var(--nexum-chat-danger); }
 
 .nexum-chat-subagent-receipt small {
@@ -1463,8 +1463,8 @@
   border-left: 2px solid var(--nexum-chat-border);
   white-space: pre-wrap;
   color: var(--nexum-chat-muted);
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 12.5px;
+  line-height: 1.6;
   max-height: 320px;
   overflow: auto;
 }
@@ -1524,18 +1524,18 @@
   animation: nexum-chat-pulse 1.2s ease-in-out infinite;
 }
 
-/* ===== 执行行卡片 ===== */
+/* ===== 执行行：紧凑时间线记录行 ===== */
 
 .nexum-chat-execution {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
   width: 100%;
   max-width: none;
-  padding: 7px 12px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   font-size: 12px;
 }
@@ -1554,15 +1554,17 @@
   background: transparent;
 }
 
-.nexum-chat-execution > span {
+.nexum-chat-execution > span:not(.nexum-chat-status-dot) {
   overflow: hidden;
   color: var(--nexum-chat-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .nexum-chat-execution strong {
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -1570,8 +1572,70 @@
   font-style: normal;
 }
 
-.nexum-chat-execution details {
-  grid-column: 2 / -1;
+/* 状态文本只在进行/失败时出声，完成态由绿点表达；visibility 保留网格占位，
+   状态翻转时整行不重新排布 */
+.nexum-chat-item.status-running .nexum-chat-execution > em,
+.nexum-chat-item.status-streaming .nexum-chat-execution > em {
+  color: var(--nexum-chat-accent);
+}
+
+.nexum-chat-item.status-failed .nexum-chat-execution > em {
+  color: var(--nexum-chat-danger);
+}
+
+.nexum-chat-item.status-completed .nexum-chat-execution > em {
+  visibility: hidden;
+}
+
+/* 详情折叠为行尾 chevron（Codex 式），展开后 chevron 留在行尾、pre 落到下一整行 */
+.nexum-chat-execution-detail {
+  grid-column: 5;
+  justify-self: end;
+}
+
+.nexum-chat-execution-detail summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--nexum-chat-muted);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.nexum-chat-execution-detail summary::-webkit-details-marker {
+  display: none;
+}
+
+.nexum-chat-execution-detail summary::before {
+  content: "▸";
+  font-size: 10px;
+  transition: transform 0.2s ease;
+}
+
+.nexum-chat-execution-detail[open] {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.nexum-chat-execution-detail[open] summary {
+  grid-column: 2;
+}
+
+.nexum-chat-execution-detail[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.nexum-chat-execution-detail[open] pre {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 6px;
 }
 
 /* ===== Skill chips ===== */
@@ -2435,7 +2499,7 @@
   }
 
   .nexum-chat-execution {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     min-height: var(--nexum-chat-tap-min);
   }
 
@@ -2460,8 +2524,14 @@
     grid-row: 2;
   }
 
-  .nexum-chat-execution details {
+  .nexum-chat-execution-detail {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  .nexum-chat-execution-detail[open] {
     grid-column: 1 / -1;
+    grid-row: 3;
   }
 
   .nexum-chat-request,

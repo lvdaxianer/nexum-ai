@@ -10,6 +10,7 @@ const modules = [
   { package: "nexum-persistence-memory", subpath: `${releasePackageName}/persistence/memory`, public: true },
   { package: "nexum-persistence-file", subpath: `${releasePackageName}/persistence/file`, public: true },
   { package: "nexum-persistence-sqlite", subpath: `${releasePackageName}/persistence/sqlite`, public: true },
+  { package: "nexum-persistence-postgres", subpath: `${releasePackageName}/persistence/postgres`, public: true },
   { package: "nexum-integrations", subpath: `${releasePackageName}/integrations`, public: true },
   { package: "nexum-client", subpath: `${releasePackageName}/client`, public: true },
   { package: "nexum-server", subpath: `${releasePackageName}/server`, public: true },
