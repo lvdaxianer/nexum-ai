@@ -632,6 +632,28 @@ test("switches a session Agent mode through the stable mode endpoint", async () 
   expect(await requests[0]?.json()).toEqual({ mode: "plan" })
 })
 
+test("switches Session goal mode through the stable goal-mode endpoint", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({
+        data: { id: "session_001", goalMode: true, status: "idle", mode: "build" },
+        meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_goal_mode" },
+      })
+    },
+  })
+
+  const result = await client.experimental.nexum.session.setGoalMode({ sessionID: "session/001", enabled: true })
+
+  expect(result.data).toMatchObject({ id: "session_001", goalMode: true })
+  expect(requests[0]?.url).toBe("http://nexum.test/api/nexum/session/session%2F001/goal-mode")
+  expect(requests[0]?.method).toBe("PUT")
+  expect(await requests[0]?.json()).toEqual({ enabled: true })
+})
+
 test("manages Skill registrations by address through the Nexum client", async () => {
   const requests: Request[] = []
   const client = Nexum.make({

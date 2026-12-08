@@ -144,7 +144,7 @@ const NEXUM_CAPABILITIES = [
     id: "session",
     version: "1",
     status: "enabled",
-    operations: ["create", "list", "get", "update", "update_mode", "update_model", "delete", "fork", "continue", "recovery"],
+    operations: ["create", "list", "get", "update", "update_mode", "update_goal_mode", "update_model", "delete", "fork", "continue", "recovery"],
   },
   { id: "context", version: "1", status: "enabled", operations: ["load", "compact"] },
   {
@@ -743,9 +743,14 @@ async function handleRequest(
 
   const updateSessionMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)$/)
   const sessionModeMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/mode$/)
+  const sessionGoalModeMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/goal-mode$/)
   if (sessionModeMatch) {
     if (request.method !== "PUT") return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 PUT 请求", traceId)
     return updateSessionMode(request, decodeURIComponent(sessionModeMatch[1]!), sessionService, traceId)
+  }
+  if (sessionGoalModeMatch) {
+    if (request.method !== "PUT") return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 PUT 请求", traceId)
+    return updateSessionGoalMode(request, decodeURIComponent(sessionGoalModeMatch[1]!), sessionService, traceId)
   }
   const sessionModelMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/model$/)
   if (sessionModelMatch) {
@@ -1930,6 +1935,7 @@ function toPublicSession(session: SessionRecord) {
     directory: session.directory,
     status: session.status,
     mode: session.mode ?? "build",
+    goalMode: session.goalMode === true,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     ...(session.sessionPrompt ? { sessionPrompt: session.sessionPrompt } : {}),
@@ -3848,6 +3854,37 @@ async function updateSessionMode(
       return errorResponse(400, "NEXUM_INVALID_REQUEST", "mode 必须是 plan 或 build", traceId)
     }
     return errorResponse(500, "NEXUM_SESSION_MODE_UPDATE_FAILED", "Session Agent 模式更新失败", traceId)
+  }
+}
+
+/**
+ * 更新 Session 的目标模式；目标模式切换不改变 Session 生命周期。
+ *
+ * @param request 包含 enabled 布尔值的 JSON 请求。
+ * @param sessionID 要更新的 Session 标识。
+ * @param sessionService 提供串行化持久化能力的 Session 服务。
+ * @param traceId 当前请求的追踪标识。
+ * @returns 成功时返回更新后的公开 Session，失败时返回稳定错误响应。
+ */
+async function updateSessionGoalMode(
+  request: Request,
+  sessionID: string,
+  sessionService: NexumSessionService,
+  traceId: string,
+): Promise<Response> {
+  const payload = await readJsonRequest(request)
+  if (!isRecord(payload) || typeof payload.enabled !== "boolean") {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "enabled 必须是布尔值", traceId)
+  }
+
+  try {
+    const session = await sessionService.setGoalMode(sessionID, payload.enabled)
+    return jsonResponse({ data: toPublicSession(session) }, traceId)
+  } catch (error) {
+    if (error instanceof NexumSessionError && error.code === "session_not_found") {
+      return errorResponse(404, "NEXUM_SESSION_NOT_FOUND", "Session 不存在", traceId)
+    }
+    return errorResponse(500, "NEXUM_SESSION_GOAL_MODE_UPDATE_FAILED", "Session 目标模式更新失败", traceId)
   }
 }
 

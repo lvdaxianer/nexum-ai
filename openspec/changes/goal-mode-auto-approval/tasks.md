@@ -6,8 +6,8 @@
   - 不在范围：Protocol/Server/Client/UI/README。
   - 验证：`cd packages/nexum-core && bun test test/session.test.ts test/permission.test.ts test/subagent-coordinator.test.ts`；随后 `bun typecheck`。
   - 交接证据：失败测试、通过测试、Session 字段兼容说明、目标模式权限决策行为。
-- [ ] T2 Protocol、Server、Client 传输与接口
-  - 边界：`packages/nexum-protocol`、`packages/nexum-server`、`packages/nexum-client` 及对应测试。
+- [x] T2 Protocol、Server、Client 传输与接口
+  - 边界：`packages/nexum-protocol`、`packages/nexum-server`、`packages/nexum-client`、`packages/nexum-application` 及对应测试；包含目标模式运行时接线。
   - Agent：protocol-goal-mode；依赖 T1；不在范围：ChatSurface UI 和 README。
   - 验证：受影响包 focused tests、`bun run generate`（如公共 HttpApi 变化）、`bun typecheck`。
   - 交接证据：字段/路由契约、错误映射和生成客户端检查。
