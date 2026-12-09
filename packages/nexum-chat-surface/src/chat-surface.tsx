@@ -915,16 +915,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
         seen.add(event.eventID)
         seenEventIDs.set(id, seen)
         eventSequences.set(id, event.sequence)
-        if (isSubagentEvent(event)) {
-          setSubagents((current) => retainVisibleSubagents(projectSubagentEvent(current, event)))
-          setNotice(subagentNotice(event.type, locale()))
-          const childSessionID = stringValue(eventDataOf(event.data).childSessionID)
-          if (childSessionID) {
-            if (event.type !== "subagent.started") void loadSubagentResult(childSessionID, currentLifecycle)
-          }
-          eventBatch.push({ event, id, currentLifecycle })
-          continue
-        }
         if (event.type === "subagent.permission.requested" || event.type === "subagent.permission.resolved") {
           const data = eventDataOf(event.data)
           const childSessionID = stringValue(data.childSessionID)
@@ -939,6 +929,16 @@ export function ChatSurface(props: ChatSurfaceProps) {
               updateSubagentActivityState(childSessionID, "active")
             }
           }
+          continue
+        }
+        if (isSubagentEvent(event)) {
+          setSubagents((current) => retainVisibleSubagents(projectSubagentEvent(current, event)))
+          setNotice(subagentNotice(event.type, locale()))
+          const childSessionID = stringValue(eventDataOf(event.data).childSessionID)
+          if (childSessionID) {
+            if (event.type !== "subagent.started") void loadSubagentResult(childSessionID, currentLifecycle)
+          }
+          eventBatch.push({ event, id, currentLifecycle })
           continue
         }
         if (isSubagentResultReadyEvent(event)) {

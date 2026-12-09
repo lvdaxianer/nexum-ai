@@ -50,6 +50,16 @@ test("child 权限事件能够清理已解决请求并保留失败重试提示",
   expect(reply).toContain("setSubagentPermissionError(\"\")")
 })
 
+test("父事件流先处理子代理权限事件再进入通用子代理分支", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
+  const permissionBranch = source.indexOf('if (event.type === "subagent.permission.requested"')
+  const genericBranch = source.indexOf("if (isSubagentEvent(event))")
+
+  expect(permissionBranch).toBeGreaterThanOrEqual(0)
+  expect(genericBranch).toBeGreaterThanOrEqual(0)
+  expect(permissionBranch).toBeLessThan(genericBranch)
+})
+
 test("打开子代理详情时只加载最近 10 条历史并继续订阅实时事件", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
   const load = source.slice(source.indexOf("async function loadSubagentTranscript"), source.indexOf("/** 右侧列表与窄屏顶部面板共用的 transcript 开关。 */"))
