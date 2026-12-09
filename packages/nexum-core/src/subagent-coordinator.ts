@@ -208,6 +208,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     readonly executionID: string
     readonly text: string
   }): Promise<void> {
+    if (parentCloseReasons.has(input.entry.childSessionID)) return
     let running: NexumSubagentEntry = { ...input.entry, status: "running", updatedAt: new Date().toISOString() }
     let baselineMessageCount: number | undefined
     let stopWatchdog: () => void = () => undefined
@@ -292,7 +293,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         const fallback = await updateActivity(current, { attempt, missedAttempts, activityState: "fallback" })
         if (!fallback) return
         await publishLifecycle("subagent.fallback.started", fallback, context)
-        await options.runner.cancel(entry.childSessionID).then(() => undefined, () => undefined)
+        void options.runner.cancel(entry.childSessionID).then(() => undefined, () => undefined)
         await finalizeEntry(fallback, executionID, "failed", "no_response_after_10_attempts", undefined, context)
         return
       }
@@ -394,7 +395,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     }
     if (!isNexumSubagentTerminalStatus(entry.status)) throw subagentError("invalid_transition", "子代理尚未进入终态，不能关闭", entry.childSessionID)
     await publishLifecycle("subagent.close.requested", entry, {})
-    if (options.runner.close) await options.runner.close(entry.childSessionID).then(() => undefined, () => undefined)
+    if (options.runner.close) void options.runner.close(entry.childSessionID).then(() => undefined, () => undefined)
     const closedAt = new Date().toISOString()
     const closed: NexumSubagentEntry = { ...entry, updatedAt: closedAt, closedAt, activityState: "closed" }
     await options.store.update(entry.childSessionID, closed)
@@ -423,7 +424,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       if (!current || current.closedAt) return
       if (!isNexumSubagentTerminalStatus(current.status)) {
         if (!parentCloseReasons.has(current.childSessionID)) parentCloseReasons.set(current.childSessionID, reason)
-        await options.runner.cancel(current.childSessionID).then(() => undefined, () => undefined)
+        void options.runner.cancel(current.childSessionID).then(() => undefined, () => undefined)
         const cancelled = await options.store.get(current.childSessionID)
         if (cancelled && !isNexumSubagentTerminalStatus(cancelled.status)) {
           await finalizeEntry(cancelled, cancelled.lastExecutionID ?? randomUUID(), "cancelled", reason, undefined, {})

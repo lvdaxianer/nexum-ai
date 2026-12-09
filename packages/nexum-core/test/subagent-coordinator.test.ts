@@ -1099,6 +1099,41 @@ test("rejects a close from a different parent and ignores a late child result", 
   expect((await coordinator.get(childSessionID))?.result).toEqual(result)
 })
 
+test("finalizes a silent child when cancellation does not return", async () => {
+  const fixture = createFixture()
+  const parent = await fixture.sessions.create({ directory: "/tmp/nexum-parent", name: "parent" })
+  const coordinator = createNexumSubagentCoordinator({
+    store: fixture.store,
+    messageStore: fixture.messageStore,
+    events: {
+      publish: async (event) => { fixture.events.push(event as RuntimeEvent) },
+      lastSequence: () => 0,
+    },
+    responseWindowMs: 1,
+    maxMissedAttempts: 1,
+    runner: {
+      ...fixture.runner,
+      async run(input) {
+        await fixture.sessions.setStatus(input.sessionID, "running")
+        await new Promise<void>(() => undefined)
+        return (await fixture.sessions.get(input.sessionID))!
+      },
+      async cancel() {
+        await new Promise<void>(() => undefined)
+        return (await fixture.sessions.get(parent.sessionID))!
+      },
+    },
+  })
+
+  const receipt = await coordinator.spawn({ parentSessionID: parent.sessionID, name: "silent", text: "等待响应", mode: "one_shot" })
+  await expect(withTimeout(waitForStatus(coordinator, receipt.childSessionID, "failed"), 100)).resolves.toBeUndefined()
+  expect((await coordinator.get(receipt.childSessionID))?.result).toMatchObject({
+    childSessionID: receipt.childSessionID,
+    status: "failed",
+    failureCode: "no_response_after_10_attempts",
+  })
+})
+
 async function waitForStatus(store: { get: (childSessionID: string) => Promise<NexumSubagentEntry | undefined> }, childSessionID: string, status: NexumSubagentEntry["status"]): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if ((await store.get(childSessionID))?.status === status) return
