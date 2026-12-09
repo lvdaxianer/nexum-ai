@@ -336,11 +336,13 @@ function executeSubagentTool(
     ...(typeof input.label === "string" ? { label: input.label } : {}),
     ...(input.mode === "continuable" ? { mode: "continuable" as const } : input.mode === "one_shot" ? { mode: "one_shot" as const } : {}),
     ...(typeof input.idempotencyKey === "string" ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(request.signal ? { signal: request.signal } : {}),
   }
   const activate = request.toolName === "subagent_fork" ? coordinator.fork : coordinator.spawn
   return activate(activation)
     .then((receipt) => ({ ok: true, output: JSON.stringify(receipt) }))
     .catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return { ok: false, output: "子代理激活已取消", errorCode: "cancelled" as const, status: "cancelled" as const }
       if (error instanceof NexumSubagentError) return { ok: false, output: error.message, errorCode: "tool_failed" as const }
       return { ok: false, output: "子代理激活失败", errorCode: "tool_failed" as const }
     })

@@ -7,9 +7,11 @@ test("registers subagent tools and returns an async-safe activation receipt", as
   const sessions = createNexumSessionService({ directoryValidator: { async validate() {} } })
   const parent = await sessions.create({ directory: "/tmp/nexum-application", name: "parent" })
   let activated: "spawn" | "fork" | undefined
+  let activationSignal: AbortSignal | undefined
   const coordinator: NexumSubagentCoordinator = {
     spawn: async (input) => {
       activated = "spawn"
+      activationSignal = input.signal
       return {
         parentSessionID: input.parentSessionID,
         childSessionID: "child_spawn",
@@ -22,6 +24,7 @@ test("registers subagent tools and returns an async-safe activation receipt", as
     },
     fork: async (input) => {
       activated = "fork"
+      activationSignal = input.signal
       return {
         parentSessionID: input.parentSessionID,
         childSessionID: "child_fork",
@@ -67,16 +70,19 @@ test("registers subagent tools and returns an async-safe activation receipt", as
   expect(registry.definitions.find((definition) => definition.name === "subagent")?.description).toContain("自动")
   expect(registry.definitions.find((definition) => definition.name === "subagent")?.description).toContain("结束当前回合")
   expect(registry.definitions.find((definition) => definition.name === "subagent_collect")).toBeUndefined()
+  const controller = new AbortController()
   const result = await registry.port.execute({
     sessionID: parent.sessionID,
     toolName: "subagent_fork",
     action: "subagent_fork",
     resource: "subagent_fork",
     input: { name: "forker", text: "continue this", mode: "one_shot" },
+    signal: controller.signal,
   })
   expect(activated).toBe("fork")
   expect(result).toMatchObject({ ok: true })
   expect(JSON.parse(result.output)).toMatchObject({ childSessionID: "child_fork", mode: "one_shot" })
+  expect(activationSignal).toBe(controller.signal)
   const collected = await registry.port.execute({
     sessionID: parent.sessionID,
     toolName: "subagent_collect",

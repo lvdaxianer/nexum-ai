@@ -496,6 +496,7 @@ function withSubagentDrain(loop: NexumCodingLoop, coordinator: NexumSubagentCoor
   return {
     ...loop,
     run: async (input) => {
+      coordinator.beginRun?.(input.sessionID)
       try {
         const result = await loop.run(input)
         if (result.status === "completed") {

@@ -65,13 +65,19 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
   }>>()
   const closeAdmissions = new Map<string, Promise<unknown>>()
   const parentCloseReasons = new Map<string, NexumSubagentParentTerminalReason>()
+  const closedParentReasons = new Map<string, NexumSubagentParentTerminalReason>()
+  const parentAdmissionEpochs = new Map<string, number>()
   const orchestratingParents = new Set<string>()
 
   options.permissions?.observe?.((request) => relayPermission(request).catch(() => undefined))
 
-  const queueForParent = <T>(parentSessionID: string, operation: () => Promise<T>): Promise<T> => {
+  const queueForParent = <T>(parentSessionID: string, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
     const previous = parentAdmissions.get(parentSessionID) ?? Promise.resolve()
-    const current = previous.then(operation, operation)
+    const run = async (): Promise<T> => {
+      throwIfAborted(signal)
+      return operation()
+    }
+    const current = previous.then(run, run)
     parentAdmissions.set(parentSessionID, current.then(() => undefined, () => undefined))
     return current
   }
@@ -84,9 +90,14 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     await options.events.publish({ ...event, sequence: await nextSequence(event.sessionID) })
   }
 
-  const activate = (input: NexumSubagentStartInput, kind: "spawn" | "fork") => queueForParent(input.parentSessionID, async () => {
+  const activate = (input: NexumSubagentStartInput, kind: "spawn" | "fork") => {
+    const admissionEpoch = parentAdmissionEpochs.get(input.parentSessionID) ?? 0
+    return queueForParent(input.parentSessionID, async () => {
     const parent = await options.runner.sessions.get(input.parentSessionID)
     if (!parent) throw subagentError("parent_not_found", "父 Session 不存在")
+    if ((parentAdmissionEpochs.get(input.parentSessionID) ?? 0) !== admissionEpoch) throw subagentError("parent_terminal", "父 Session 已进入终态，不能启动子代理")
+    if (closedParentReasons.has(input.parentSessionID)) throw subagentError("parent_terminal", "父 Session 已进入终态，不能启动子代理")
+    if (parent.status === "cancelled" || parent.status === "failed") throw subagentError("parent_terminal", "父 Session 已进入终态，不能启动子代理")
     const text = requirePrompt(input.text)
     const name = requireName(input.name)
     const mode = input.mode ?? "continuable"
@@ -119,37 +130,47 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       ...(parent.modelSnapshot ? { modelSnapshot: parent.modelSnapshot } : {}),
       ...(parent.extensionContext ? { extensionContext: parent.extensionContext } : {}),
     })
-    if (kind === "fork") await options.messageStore.save(child.sessionID, await options.messageStore.load(parent.sessionID))
-    const executionID = randomUUID()
-    const timestamp = new Date().toISOString()
-    const entry: NexumSubagentEntry = {
-      parentSessionID: input.parentSessionID,
-      childSessionID: child.sessionID,
-      ...(input.label ? { label: input.label } : {}),
-      taskPreview: text.slice(0, 240),
-      name,
-      mode,
-      status: "starting",
-      depth,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-      startedAt: timestamp,
-      lastExecutionID: executionID,
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-      requestHash,
-      ...(input.requestId ? { requestId: input.requestId } : {}),
-      executionEpoch: 1,
-      attempt: 0,
-      missedAttempts: 0,
-      lastEventAt: timestamp,
-      activityState: "active",
+    let entryPersisted = false
+    try {
+      await assertParentAdmission(input.parentSessionID, admissionEpoch, input.signal)
+      if (kind === "fork") await options.messageStore.save(child.sessionID, await options.messageStore.load(parent.sessionID))
+      await assertParentAdmission(input.parentSessionID, admissionEpoch, input.signal)
+      const executionID = randomUUID()
+      const timestamp = new Date().toISOString()
+      const entry: NexumSubagentEntry = {
+        parentSessionID: input.parentSessionID,
+        childSessionID: child.sessionID,
+        ...(input.label ? { label: input.label } : {}),
+        taskPreview: text.slice(0, 240),
+        name,
+        mode,
+        status: "starting",
+        depth,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        startedAt: timestamp,
+        lastExecutionID: executionID,
+        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        requestHash,
+        ...(input.requestId ? { requestId: input.requestId } : {}),
+        executionEpoch: 1,
+        attempt: 0,
+        missedAttempts: 0,
+        lastEventAt: timestamp,
+        activityState: "active",
+      }
+      await options.store.save(entry)
+      entryPersisted = true
+      orchestratingParents.add(input.parentSessionID)
+      await publishLifecycle("subagent.started", entry, input)
+      void runChild({ entry, input, executionID, text })
+      return toReceipt(entry, false)
+    } catch (error) {
+      if (!entryPersisted) await discardChild(child.sessionID)
+      throw error
     }
-    await options.store.save(entry)
-    orchestratingParents.add(input.parentSessionID)
-    await publishLifecycle("subagent.started", entry, input)
-    void runChild({ entry, input, executionID, text })
-    return toReceipt(entry, false)
-  })
+    }, input.signal)
+  }
 
   const prompt = (input: NexumSubagentStartInput & { readonly childSessionID: string }) => queueForParent(input.parentSessionID, async () => {
     const entry = await options.store.get(input.childSessionID)
@@ -179,7 +200,7 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     await publishLifecycle("subagent.started", updated, input)
     void runChild({ entry: updated, input, executionID, text })
     return toReceipt(updated, false)
-  })
+  }, input.signal)
 
   async function runChild(input: {
     readonly entry: NexumSubagentEntry
@@ -391,6 +412,11 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     parentSessionID: string,
     reason: NexumSubagentParentTerminalReason = "parent_completed",
   ): Promise<void> {
+    if (reason !== "parent_completed") {
+      closedParentReasons.set(parentSessionID, reason)
+      parentAdmissionEpochs.set(parentSessionID, (parentAdmissionEpochs.get(parentSessionID) ?? 0) + 1)
+      await queueForParent(parentSessionID, async () => undefined)
+    }
     const children = await options.store.list(parentSessionID)
     await Promise.all(children.map(async (entry) => {
       const current = await options.store.get(entry.childSessionID)
@@ -589,23 +615,22 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     if (!entry.result) return
     const parent = await options.runner.sessions.get(entry.parentSessionID)
     if (!parent || parent.status === "cancelled") return
-    await queueForParent(entry.parentSessionID, async () => {
+    const continuation = await queueForParent(entry.parentSessionID, async () => {
       const current = await options.store.get(entry.childSessionID)
-      if (!current?.result) return
+      if (!current?.result) return undefined
       const parent = await options.runner.sessions.get(current.parentSessionID)
-      if (!parent || parent.status === "cancelled") return
+      if (!parent || parent.status === "cancelled") return undefined
       if (current.settlement?.status === "delivered") {
-        if (current.settlement.continuationStatus === "blocked" || parent.status === "running") return
+        if (current.settlement.continuationStatus === "blocked" || current.settlement.continuationStatus === "started" || parent.status === "running") return undefined
         if (parent.status === "failed") {
           await options.store.update(current.childSessionID, {
             ...current,
             updatedAt: new Date().toISOString(),
             settlement: { ...current.settlement, continuationStatus: "blocked" },
           })
-          return
+          return undefined
         }
-        await continueSettlement(current)
-        return
+        return startSettlementContinuation(current)
       }
       const notificationID = current.settlement?.notificationID ?? settlementNotificationID(current.result.resultID)
       const message: ModelMessage = {
@@ -628,11 +653,13 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
         },
       }
       await options.store.update(current.childSessionID, delivered)
-      if (parent.status !== "running" && parent.status !== "failed") await continueSettlement(delivered)
+      if (parent.status !== "running" && parent.status !== "failed") return startSettlementContinuation(delivered)
+      return undefined
     })
+    if (continuation) await runSettlementContinuation(continuation)
   }
 
-  async function continueSettlement(entry: NexumSubagentEntry): Promise<void> {
+  async function startSettlementContinuation(entry: NexumSubagentEntry): Promise<NexumSubagentEntry | undefined> {
     if (!entry.result || !options.runner.continue || entry.settlement?.continuationStatus === "completed") return
     const parent = await options.runner.sessions.get(entry.parentSessionID)
     if (!parent || parent.status === "running" || parent.status === "failed" || parent.status === "cancelled") return
@@ -650,19 +677,40 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
       },
     }
     await options.store.update(entry.childSessionID, started)
+    return started
+  }
+
+  async function runSettlementContinuation(started: NexumSubagentEntry): Promise<void> {
+    if (!started.result || !options.runner.continue || started.settlement?.continuationStatus !== "started") return
     try {
-      await options.runner.continue(entry.parentSessionID, { executionID: continuationID })
+      await options.runner.continue(started.parentSessionID, { executionID: started.settlement.continuationID })
       const completedAt = new Date().toISOString()
-      await options.store.update(entry.childSessionID, {
-        ...started,
-        updatedAt: completedAt,
-        settlement: { ...started.settlement!, continuationStatus: "completed" },
+      await queueForParent(started.parentSessionID, async () => {
+        const current = await options.store.get(started.childSessionID)
+        if (!current?.settlement || current.settlement.continuationStatus !== "started") return
+        const parent = await options.runner.sessions.get(started.parentSessionID)
+        await options.store.update(started.childSessionID, {
+          ...current,
+          updatedAt: completedAt,
+          settlement: {
+            ...current.settlement,
+            continuationStatus: !parent || parent.status === "cancelled" || parent.status === "failed" ? "blocked" : "completed",
+          },
+        })
       })
     } catch {
-      await options.store.update(entry.childSessionID, {
-        ...started,
-        updatedAt: new Date().toISOString(),
-        settlement: { ...started.settlement!, continuationStatus: "pending" },
+      await queueForParent(started.parentSessionID, async () => {
+        const current = await options.store.get(started.childSessionID)
+        if (!current?.settlement || current.settlement.continuationStatus !== "started") return
+        const parent = await options.runner.sessions.get(started.parentSessionID)
+        await options.store.update(started.childSessionID, {
+          ...current,
+          updatedAt: new Date().toISOString(),
+          settlement: {
+            ...current.settlement,
+            continuationStatus: !parent || parent.status === "cancelled" || parent.status === "failed" ? "blocked" : "pending",
+          },
+        })
       })
     }
   }
@@ -683,6 +731,25 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     const sourceID = "sourceID" in message ? message.sourceID : undefined
     if (sourceID && [...current].some((item) => "sourceID" in item && item.sourceID === sourceID)) return
     await options.messageStore.save(parentSessionID, [...current, message])
+  }
+
+  async function assertParentAdmission(parentSessionID: string, admissionEpoch: number, signal?: AbortSignal): Promise<void> {
+    throwIfAborted(signal)
+    const parent = await options.runner.sessions.get(parentSessionID)
+    if (
+      !parent ||
+      parent.status === "cancelled" ||
+      parent.status === "failed" ||
+      closedParentReasons.has(parentSessionID) ||
+      (parentAdmissionEpochs.get(parentSessionID) ?? 0) !== admissionEpoch
+    ) {
+      throw subagentError("parent_terminal", "父 Session 已进入终态，不能启动子代理")
+    }
+  }
+
+  async function discardChild(childSessionID: string): Promise<void> {
+    await options.runner.cancel(childSessionID).then(() => undefined, () => undefined)
+    if (options.runner.close) await options.runner.close(childSessionID).then(() => undefined, () => undefined)
   }
 
   async function nextSequence(sessionID: string): Promise<number> {
@@ -774,6 +841,10 @@ export function createNexumSubagentCoordinator(options: NexumSubagentCoordinator
     spawn: (input) => activate(input, "spawn"),
     fork: (input) => activate(input, "fork"),
     prompt,
+    beginRun: (parentSessionID) => {
+      parentAdmissionEpochs.set(parentSessionID, (parentAdmissionEpochs.get(parentSessionID) ?? 0) + 1)
+      closedParentReasons.delete(parentSessionID)
+    },
     list: (parentSessionID) => options.store.list(parentSessionID),
     isOrchestrating: async (parentSessionID) => {
       if (orchestratingParents.has(parentSessionID)) return true
@@ -905,4 +976,8 @@ function wait(milliseconds: number): Promise<void> {
 
 function subagentError(code: NexumSubagentErrorCode, message: string, childSessionID?: string): NexumSubagentError {
   return new NexumSubagentError(code, message, childSessionID)
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new DOMException("子代理激活已取消", "AbortError")
 }

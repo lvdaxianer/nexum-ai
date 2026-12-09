@@ -2205,6 +2205,7 @@ function subagentErrorResponse(error: unknown, traceId: string): Response {
   if (error.code === "recovery_exhausted") return errorResponse(409, NEXUM_SUBAGENT_RECOVERY_EXHAUSTED, error.message, traceId)
   if (error.code === "result_pending") return errorResponse(409, NEXUM_SUBAGENT_RESULT_PENDING, error.message, traceId)
   if (error.code === "no_response_after_10_attempts") return errorResponse(504, NEXUM_SUBAGENT_NO_RESPONSE, error.message, traceId)
+  if (error.code === "parent_terminal") return errorResponse(409, NEXUM_SUBAGENT_INVALID_TRANSITION, error.message, traceId)
   if (error.code === "invalid_transition") return errorResponse(409, NEXUM_SUBAGENT_INVALID_TRANSITION, error.message, traceId)
   if (error.code === "idempotency_conflict") return errorResponse(409, "NEXUM_IDEMPOTENCY_CONFLICT", error.message, traceId)
   return errorResponse(500, "NEXUM_SUBAGENT_FAILED", "子代理操作失败", traceId)

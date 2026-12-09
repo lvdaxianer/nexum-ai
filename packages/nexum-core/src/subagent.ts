@@ -43,6 +43,7 @@ export type NexumSubagentSettlementStatus = "pending" | "delivered"
 export type NexumSubagentErrorCode =
   | "invalid_prompt"
   | "parent_not_found"
+  | "parent_terminal"
   | "child_not_found"
   | "parent_child_mismatch"
   | "depth_exceeded"
@@ -205,6 +206,8 @@ export interface NexumSubagentStartInput extends NexumExecutionContext {
   readonly parentSessionID: string
   readonly text: string
   readonly name: string
+  /** 父 Coding Loop 取消时终止尚未入队执行的激活请求。 */
+  readonly signal?: AbortSignal
   readonly label?: string
   readonly mode?: NexumSubagentMode
   readonly idempotencyKey?: string
@@ -215,6 +218,8 @@ export interface NexumSubagentCoordinator {
   readonly spawn: (input: NexumSubagentStartInput) => Promise<NexumSubagentActivationReceipt>
   readonly fork: (input: NexumSubagentStartInput) => Promise<NexumSubagentActivationReceipt>
   readonly prompt: (input: NexumSubagentStartInput & { readonly childSessionID: string }) => Promise<NexumSubagentActivationReceipt>
+  /** 开始新的父 Agent run；使取消前排队的激活请求失效。 */
+  readonly beginRun?: (parentSessionID: string) => void
   readonly list: (parentSessionID: string) => Promise<readonly NexumSubagentEntry[]>
   /** 父 Agent 已进入子代理编排态；父总超时在该阶段由上层暂缓。 */
   readonly isOrchestrating: (parentSessionID: string) => Promise<boolean>
