@@ -28,6 +28,15 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-rail-list\s*\{[^}]*align-content:\s*start;/s)
   })
 
+  test("renders the drawer with live stats, run separators, and a terminal receipt", () => {
+    expect(chatSurfaceSource).toContain("const drawerStats = createMemo(")
+    expect(chatSurfaceSource).toContain('class="nexum-chat-subagent-run-sep"')
+    expect(chatSurfaceSource).toContain('class="nexum-chat-subagent-transcript-receipt"')
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-transcript-receipt\s*\{[^}]*border-left:\s*2px solid var\(--nexum-chat-accent\);/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-transcript-receipt\.is-failed\s*\{[^}]*border-left-color:\s*var\(--nexum-chat-danger\);/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-run-sep-label\s*\{[^}]*font-family:\s*ui-monospace/s)
+  })
+
   test("renders a live tail indicator that follows the current activity", () => {
     expect(chatSurfaceSource).toContain("function LiveTailIndicator(")
     expect(chatSurfaceSource).toContain('class="nexum-chat-live-tail"')

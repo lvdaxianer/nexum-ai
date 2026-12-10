@@ -2083,6 +2083,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       <SubagentTranscriptModal
         item={subagents().find((item) => item.childSessionID === subagentLiveTarget())}
         items={subagentTranscriptItems()[subagentLiveTarget()] ?? []}
+        result={subagentResults()[subagentLiveTarget()]}
         loading={subagentTranscriptLoading() === subagentLiveTarget()}
         error={subagentTranscriptErrors()[subagentLiveTarget()] ?? ""}
         locale={locale()}
@@ -2682,6 +2683,7 @@ const DRAWER_THINKING_TAIL: ChatItem = { id: "drawer-thinking-tail", kind: "stat
 function SubagentTranscriptModal(props: {
   readonly item: ChatSubagentCatalogItem | undefined
   readonly items: readonly ChatItem[]
+  readonly result: ChatSubagentResult | undefined
   readonly loading: boolean
   readonly error: string
   readonly permissionError: string
@@ -2695,23 +2697,27 @@ function SubagentTranscriptModal(props: {
   const [following, setFollowing] = createSignal(true)
   const [unread, setUnread] = createSignal(0)
   const turns = () => turnStartIDs(props.items)
-  const turnStats = createMemo(() => {
-    const stats = new Map<string, { tools: number; failed: number; waiting: number }>()
+  // 头部实时统计与回合序号：长跑 child 的扫描锚点。
+  const drawerStats = createMemo(() => {
+    let tools = 0
+    let failed = 0
+    const runNumbers = new Map<string, number>()
     for (const item of props.items) {
-      if (!AGENT_TURN_KINDS.has(item.kind)) continue
-      const runID = item.runID ?? item.id
-      const entry = stats.get(runID) ?? { tools: 0, failed: 0, waiting: 0 }
-      if (item.kind === "execution") {
-        if (item.eventType === "permission.requested") {
-          if (item.status === "waiting") entry.waiting += 1
-        } else {
-          entry.tools += 1
-          if (item.status === "failed") entry.failed += 1
-        }
+      if (item.kind === "execution" && item.eventType !== "permission.requested") {
+        tools += 1
+        if (item.status === "failed") failed += 1
       }
-      stats.set(runID, entry)
+      const runID = item.runID
+      if (runID && !runNumbers.has(runID)) runNumbers.set(runID, runNumbers.size + 1)
     }
-    return stats
+    return { tools, failed, runNumbers }
+  })
+  const receipt = createMemo(() => {
+    const item = props.item
+    if (!item || (item.status !== "completed" && item.status !== "failed" && item.status !== "cancelled" && item.status !== "inactive")) return undefined
+    const summary = props.result?.summary
+    if (!summary) return undefined
+    return { failed: item.status === "failed", summary }
   })
   const tailItem = createMemo(() => liveTailFromItems(props.items))
   // 打开抽屉时若 child 已在思考/执行（开始事件早于打开时刻，回放不含运行态条目），
@@ -2757,18 +2763,29 @@ function SubagentTranscriptModal(props: {
             <header class="nexum-chat-subagent-transcript-header">
               <div>
                 <h2>{item().label || item().name}</h2>
-                <span class={`nexum-chat-subagent-transcript-status status-${item().status}`}><i aria-hidden="true" />{subagentDisplayLabel(item(), props.locale, props.permissions)}<Show when={item().elapsedMs !== undefined}> · {formatElapsed(item().elapsedMs ?? 0)}</Show></span>
+                <span class={`nexum-chat-subagent-transcript-status status-${item().status}`}><i aria-hidden="true" />{subagentDisplayLabel(item(), props.locale, props.permissions)}<Show when={item().elapsedMs !== undefined}> · {formatElapsed(item().elapsedMs ?? 0)}</Show><Show when={drawerStats().tools > 0}> · {chatSurfaceText(props.locale, "turnStats", { tools: drawerStats().tools, failed: drawerStats().failed })}</Show></span>
               </div>
               <button type="button" class="nexum-chat-subagent-transcript-close" aria-label={chatSurfaceText(props.locale, "close")} onClick={props.onClose}>✕</button>
             </header>
+            <Show when={receipt()}>
+              {(receiptItem) => <div class="nexum-chat-subagent-transcript-receipt" classList={{ "is-failed": receiptItem().failed }} role="status">{receiptItem().summary}</div>}
+            </Show>
             <div class="nexum-chat-subagent-transcript-body" ref={(element) => { body = element }} onScroll={handleScroll}>
               <Show when={!props.loading} fallback={<p class="nexum-chat-subagent-transcript-state">{chatSurfaceText(props.locale, "loadingChat")}</p>}>
                 <Show when={!props.error} fallback={<p class="nexum-chat-subagent-transcript-state" role="alert">{props.error}</p>}>
                   <Show when={props.items.length > 0} fallback={<p class="nexum-chat-subagent-transcript-state">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
-                    <For each={props.items}>{(entry) => (
-                      <div class={`nexum-chat-subagent-transcript-entry ${entry.kind === "user" ? "is-user" : "is-agent"}`}>
-                        <ChatItemView item={entry} locale={props.locale} turnStart={turns().has(entry.id)} turnStats={turnStats().get(entry.runID ?? entry.id)} transcript />
-                      </div>
+                    <For each={props.items}>{(entry, index) => (
+                      <>
+                        <Show when={index() > 0 && entry.runID !== undefined && entry.runID !== props.items[index() - 1]?.runID}>
+                          <div class="nexum-chat-subagent-run-sep" aria-hidden="true">
+                            <span class="nexum-chat-subagent-run-sep-rule" />
+                            <span class="nexum-chat-subagent-run-sep-label">run {drawerStats().runNumbers.get(entry.runID ?? "") ?? index() + 1}</span>
+                          </div>
+                        </Show>
+                        <div class={`nexum-chat-subagent-transcript-entry ${entry.kind === "user" ? "is-user" : "is-agent"}`}>
+                          <ChatItemView item={entry} locale={props.locale} turnStart={turns().has(entry.id)} transcript />
+                        </div>
+                      </>
                     )}</For>
                     <Show when={showTail()}>
                       <LiveTailIndicator item={tailItem() ?? genericTail()} locale={props.locale} />

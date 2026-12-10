@@ -924,6 +924,43 @@
 .nexum-chat-subagent-transcript-status.status-failed,
 .nexum-chat-subagent-transcript-status.status-inactive { color: var(--nexum-chat-danger); }
 
+/* 结算回执：固定在头部下方，产出/失败摘要常驻 */
+.nexum-chat-subagent-transcript-receipt {
+  margin: 0;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--nexum-chat-border);
+  border-left: 2px solid var(--nexum-chat-accent);
+  background: var(--nexum-chat-accent-soft);
+  color: var(--nexum-chat-text);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.nexum-chat-subagent-transcript-receipt.is-failed {
+  border-left-color: var(--nexum-chat-danger);
+  background: var(--nexum-chat-danger-soft);
+}
+
+/* 回合分隔：长跑 child 的多个 run 之间的轻分隔线 */
+.nexum-chat-subagent-run-sep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+
+.nexum-chat-subagent-run-sep-rule {
+  flex: 1 1 auto;
+  border-top: 1px solid var(--nexum-chat-border);
+}
+
+.nexum-chat-subagent-run-sep-label {
+  color: var(--nexum-chat-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 .nexum-chat-subagent-transcript-close {
   width: 32px;
   height: 32px;
