@@ -2203,18 +2203,18 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
         classList={{ "is-new": props.isNew, "is-turn-start": props.turnStart !== false }}
         style={props.item.kind === "subagent" && (props.item.subagentDepth ?? 1) > 1 ? { "margin-left": `${((props.item.subagentDepth ?? 1) - 1) * 18}px` } : undefined}
       >
+        <Show when={props.turnStart !== false && !props.transcript && (props.turnStats?.tools ?? 0) > 0}>
+          <div class="nexum-chat-turn-head">
+            <span class="nexum-chat-turn-rule" aria-hidden="true" />
+            <span class="nexum-chat-turn-stats" classList={{ "has-failed": (props.turnStats?.failed ?? 0) > 0 }}>
+              {chatSurfaceText(props.locale, "turnStats", { tools: props.turnStats?.tools ?? 0, failed: props.turnStats?.failed ?? 0 })}
+              <Show when={(props.turnStats?.waiting ?? 0) > 0}>
+                <span class="is-waiting">{chatSurfaceText(props.locale, "turnWaiting", { count: props.turnStats?.waiting ?? 0 })}</span>
+              </Show>
+            </span>
+          </div>
+        </Show>
         <div class={props.turnStart === false ? "nexum-chat-turn-continuation" : "nexum-chat-turn"}>
-          <Show when={props.turnStart !== false && !props.transcript && (props.turnStats?.tools ?? 0) > 0}>
-            <div class="nexum-chat-turn-head">
-              <span class="nexum-chat-turn-rule" aria-hidden="true" />
-              <span class="nexum-chat-turn-stats" classList={{ "has-failed": (props.turnStats?.failed ?? 0) > 0 }}>
-                {chatSurfaceText(props.locale, "turnStats", { tools: props.turnStats?.tools ?? 0, failed: props.turnStats?.failed ?? 0 })}
-                <Show when={(props.turnStats?.waiting ?? 0) > 0}>
-                  <span class="is-waiting">{chatSurfaceText(props.locale, "turnWaiting", { count: props.turnStats?.waiting ?? 0 })}</span>
-                </Show>
-              </span>
-            </div>
-          </Show>
           <div class="nexum-chat-turn-main">
             <AgentItemBody item={props.item} locale={props.locale} transcript={props.transcript} subagentActivity={props.subagentActivity} subagentPermissions={props.subagentPermissions} onSubagentPermission={props.onSubagentPermission} onOpenSubagent={props.onOpenSubagent} />
           </div>
