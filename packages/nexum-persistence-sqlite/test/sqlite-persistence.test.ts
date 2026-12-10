@@ -54,7 +54,13 @@ test("persists runtime records across database reopen", async () => {
     status: "enabled",
     updatedAt: "2026-11-25T00:00:00.000Z",
   }])
-  await first.executionStore.claim({ executionID: "exec_sqlite", sessionID: session.sessionID, mode: "prompt", maxAttempts: 3 })
+  await first.executionStore.claim({
+    executionID: "exec_sqlite",
+    sessionID: session.sessionID,
+    mode: "prompt",
+    maxAttempts: 3,
+    taskStartedAt: "2026-01-01T00:00:00.000Z",
+  })
   await first.modelConfig.update({ baseUrl: "https://model.example.test/v1", model: "demo", credential: "secret" })
   await first.rolePrompt.update("回答中文")
   await first.permissionPolicyStore.add({ action: "read", resource: "src", effect: "allow" })
@@ -69,7 +75,14 @@ test("persists runtime records across database reopen", async () => {
   expect(await second.messageStore.load(session.sessionID)).toEqual([{ role: "user", content: "hello" }])
   expect(await second.sessionToolBindingStore.list(session.sessionID)).toMatchObject([{ skillID: "skill", names: ["tool"] }])
   expect(await second.sessionSkillBindingStore.list(session.sessionID)).toMatchObject([{ skillID: "skill", status: "enabled" }])
-  expect(await second.executionStore.get("exec_sqlite")).toMatchObject({ status: "running", attempt: 1, recoverable: true })
+  expect(await second.executionStore.get("exec_sqlite")).toMatchObject({
+    status: "running",
+    attempt: 1,
+    recoverable: true,
+    taskStartedAt: "2026-01-01T00:00:00.000Z",
+  })
+  const settled = await second.executionStore.settle("exec_sqlite", "completed")
+  expect(await second.executionStore.settle("exec_sqlite", "failed", "timeout")).toEqual(settled)
   expect(await second.modelConfig.get()).toEqual({ baseUrl: "https://model.example.test/v1", model: "demo", credentialConfigured: true })
   expect(await second.modelConfig.resolveCredential()).toBe("secret")
   expect(await second.modelConfig.list()).toEqual([{
@@ -89,6 +102,48 @@ test("persists runtime records across database reopen", async () => {
   const iterator = second.eventHub.subscribe(session.sessionID, { afterSequence: 0 })[Symbol.asyncIterator]()
   await expect(iterator.next()).resolves.toMatchObject({ value: { eventID: "evt_1" }, done: false })
   await iterator.return?.()
+  second.close()
+})
+
+test("keeps recovery waiting non-terminal and serializes duplicate settles across connections", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-sqlite-execution-timing-"))
+  directories.push(directory)
+  const databasePath = join(directory, "runtime.db")
+  const first = await createSqlitePersistence({ databasePath })
+  await first.executionStore.claim({
+    executionID: "exec_sqlite_recovery",
+    sessionID: "session_sqlite_recovery",
+    mode: "prompt",
+    maxAttempts: 3,
+    taskStartedAt: "2026-01-01T00:00:00.000Z",
+  })
+
+  const waiting = await first.executionStore.settle("exec_sqlite_recovery", "recovery_waiting", "not_continuable")
+  expect(waiting).toMatchObject({ status: "recovery_waiting", taskStartedAt: "2026-01-01T00:00:00.000Z" })
+  expect(waiting).not.toHaveProperty("taskCompletedAt")
+  expect(waiting).not.toHaveProperty("taskElapsedMs")
+  const recovered = await first.executionStore.claim({ executionID: "exec_sqlite_recovery", sessionID: "session_sqlite_recovery", mode: "recovery", maxAttempts: 3 })
+  expect(recovered).toMatchObject({ status: "running", taskStartedAt: "2026-01-01T00:00:00.000Z" })
+  expect(recovered).not.toHaveProperty("taskCompletedAt")
+  expect(recovered).not.toHaveProperty("taskElapsedMs")
+  const exhausted = await first.executionStore.settle("exec_sqlite_recovery", "recovery_exhausted", "attempt_limit")
+  expect(exhausted).toMatchObject({ status: "recovery_exhausted", taskCompletedAt: expect.any(String), taskElapsedMs: expect.any(Number) })
+
+  await first.executionStore.claim({
+    executionID: "exec_sqlite_concurrent",
+    sessionID: "session_sqlite_recovery",
+    mode: "prompt",
+    maxAttempts: 3,
+    taskStartedAt: "2026-01-01T00:00:00.000Z",
+  })
+  const second = await createSqlitePersistence({ databasePath })
+  const [completed, duplicate] = await Promise.all([
+    first.executionStore.settle("exec_sqlite_concurrent", "completed"),
+    second.executionStore.settle("exec_sqlite_concurrent", "failed", "timeout"),
+  ])
+  expect(completed).toEqual(duplicate)
+  expect(await second.executionStore.get("exec_sqlite_concurrent")).toEqual(completed)
+  first.close()
   second.close()
 })
 

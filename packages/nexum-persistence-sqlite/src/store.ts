@@ -41,6 +41,10 @@ import {
   type SessionRecord,
   type SessionStore,
 } from "@nexum/core"
+import {
+  calculateNexumExecutionElapsedMs,
+  isNexumExecutionSettledStatus,
+} from "@nexum/persistence/internal/execution-store"
 import { NexumIdempotencyStoreError } from "@nexum/persistence"
 import type { Database } from "bun:sqlite"
 import {
@@ -115,16 +119,30 @@ export function createSqliteExecutionStore(database: Database): NexumExecutionSt
             recoverable: true,
             createdAt: timestamp,
             updatedAt: timestamp,
+            ...(input.taskStartedAt ? { taskStartedAt: input.taskStartedAt } : {}),
           }
       writeRecord(database, "execution", record.executionID, record)
       return record
     },
     async settle(executionID, status, errorCode) {
-      const current = readRecord<NexumExecutionRecord>(database, "execution", executionID)
-      if (!current) throw new Error("执行声明不存在")
-      const record = { ...current, status, recoverable: status === "recovery_waiting", updatedAt: new Date().toISOString(), ...(errorCode ? { errorCode } : {}) }
-      writeRecord(database, "execution", executionID, record)
-      return record
+      return database.transaction(() => {
+        const current = readRecord<NexumExecutionRecord>(database, "execution", executionID)
+        if (!current) throw new Error("执行声明不存在")
+        if (isNexumExecutionSettledStatus(current.status)) return current
+        const updatedAt = new Date().toISOString()
+        const taskCompletedAt = isNexumExecutionSettledStatus(status) ? updatedAt : undefined
+        const taskElapsedMs = taskCompletedAt ? calculateNexumExecutionElapsedMs(current.taskStartedAt, taskCompletedAt) : undefined
+        const record = {
+          ...current,
+          status,
+          recoverable: status === "recovery_waiting",
+          updatedAt,
+          ...(taskCompletedAt && taskElapsedMs !== undefined ? { taskCompletedAt, taskElapsedMs } : {}),
+          ...(errorCode ? { errorCode } : {}),
+        }
+        writeRecord(database, "execution", executionID, record)
+        return record
+      })()
     },
     async deleteSession(sessionID) {
       readRecords<NexumExecutionRecord>(database, "execution")

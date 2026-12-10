@@ -13,6 +13,10 @@ import {
 } from "@nexum/core"
 import type { PostgresDatabase, PostgresTransaction } from "./database.ts"
 import { NexumPostgresPersistenceError } from "./errors.ts"
+import {
+  calculateNexumExecutionElapsedMs,
+  isNexumExecutionSettledStatus,
+} from "@nexum/persistence/internal/execution-store"
 
 interface PayloadRow {
   readonly payload: unknown
@@ -172,7 +176,18 @@ async function saveInteraction(database: PostgresDatabase, record: NexumInteract
 async function claimExecution(database: PostgresDatabase, input: Parameters<NexumExecutionStore["claim"]>[0]): Promise<NexumExecutionRecord> {
   return database.transaction(async (sql) => {
     const timestamp = new Date().toISOString()
-    const initial: NexumExecutionRecord = { executionID: input.executionID, sessionID: input.sessionID, mode: input.mode, status: "running", attempt: 1, maxAttempts: input.maxAttempts, recoverable: true, createdAt: timestamp, updatedAt: timestamp }
+    const initial: NexumExecutionRecord = {
+      executionID: input.executionID,
+      sessionID: input.sessionID,
+      mode: input.mode,
+      status: "running",
+      attempt: 1,
+      maxAttempts: input.maxAttempts,
+      recoverable: true,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      ...(input.taskStartedAt ? { taskStartedAt: input.taskStartedAt } : {}),
+    }
     const initialPayload = serializeJson(initial)
     const [row] = await sql<ExecutionRow[]>`insert into nexum_execution (execution_id, session_id, status, attempt, payload, updated_at) values (${input.executionID}, ${input.sessionID}, 'running', 1, ${initialPayload}::jsonb, ${timestamp}) on conflict (execution_id) do update set session_id = excluded.session_id, status = excluded.status, attempt = nexum_execution.attempt + 1, updated_at = excluded.updated_at returning payload, attempt`
     if (!row) throw new NexumPostgresPersistenceError("query_failed", "PostgreSQL execution claim returned no record")
@@ -194,7 +209,18 @@ async function settleExecution(
     const [row] = await sql<PayloadRow[]>`select payload from nexum_execution where execution_id = ${executionID} for update`
     if (!row) throw new NexumPostgresPersistenceError("not_found", "Execution record not found")
     const current = parsePayload<NexumExecutionRecord>(row.payload)
-    const record = { ...current, status, recoverable: status === "recovery_waiting", updatedAt: new Date().toISOString(), ...(errorCode ? { errorCode } : { errorCode: undefined }) }
+    if (isNexumExecutionSettledStatus(current.status)) return current
+    const updatedAt = new Date().toISOString()
+    const taskCompletedAt = isNexumExecutionSettledStatus(status) ? updatedAt : undefined
+    const taskElapsedMs = taskCompletedAt ? calculateNexumExecutionElapsedMs(current.taskStartedAt, taskCompletedAt) : undefined
+    const record = {
+      ...current,
+      status,
+      recoverable: status === "recovery_waiting",
+      updatedAt,
+      ...(taskCompletedAt && taskElapsedMs !== undefined ? { taskCompletedAt, taskElapsedMs } : {}),
+      ...(errorCode ? { errorCode } : { errorCode: undefined }),
+    }
     await upsertExecution(sql, record)
     return record
   })
