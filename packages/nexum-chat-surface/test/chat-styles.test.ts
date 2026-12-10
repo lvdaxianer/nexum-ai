@@ -37,6 +37,11 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-run-sep-label\s*\{[^}]*font-family:\s*ui-monospace/s)
   })
 
+  test("keeps the narrow-container execution reflow on the new glyph selectors", () => {
+    expect(chatSurfaceStyles).toMatch(/@container\s*\(max-width:\s*480px\)[\s\S]*?\.nexum-chat-execution > span:not\(\.nexum-chat-exec-glyph\):not\(\.nexum-chat-execution-chev\)\s*\{[^}]*grid-column:\s*1 \/ -1;/s)
+    expect(chatSurfaceStyles).not.toMatch(/span:not\(\.nexum-chat-status-dot\)/)
+  })
+
   test("renders a live tail indicator that follows the current activity", () => {
     expect(chatSurfaceSource).toContain("function LiveTailIndicator(")
     expect(chatSurfaceSource).toContain('class="nexum-chat-live-tail"')
