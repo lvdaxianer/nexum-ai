@@ -1644,9 +1644,9 @@
   color: var(--nexum-chat-muted);
 }
 
-/* 思考行：无框平面行，与尾部实时状态行同一视觉语言 */
+/* 思考行：无框平面行，与正文居左对齐，与尾部实时状态行同一视觉语言 */
 .thinking-card {
-  margin: 0 0 6px 42px;
+  margin: 0 0 6px;
   color: var(--nexum-chat-muted);
 }
 
@@ -1867,7 +1867,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 2px 0 10px 42px;
+  margin: 2px 0 10px;
   color: var(--nexum-chat-muted);
   font-size: 12px;
   line-height: 1.45;
@@ -1908,14 +1908,7 @@
   white-space: nowrap;
 }
 
-/* 抽屉内条目无头像缩进，尾行与思考卡同抽屉内容对齐 */
-.nexum-chat-subagent-transcript-drawer .nexum-chat-live-tail {
-  margin-left: 0;
-}
-
-.nexum-chat-subagent-transcript-drawer .thinking-card {
-  margin-left: 0;
-}
+/* 抽屉内条目与主流一致无缩进，尾行与思考卡自然对齐 */
 
 /* ===== Skill chips ===== */
 

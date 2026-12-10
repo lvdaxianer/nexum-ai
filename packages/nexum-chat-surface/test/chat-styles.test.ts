@@ -49,7 +49,7 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceSource).toContain('class="thinking-elapsed"')
     expect(chatSurfaceSource).toContain('class="thinking-card"')
     expect(chatSurfaceSource).not.toContain('class="reasoning-teaser"')
-    expect(chatSurfaceStyles).toMatch(/\.thinking-card\s*\{[^}]*margin:\s*0 0 6px 42px;/s)
+    expect(chatSurfaceStyles).toMatch(/\.thinking-card\s*\{[^}]*margin:\s*0 0 6px;/s)
     expect(chatSurfaceStyles).not.toContain(".reasoning-teaser")
   })
 
