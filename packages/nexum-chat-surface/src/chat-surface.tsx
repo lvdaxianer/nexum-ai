@@ -2106,18 +2106,24 @@ function executionGlyph(status: ChatItem["status"]): string {
   return "✓"
 }
 
-/** 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
-    assistant 流式条目自身就是实时信号，不需要尾部行代言；思考条目 kind 为 status。 */
+/** 时间线尾部的实时状态：最后一个仍处活动态的工具/权限条目（无则 undefined）。
+    assistant/reasoning 条目自身就是实时信号（流式文本/思考折叠块），不需要尾行代言；
+    思考状态行（kind status + thinking）代言"纯思考无推理流"的阶段。 */
 function liveTailFromItems(items: readonly ChatItem[]): ChatItem | undefined {
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]
     if (item.kind === "user") continue
-    if (item.kind === "assistant") return undefined
-    if (!AGENT_TURN_KINDS.has(item.kind) && item.kind !== "status") continue
+    if (item.kind === "assistant" || item.kind === "reasoning") return undefined
+    if (item.kind !== "execution" && !(item.kind === "status" && item.thinking)) continue
     if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
     return undefined
   }
   return undefined
+}
+
+/** 时间线里是否存在任何活动态条目（含 reasoning/assistant 流式）。 */
+function hasActiveChatItem(items: readonly ChatItem[]): boolean {
+  return items.some((item) => item.status === "running" || item.status === "streaming" || item.status === "waiting")
 }
 
 /** 思考状态行：✻ 动画、实时秒数、呼吸点与推理摘要。 */
@@ -2126,7 +2132,9 @@ function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: 
   const [elapsed, setElapsed] = createSignal(0)
   const hasSubstance = () => {
     const content = (props.item.content ?? "").trim()
-    return content.length > 0 && content !== (props.item.title ?? "")
+    if (!content || content === (props.item.title ?? "")) return false
+    // 占位文案（如"正在思考"）不作为推理摘要展示。
+    return content !== chatSurfaceText(props.locale, "thinkingNow")
   }
   createEffect(() => {
     if (!running()) return
@@ -2707,9 +2715,10 @@ function SubagentTranscriptModal(props: {
   })
   const tailItem = createMemo(() => liveTailFromItems(props.items))
   // 打开抽屉时若 child 已在思考/执行（开始事件早于打开时刻，回放不含运行态条目），
-  // 用稳定的合成条目补一条 Thinking 尾行，避免尾部空白。
+  // 用稳定的合成条目补一条 Thinking 尾行，避免尾部空白；
+  // 流里已有任何活动态条目（含 reasoning 流式）时不补，避免与自身实时视图重复。
   const genericTail = createMemo(() => {
-    if (tailItem() || !props.item) return undefined
+    if (tailItem() || hasActiveChatItem(props.items) || !props.item) return undefined
     if (props.item.status !== "running" && props.item.status !== "starting") return undefined
     return DRAWER_THINKING_TAIL
   })
@@ -2846,7 +2855,7 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
   return (
     <div class={`nexum-chat-reasoning ${live() ? "is-live" : ""} ${chars() === 0 ? "is-empty" : ""}`}>
       <button type="button" class="nexum-chat-reasoning-head" aria-expanded={open()} onClick={() => { setTouched(true); setUserOpen(!open()) }}>
-        <span class="nexum-chat-reasoning-dot" aria-hidden="true" />
+        <span class="nexum-chat-reasoning-stars" aria-hidden="true">✻</span>
         <Show
           when={live()}
           fallback={<span>{props.item.elapsedMs !== undefined ? chatSurfaceText(props.locale, "thinkingDone", { value: Math.max(1, Math.round((props.item.elapsedMs ?? 0) / 1000)) }) : chatSurfaceText(props.locale, "thinkingSummary", { count: chars() })}</span>}

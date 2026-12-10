@@ -1512,21 +1512,20 @@
   transform: rotate(90deg);
 }
 
-.nexum-chat-reasoning-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--nexum-chat-muted);
-  transition: background-color 0.25s ease;
+.nexum-chat-reasoning-stars {
+  color: var(--nexum-chat-muted);
+  font-size: 12px;
+  line-height: 1;
+  transform-origin: 50% 55%;
 }
 
 .nexum-chat-reasoning.is-live .nexum-chat-reasoning-head {
   color: var(--nexum-chat-accent);
 }
 
-.nexum-chat-reasoning.is-live .nexum-chat-reasoning-dot {
-  background: var(--nexum-chat-accent);
-  animation: nexum-chat-pulse 1.2s ease-in-out infinite;
+.nexum-chat-reasoning.is-live .nexum-chat-reasoning-stars {
+  color: var(--nexum-chat-accent);
+  animation: nexum-chat-spin 2.4s linear infinite;
 }
 
 /* 展开/收起用 grid-rows 过渡，高度变化丝滑无跳变 */
