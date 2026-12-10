@@ -195,7 +195,7 @@ for (const [subpath, entry] of Object.entries(publicEntries)) {
   const command = [
     "bunx",
     "--bun",
-    "tsc",
+    "tsc6",
     "--declaration",
     "--emitDeclarationOnly",
     "--declarationMap",
