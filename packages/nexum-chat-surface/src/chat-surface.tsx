@@ -2048,6 +2048,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
                     disabled={goalModeControlDisabled()}
                     onChange={(event) => void handleGoalModeChange(event.currentTarget.checked)}
                   />
+                  <span class="nexum-chat-goal-switch" aria-hidden="true"><i /></span>
                   <span>{copy("goalMode")}</span>
                 </label>
                 <Show when={goalModeError()}>
