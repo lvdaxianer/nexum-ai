@@ -2913,8 +2913,10 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
   const [userOpen, setUserOpen] = createSignal(Boolean(props.defaultOpen))
   const open = () => (touched() ? userOpen() : live())
   const chars = () => (props.item.content ?? "").length
+  // 空白内容（空格/换行构成的占位推理）不渲染，避免出现裸 ✻。
+  const text = () => (props.item.content ?? "").trim()
   // 碎片推理（工具调用之间只流来几个 token）不值得折叠框外壳，按行内文字渲染。
-  const compact = () => chars() < 16
+  const compact = () => text().length < 16
   let copyElement: HTMLDivElement | undefined
   const copyScrollBatch = createFrameBatch(() => {
     if (copyElement) copyElement.scrollTop = copyElement.scrollHeight
@@ -2930,7 +2932,8 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
   })
   onCleanup(() => copyScrollBatch.clear())
   return (
-    <Show when={!compact()} fallback={<div class={`nexum-chat-reasoning is-compact ${live() ? "is-live" : ""}`}><span class="nexum-chat-reasoning-stars" aria-hidden="true">✻</span><span class="reasoning-inline">{props.item.content}</span></div>}>
+    <Show when={text().length > 0} fallback={null}>
+    <Show when={!compact()} fallback={<div class={`nexum-chat-reasoning is-compact ${live() ? "is-live" : ""}`}><span class="nexum-chat-reasoning-stars" aria-hidden="true">✻</span><span class="reasoning-inline">{text()}</span></div>}>
       <div class={`nexum-chat-reasoning ${live() ? "is-live" : ""} ${chars() === 0 ? "is-empty" : ""}`}>
       <button type="button" class="nexum-chat-reasoning-head" aria-expanded={open()} onClick={() => { setTouched(true); setUserOpen(!open()) }}>
         <span class="nexum-chat-reasoning-stars" aria-hidden="true">✻</span>
@@ -2951,6 +2954,7 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
         </div>
       </div>
       </div>
+    </Show>
     </Show>
   )
 }
