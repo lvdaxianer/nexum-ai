@@ -67,6 +67,20 @@ Each subagent SHALL render as one inline card in the parent transcript (one card
 - **WHEN** the user activates "open full session"
 - **THEN** a right-side drawer shows the child session timeline without navigating, destroying its DOM and SSE subscription on close, replaying only the last 5 transcript items on open, and appending subsequent events incrementally
 
+### Requirement: ChatSurface SHALL keep a live activity indicator at the transcript tail
+
+While a run is active, ChatSurface SHALL render one live line at the transcript tail reflecting the current activity. The line SHALL disappear when the run settles and SHALL NOT duplicate an active item already visible at the tail.
+
+#### Scenario: Reasoning shows the Thinking form
+
+- **WHEN** the latest activity is model reasoning
+- **THEN** the tail line shows a rotating ✻ with the Thinking label and an elapsed-seconds counter
+
+#### Scenario: Activity moves from reasoning to a tool call
+
+- **WHEN** the latest activity event changes from reasoning to a tool request
+- **THEN** the tail line switches from the ✻ Thinking form to a spinning tool glyph with the tool summary without leaving a stale line behind
+
 ### Requirement: ChatSurface SHALL surface subagent permissions inside the collapsed card
 
 Pending subagent permissions SHALL render at the bottom of the inline card with allow/deny actions, visible and actionable without expanding the card. The permission area SHALL reuse the allow-once, allow-always, and deny decisions of the existing subagent permission flow.

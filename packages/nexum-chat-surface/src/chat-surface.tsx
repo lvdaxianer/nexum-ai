@@ -540,6 +540,25 @@ export function ChatSurface(props: ChatSurfaceProps) {
     }
     return labels
   })
+  // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
+  const liveTailItem = createMemo(() => {
+    const items = orderedChatItems()
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i]
+      if (!AGENT_TURN_KINDS.has(item.kind)) continue
+      if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
+      return undefined
+    }
+    return undefined
+  })
+  // 活动条目已在流末尾且用户正在跟随滚动时，条目自身可见，不重复渲染尾部行。
+  const showLiveTail = createMemo(() => {
+    const item = liveTailItem()
+    if (!item) return false
+    const items = orderedChatItems()
+    if (items.at(-1)?.id !== item.id) return true
+    return !followTail()
+  })
   /**
    * 消息流的稳定行：每个条目 id 对应身份固定的行对象，内容更新经行内信号下发。
    * <For> 按引用复用行，流式增量只更新文本节点，不再整棵重建条目 DOM（闪烁根源）。
@@ -1873,6 +1892,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
             </Show>
             <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? copy("sessionReady") : copy("waitingSession")}</strong><p>{props.sessionID ? copy("sessionReadyHint") : copy("waitingSessionHint")}</p></div>}>
               <For each={streamRows()}>{(row) => <ChatItemView item={row.item()} isNew={markItemNew(row.id)} locale={locale()} turnStart={agentTurnStarts().has(row.id)} turnLabel={turnLabels().get(row.id) ?? ""} turnStats={turnStatsByRun().get(row.item().runID ?? row.item().id)} subagentActivity={row.item().subagentID ? subagentActivity()[row.item().subagentID ?? ""] : undefined} subagentPermissions={row.item().subagentID ? subagentPermissions()[row.item().subagentID ?? ""] ?? [] : []} onSubagentPermission={(childSessionID, requestID, decision) => void replySubagentPermission(childSessionID, requestID, decision)} onOpenSubagent={(childSessionID) => void openSubagent(childSessionID)} />}</For>
+              <Show when={showLiveTail()}>
+                <LiveTailIndicator item={liveTailItem()} locale={locale()} />
+              </Show>
             </Show>
           </div>
         </div>
@@ -2121,7 +2143,7 @@ function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: 
   return <div class="thinking-card">
     <div class="nexum-chat-status-item thinking-status">
       <span class="thinking-stars" aria-hidden="true">✻</span>
-      <span>{props.item.content || props.item.title}</span>
+      <span>{running() ? "Thinking" : (props.item.content || props.item.title)}</span>
       <Show when={running()}>
         <span class="thinking-elapsed">{elapsed().toFixed(1)}s</span>
         <span class="thinking-dots" aria-hidden="true"><i>·</i><i>·</i><i>·</i></span>
@@ -2134,6 +2156,40 @@ function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: 
       <div class="reasoning-teaser">{compactSummary(props.item.content ?? "")}</div>
     </Show>
   </div>
+}
+
+/** 时间线尾部的实时工作状态行：跟随当前活动（Thinking / 工具 / 权限）。 */
+function LiveTailIndicator(props: { readonly item: ChatItem | undefined; readonly locale?: string }) {
+  const [elapsed, setElapsed] = createSignal(0)
+  createEffect(() => {
+    const item = props.item
+    if (!item) return
+    const startedAt = Date.now()
+    setElapsed(0)
+    const timer = setInterval(() => setElapsed((Date.now() - startedAt) / 1000), 100)
+    onCleanup(() => clearInterval(timer))
+  })
+  return <Show when={props.item}>
+    {(item) => <div class="nexum-chat-live-tail" role="status">
+      <Switch>
+        <Match when={item().eventType === "permission.requested"}>
+          <span class="tail-glyph is-wait" aria-hidden="true">✚</span>
+          <span>{item().title}</span>
+        </Match>
+        <Match when={item().kind === "execution"}>
+          <span class="tail-glyph" aria-hidden="true">◐</span>
+          <span>{item().title}</span>
+          <span class="tail-sum">{item().content}</span>
+        </Match>
+        <Match when={true}>
+          <span class="tail-stars" aria-hidden="true">✻</span>
+          <span>Thinking</span>
+          <span class="thinking-elapsed">{elapsed().toFixed(1)}s</span>
+          <span class="thinking-dots" aria-hidden="true"><i>·</i><i>·</i><i>·</i></span>
+        </Match>
+      </Switch>
+    </div>}
+  </Show>
 }
 
 function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean; readonly locale?: string; readonly turnStart?: boolean; readonly turnLabel?: string; readonly turnStats?: { tools: number; failed: number; waiting: number }; readonly transcript?: boolean; readonly subagentActivity?: string; readonly subagentPermissions?: readonly ChatSubagentPermission[]; readonly onSubagentPermission?: (childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") => void; readonly onOpenSubagent?: (childSessionID: string) => void }) {

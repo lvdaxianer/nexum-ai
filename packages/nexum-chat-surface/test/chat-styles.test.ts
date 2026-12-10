@@ -18,10 +18,20 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-turn-stats\.has-failed\s*\{[^}]*color:\s*var\(--nexum-chat-danger\);/s)
   })
 
+  test("renders a live tail indicator that follows the current activity", () => {
+    expect(chatSurfaceSource).toContain("function LiveTailIndicator(")
+    expect(chatSurfaceSource).toContain('class="nexum-chat-live-tail"')
+    expect(chatSurfaceSource).toContain("const liveTailItem = createMemo(")
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-live-tail\s*\{[^}]*align-items:\s*center;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-live-tail \.tail-stars\s*\{[^}]*animation:\s*nexum-chat-spin/s)
+  })
+
   test("renders the reasoning teaser with a fade-up entrance", () => {
     expect(chatSurfaceSource).toContain('class="reasoning-teaser"')
     expect(chatSurfaceSource).toContain('class="thinking-elapsed"')
+    expect(chatSurfaceSource).toContain('class="thinking-card"')
     expect(chatSurfaceStyles).toMatch(/\.reasoning-teaser\s*\{[^}]*animation:\s*nexum-chat-fadeup/s)
+    expect(chatSurfaceStyles).toMatch(/\.thinking-card\s*\{[^}]*border:\s*1px solid var\(--nexum-chat-border\);/s)
     expect(chatSurfaceStyles).toContain("@keyframes nexum-chat-fadeup")
   })
 

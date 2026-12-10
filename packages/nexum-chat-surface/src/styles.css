@@ -1820,6 +1820,53 @@
   }
 }
 
+/* ===== 时间线尾部实时状态行 ===== */
+
+.nexum-chat-live-tail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 10px 42px;
+  color: var(--nexum-chat-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.nexum-chat-live-tail .tail-glyph,
+.nexum-chat-live-tail .tail-stars {
+  flex: 0 0 auto;
+  width: 1.1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  color: var(--nexum-chat-accent);
+}
+
+.nexum-chat-live-tail .tail-stars {
+  font-size: 13px;
+  transform-origin: 50% 55%;
+  animation: nexum-chat-spin 2.4s linear infinite;
+}
+
+.nexum-chat-live-tail .tail-glyph {
+  animation: nexum-chat-spin 1.1s linear infinite;
+}
+
+.nexum-chat-live-tail .tail-glyph.is-wait {
+  animation: none;
+  color: var(--nexum-chat-warning);
+}
+
+.nexum-chat-live-tail .tail-sum {
+  overflow: hidden;
+  color: var(--nexum-chat-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ===== Skill chips ===== */
 
 .nexum-chat-chips,
@@ -2814,6 +2861,10 @@
   }
 
   .thinking-card {
+    margin-left: 0;
+  }
+
+  .nexum-chat-live-tail {
     margin-left: 0;
   }
 

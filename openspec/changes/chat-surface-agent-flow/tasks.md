@@ -9,6 +9,7 @@
 - [x] 2.3 chat-surface.tsx：按 runID 分回合渲染，回合头（用户指令摘要 + 统计胶囊 tools/failed/waiting）
 - [x] 3.1 chat-surface.tsx：子代理内联卡（卡片壳、状态字符、置顶权限审批 allow/deny、点开进抽屉）
 - [x] 3.2 chat-surface.tsx：抽屉生命周期核对（关闭销毁 DOM + 断 SSE、回放页大小 5、增量追加、无手动停止）
-- [x] 4.1 i18n.ts：turnStats / turnWaiting 文案（中/英/日）
+- [x] 4.1 i18n.ts：turnStats / turnWaiting 文案（中/英/日）；思考动画统一为 ✻ Thinking 标准形态
+- [x] 4.2 chat-surface.tsx：时间线尾部实时状态行 LiveTailIndicator（Thinking / 工具 / 权限三态，防重复渲染）
 - [x] 5.1 渲染契约测试更新（chat-styles.test.ts 覆盖卡片/回合头/思考行/权限区契约）
 - [x] 5.2 `bun test` 100 pass、根 `bun run check`（lint + 15 包 typecheck）通过
