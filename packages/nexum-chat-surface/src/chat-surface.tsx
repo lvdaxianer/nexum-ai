@@ -2915,8 +2915,9 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
   const chars = () => (props.item.content ?? "").length
   // 空白内容（空格/换行构成的占位推理）不渲染，避免出现裸 ✻。
   const text = () => (props.item.content ?? "").trim()
-  // 碎片推理（工具调用之间只流来几个 token）不值得折叠框外壳，按行内文字渲染。
-  const compact = () => text().length < 16
+  // 渐进显露：不足 8 字的残句碎片（常被工具调用打断的半句话）不渲染；
+  // 8~31 字按行内文字渲染；32 字以上才值得折叠框外壳。
+  const compact = () => text().length < 32
   let copyElement: HTMLDivElement | undefined
   const copyScrollBatch = createFrameBatch(() => {
     if (copyElement) copyElement.scrollTop = copyElement.scrollHeight
@@ -2932,7 +2933,7 @@ function ReasoningView(props: { readonly item: ChatItem; readonly locale?: strin
   })
   onCleanup(() => copyScrollBatch.clear())
   return (
-    <Show when={text().length > 0} fallback={null}>
+    <Show when={text().length >= 8} fallback={null}>
     <Show when={!compact()} fallback={<div class={`nexum-chat-reasoning is-compact ${live() ? "is-live" : ""}`}><span class="nexum-chat-reasoning-stars" aria-hidden="true">✻</span><span class="reasoning-inline">{text()}</span></div>}>
       <div class={`nexum-chat-reasoning ${live() ? "is-live" : ""} ${chars() === 0 ? "is-empty" : ""}`}>
       <button type="button" class="nexum-chat-reasoning-head" aria-expanded={open()} onClick={() => { setTouched(true); setUserOpen(!open()) }}>
