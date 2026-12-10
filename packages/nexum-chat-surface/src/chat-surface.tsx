@@ -2203,7 +2203,7 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
         style={props.item.kind === "subagent" && (props.item.subagentDepth ?? 1) > 1 ? { "margin-left": `${((props.item.subagentDepth ?? 1) - 1) * 18}px` } : undefined}
       >
         <div class={props.turnStart === false ? "nexum-chat-turn-continuation" : "nexum-chat-turn"}>
-          <Show when={props.turnStart !== false && (props.turnStats?.tools ?? 0) > 0}>
+          <Show when={props.turnStart !== false && !props.transcript && (props.turnStats?.tools ?? 0) > 0}>
             <div class="nexum-chat-turn-head">
               <span class="nexum-chat-turn-rule" aria-hidden="true" />
               <span class="nexum-chat-turn-stats" classList={{ "has-failed": (props.turnStats?.failed ?? 0) > 0 }}>
