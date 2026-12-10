@@ -782,22 +782,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
     subagentTrigger = undefined
   }
 
-  /** 面板与弹框共用的停止子代理入口。 */
-  async function cancelSubagentRun(childSessionID: string) {
-    if (subagentBusy()) return
-    setSubagentBusy(`cancel:${childSessionID}`)
-    setSubagentError("")
-    try {
-      if (!adapter.cancelSubagent) return
-      await adapter.cancelSubagent({ parentSessionID: props.sessionID, childSessionID })
-      setNotice(copy("subagentCancelSubmitted"))
-    } catch (error) {
-      setSubagentError(messageFrom(error, copy("subagentCancelFailed")))
-    } finally {
-      setSubagentBusy("")
-    }
-  }
-
   async function loadSubagentResult(childSessionID: string, currentLifecycle: number) {
     if (!adapter.getSubagentResult || !isCurrent(props.sessionID, currentLifecycle)) return
     try {
@@ -1852,7 +1836,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
             setSubagentBusy("")
           }
         }}
-        onCancel={(childSessionID) => void cancelSubagentRun(childSessionID)}
         onPermission={(childSessionID, requestID, decision) => void replySubagentPermission(childSessionID, requestID, decision)}
       />
       <div class="nexum-chat-body-wrap">
@@ -2569,7 +2552,6 @@ function SubagentPanel(props: {
   readonly onOpen: (childSessionID: string) => void | Promise<void>
   readonly onToggleLive: (childSessionID: string) => void
   readonly onPrompt: (childSessionID: string) => void | Promise<void>
-  readonly onCancel: (childSessionID: string) => void | Promise<void>
   readonly onPermission: (childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") => void | Promise<void>
 }) {
   return (
@@ -2622,9 +2604,6 @@ function SubagentPanel(props: {
                 <div class="nexum-chat-subagent-actions">
                   <Show when={canPrompt()}>
                     <button type="button" class="nexum-chat-button" disabled={Boolean(props.busy)} onClick={() => props.onPromptTargetChange(props.promptTarget === item.childSessionID ? "" : item.childSessionID)}>{chatSurfaceText(props.locale, "subagentPrompt")}</button>
-                  </Show>
-                  <Show when={item.status === "running"}>
-                    <button type="button" class="nexum-chat-button is-danger" disabled={Boolean(props.busy)} onClick={() => void props.onCancel(item.childSessionID)}>{isBusy() ? chatSurfaceText(props.locale, "cancelling") : chatSurfaceText(props.locale, "subagentStop")}</button>
                   </Show>
                 </div>
                 <Show when={props.promptTarget === item.childSessionID}>

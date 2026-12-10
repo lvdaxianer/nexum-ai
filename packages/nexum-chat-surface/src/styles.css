@@ -462,6 +462,13 @@
   cursor: pointer;
 }
 
+/* 窄屏下名称单行截断，避免词中折行 */
+.nexum-chat-subagent-open strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .nexum-chat-subagent-open span {
   overflow: hidden;
   color: var(--nexum-chat-muted, #64748b);
