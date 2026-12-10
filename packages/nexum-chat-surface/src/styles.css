@@ -2942,36 +2942,24 @@
     font-size: 12.5px;
   }
 
+  /* 执行行全宽度强制单行：摘要等宽截断不换行，glyph 显式定位避免自动放置歧义 */
   .nexum-chat-execution {
-    grid-template-columns: 1.1rem minmax(0, 1fr) auto auto;
+    grid-template-columns: 1.1rem auto minmax(0, 1fr) auto 0.8rem;
     min-height: var(--nexum-chat-tap-min);
   }
 
-  .nexum-chat-execution > strong {
-    grid-column: 2;
+  .nexum-chat-execution > .nexum-chat-exec-glyph {
+    grid-column: 1;
     grid-row: 1;
+  }
+
+  .nexum-chat-execution > strong {
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .nexum-chat-execution > em {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
-  /* 摘要折到第二行整宽；glyph 与 chevron 排除在外，保持第一行定位 */
-  .nexum-chat-execution > span:not(.nexum-chat-exec-glyph):not(.nexum-chat-execution-chev) {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .nexum-chat-execution-chev {
-    grid-column: 4;
-    grid-row: 1;
-  }
-
   .nexum-chat-execution pre {
-    grid-row: 3;
+    grid-row: 2;
   }
 
   .nexum-chat-request,
