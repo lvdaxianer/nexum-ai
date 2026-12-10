@@ -2666,6 +2666,8 @@ function railGlyph(status: ChatSubagentCatalogItem["status"]): string {
 }
 
 /** 选中子代理后的只读 transcript modal：先展示最近 10 条，再继续追加实时事件。 */
+const DRAWER_THINKING_TAIL: ChatItem = { id: "drawer-thinking-tail", kind: "status", status: "streaming", title: "Thinking", content: "Thinking", localTime: "" }
+
 function SubagentTranscriptModal(props: {
   readonly item: ChatSubagentCatalogItem | undefined
   readonly items: readonly ChatItem[]
@@ -2699,6 +2701,24 @@ function SubagentTranscriptModal(props: {
       stats.set(runID, entry)
     }
     return stats
+  })
+  const tailItem = createMemo(() => {
+    const items = props.items
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i]
+      if (!AGENT_TURN_KINDS.has(item.kind)) continue
+      if (item.kind === "assistant") return undefined
+      if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
+      return undefined
+    }
+    return undefined
+  })
+  // 打开抽屉时若 child 已在思考/执行（开始事件早于打开时刻，回放不含运行态条目），
+  // 用稳定的合成条目补一条 Thinking 尾行，避免尾部空白。
+  const genericTail = createMemo(() => {
+    if (tailItem() || !props.item) return undefined
+    if (props.item.status !== "running" && props.item.status !== "starting") return undefined
+    return DRAWER_THINKING_TAIL
   })
   createEffect(() => {
     const last = props.items.at(-1)
@@ -2741,6 +2761,9 @@ function SubagentTranscriptModal(props: {
                         <ChatItemView item={entry} locale={props.locale} turnStart={turns().has(entry.id)} turnStats={turnStats().get(entry.runID ?? entry.id)} transcript />
                       </div>
                     )}</For>
+                    <Show when={tailItem() ?? genericTail()}>
+                      {(tail) => <LiveTailIndicator item={tail()} locale={props.locale} />}
+                    </Show>
                   </Show>
                 </Show>
               </Show>
