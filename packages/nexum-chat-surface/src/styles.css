@@ -1765,7 +1765,7 @@
   visibility: hidden;
 }
 
-/* 详情折叠为行尾 chevron（Codex 式），展开后 chevron 留在行尾、pre 落到下一整行 */
+/* 详情折叠为行尾 chevron（Codex 式），展开后 chevron 悬在详情右上角，pre 紧贴行底 */
 .nexum-chat-execution-detail {
   grid-column: 5;
   justify-self: end;
@@ -1775,8 +1775,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 4px;
   color: var(--nexum-chat-muted);
   cursor: pointer;
@@ -1790,11 +1790,12 @@
 
 .nexum-chat-execution-detail summary::before {
   content: "▸";
-  font-size: 10px;
+  font-size: 12px;
   transition: transform 0.2s ease;
 }
 
 .nexum-chat-execution-detail[open] {
+  position: relative;
   display: grid;
   grid-column: 1 / -1;
   grid-row: 2;
@@ -1803,7 +1804,9 @@
 }
 
 .nexum-chat-execution-detail[open] summary {
-  grid-column: 2;
+  position: absolute;
+  top: 0;
+  right: 0;
 }
 
 .nexum-chat-execution-detail[open] summary::before {
@@ -1812,8 +1815,8 @@
 
 .nexum-chat-execution-detail[open] pre {
   grid-column: 1 / -1;
-  grid-row: 2;
-  margin-top: 6px;
+  grid-row: 1;
+  margin-top: 2px;
 }
 
 /* ===== 回合头与统计 ===== */
