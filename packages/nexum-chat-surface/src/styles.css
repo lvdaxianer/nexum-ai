@@ -573,18 +573,62 @@
 .nexum-chat-item.status-completed .nexum-chat-status-dot { background: var(--nexum-chat-success); }
 .nexum-chat-item.status-failed .nexum-chat-status-dot { background: var(--nexum-chat-danger); }
 
+/* 内联子代理卡：外壳承载边框底色，头部行保持透明，置顶权限区贴在卡内 */
+.nexum-chat-subagent-card {
+  overflow: hidden;
+  width: 100%;
+  max-width: none;
+  border: 1px solid var(--nexum-chat-border);
+  border-radius: 8px;
+  background: var(--nexum-chat-panel);
+}
+
+.nexum-chat-item.subagent.status-failed .nexum-chat-subagent-card {
+  border-color: color-mix(in srgb, var(--nexum-chat-danger) 35%, transparent);
+  background: var(--nexum-chat-danger-soft);
+}
+
+.nexum-chat-subagent-inline-perms {
+  border-top: 1px solid var(--nexum-chat-border);
+  background: var(--nexum-chat-warning-soft);
+}
+
+.nexum-chat-subagent-inline-perm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.nexum-chat-subagent-inline-perm > span {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--nexum-chat-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-subagent-inline-perm > div {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .nexum-chat-subagent-receipt {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   max-width: none;
-  padding: 5px 8px;
+  padding: 4px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font-size: 13px;
+  line-height: 1.45;
   text-align: left;
   cursor: pointer;
 }
@@ -1525,45 +1569,93 @@
   font-size: 11px;
 }
 
-.thinking-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--nexum-chat-accent);
-  animation: nexum-chat-pulse 1.2s ease-in-out infinite;
+.thinking-stars {
+  color: var(--nexum-chat-accent);
+  font-size: 13px;
+  line-height: 1;
+  transform-origin: 50% 55%;
+}
+
+.nexum-chat-item.status-running .thinking-stars,
+.nexum-chat-item.status-streaming .thinking-stars {
+  animation: nexum-chat-spin 2.4s linear infinite;
+}
+
+.thinking-dots i {
+  display: inline-block;
+  font-style: normal;
+  animation: nexum-chat-blink 1.2s infinite;
+}
+
+.thinking-dots i:nth-child(2) { animation-delay: 0.2s; }
+.thinking-dots i:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes nexum-chat-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes nexum-chat-blink {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
 }
 
 /* ===== 执行行：紧凑时间线记录行 ===== */
 
 .nexum-chat-execution {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: 1.1rem auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
   width: 100%;
   max-width: none;
-  padding: 4px 8px;
-  border: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--nexum-chat-border);
   border-radius: 8px;
-  background: transparent;
+  background: var(--nexum-chat-panel);
   font-size: 12px;
+  line-height: 1.45;
 }
 
+.nexum-chat-item.status-failed .nexum-chat-execution {
+  border-color: color-mix(in srgb, var(--nexum-chat-danger) 35%, transparent);
+  background: var(--nexum-chat-danger-soft);
+}
+
+.nexum-chat-exec-glyph {
+  display: inline-block;
+  width: 1.1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  color: var(--nexum-chat-muted);
+}
+
+.nexum-chat-item.status-running .nexum-chat-exec-glyph,
+.nexum-chat-item.status-streaming .nexum-chat-exec-glyph {
+  color: var(--nexum-chat-accent);
+  animation: nexum-chat-spin 1.1s linear infinite;
+}
+
+.nexum-chat-item.status-completed .nexum-chat-exec-glyph { color: var(--nexum-chat-success); }
+.nexum-chat-item.status-failed .nexum-chat-exec-glyph { color: var(--nexum-chat-danger); }
+.nexum-chat-item.status-waiting .nexum-chat-exec-glyph { color: var(--nexum-chat-warning); }
+
 .nexum-chat-execution:hover {
-  background: transparent;
+  background: var(--nexum-chat-panel);
 }
 
 .nexum-chat-execution.is-model-process {
   width: 100%;
   max-width: none;
-  background: transparent;
+  background: var(--nexum-chat-panel);
 }
 
 .nexum-chat-execution.is-model-process:hover {
-  background: transparent;
+  background: var(--nexum-chat-panel);
 }
 
-.nexum-chat-execution > span:not(.nexum-chat-status-dot) {
+.nexum-chat-execution > span:not(.nexum-chat-exec-glyph) {
   overflow: hidden;
   color: var(--nexum-chat-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1645,6 +1737,81 @@
   grid-column: 1 / -1;
   grid-row: 2;
   margin-top: 6px;
+}
+
+/* ===== 回合头与统计 ===== */
+
+.nexum-chat-turn-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  color: var(--nexum-chat-muted);
+  font-size: 11.5px;
+}
+
+.nexum-chat-turn-name {
+  overflow: hidden;
+  max-width: 45%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexum-chat-turn-rule {
+  flex: 1 1 auto;
+  border-top: 1px solid var(--nexum-chat-border);
+}
+
+.nexum-chat-turn-stats {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid var(--nexum-chat-border);
+  border-radius: 999px;
+  background: var(--nexum-chat-bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.nexum-chat-turn-stats.has-failed {
+  border-color: color-mix(in srgb, var(--nexum-chat-danger) 35%, transparent);
+  color: var(--nexum-chat-danger);
+}
+
+.nexum-chat-turn-stats .is-waiting {
+  color: var(--nexum-chat-warning);
+}
+
+/* ===== 思考行动画与推理摘要 ===== */
+
+.thinking-elapsed {
+  min-width: 3.2em;
+  color: var(--nexum-chat-accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.reasoning-teaser {
+  margin: 2px 0 8px 42px;
+  padding-left: 10px;
+  max-width: 640px;
+  border-left: 2px solid var(--nexum-chat-border);
+  color: var(--nexum-chat-muted);
+  font-size: 12px;
+  font-style: italic;
+  animation: nexum-chat-fadeup 0.5s ease both;
+}
+
+@keyframes nexum-chat-fadeup {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* ===== Skill chips ===== */

@@ -4,10 +4,25 @@ const chatSurfaceSource = await Bun.file(new URL("../src/chat-surface.tsx", impo
 const chatSurfaceStyles = await Bun.file(new URL("../src/styles.css", import.meta.url)).text()
 
 describe("ChatSurface execution-row presentation", () => {
-  test("renders subagent receipts as transparent full-width timeline items", () => {
-    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-receipt\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;/s)
-    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-receipt\s*\{[^}]*background:\s*transparent;/s)
-    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-receipt:hover\s*\{[^}]*background:\s*transparent;/s)
+  test("renders subagent receipts as full-width status cards", () => {
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-card\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-card\s*\{[^}]*background:\s*var\(--nexum-chat-panel\);/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-item\.subagent\.status-failed \.nexum-chat-subagent-card\s*\{[^}]*background:\s*var\(--nexum-chat-danger-soft\);/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-inline-perm\s*\{[^}]*align-items:\s*center;/s)
+  })
+
+  test("renders turn headers with live stats pills", () => {
+    expect(chatSurfaceSource).toContain('class="nexum-chat-turn-head"')
+    expect(chatSurfaceSource).toContain('class="nexum-chat-turn-stats"')
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-turn-stats\s*\{[^}]*border-radius:\s*999px;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-turn-stats\.has-failed\s*\{[^}]*color:\s*var\(--nexum-chat-danger\);/s)
+  })
+
+  test("renders the reasoning teaser with a fade-up entrance", () => {
+    expect(chatSurfaceSource).toContain('class="reasoning-teaser"')
+    expect(chatSurfaceSource).toContain('class="thinking-elapsed"')
+    expect(chatSurfaceStyles).toMatch(/\.reasoning-teaser\s*\{[^}]*animation:\s*nexum-chat-fadeup/s)
+    expect(chatSurfaceStyles).toContain("@keyframes nexum-chat-fadeup")
   })
 
   test("keeps long permission resources on one line with an ellipsis", () => {
@@ -15,16 +30,32 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-permission-request span\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s)
   })
 
-  test("renders every execution row as a transparent full-width timeline item", () => {
+  test("renders every execution row as a full-width grid status card", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;/s)
-    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\s*\{[^}]*background:\s*transparent;/s)
-    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution:hover\s*\{[^}]*background:\s*transparent;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\s*\{[^}]*grid-template-columns:\s*1\.1rem auto minmax\(0, 1fr\) auto auto;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\s*\{[^}]*align-items:\s*center;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\s*\{[^}]*background:\s*var\(--nexum-chat-panel\);/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-item\.status-failed \.nexum-chat-execution\s*\{[^}]*background:\s*var\(--nexum-chat-danger-soft\);/s)
   })
 
-  test("keeps model process rows explicitly transparent", () => {
+  test("keeps model process rows as full-width status cards", () => {
     expect(chatSurfaceSource).toContain('"is-model-process": props.item.eventType === "model.attempt" || props.item.eventType === "model.retry"')
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\.is-model-process\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;/s)
-    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\.is-model-process\s*\{[^}]*background:\s*transparent;/s)
-    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\.is-model-process:hover\s*\{[^}]*background:\s*transparent;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-execution\.is-model-process\s*\{[^}]*background:\s*var\(--nexum-chat-panel\);/s)
+  })
+
+  test("maps run state to status glyphs with a spinning running state", () => {
+    expect(chatSurfaceSource).toContain("function executionGlyph(")
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-exec-glyph\s*\{[^}]*width:\s*1\.1rem;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-item\.status-running \.nexum-chat-exec-glyph[^{]*\{[^}]*animation:\s*nexum-chat-spin/s)
+    expect(chatSurfaceStyles).toContain("@keyframes nexum-chat-spin")
+  })
+
+  test("renders the thinking line with stars and breathing dots", () => {
+    expect(chatSurfaceSource).toContain('class="thinking-stars"')
+    expect(chatSurfaceSource).toContain('class="thinking-dots"')
+    expect(chatSurfaceStyles).toMatch(/\.thinking-stars\s*\{[^}]*color:\s*var\(--nexum-chat-accent\);/s)
+    expect(chatSurfaceStyles).toMatch(/\.thinking-dots i\s*\{[^}]*animation:\s*nexum-chat-blink/s)
+    expect(chatSurfaceStyles).toContain("@keyframes nexum-chat-blink")
   })
 })
