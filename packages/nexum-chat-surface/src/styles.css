@@ -1592,15 +1592,10 @@
   color: var(--nexum-chat-muted);
 }
 
-/* 思考卡外壳：行 + 推理摘要同卡，摘要与正文列对齐 */
+/* 思考行：无框平面行，与尾部实时状态行同一视觉语言 */
 .thinking-card {
-  margin: 0 0 8px 42px;
-  padding: 9px 12px;
-  max-width: 640px;
-  border: 1px solid var(--nexum-chat-border);
-  border-radius: 9px;
-  background: var(--nexum-chat-bubble-agent-bg);
-  box-shadow: 0 1px 4px var(--nexum-chat-shadow-soft);
+  margin: 0 0 6px 42px;
+  color: var(--nexum-chat-muted);
 }
 
 .thinking-card .nexum-chat-status-item.thinking-status::before,
@@ -1829,7 +1824,7 @@
 }
 
 .reasoning-teaser {
-  margin: 4px 0 0 9px;
+  margin: 2px 0 6px 21px;
   padding-left: 10px;
   border-left: 2px solid var(--nexum-chat-border);
   color: var(--nexum-chat-muted);

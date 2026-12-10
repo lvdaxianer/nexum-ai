@@ -529,11 +529,13 @@ export function ChatSurface(props: ChatSurfaceProps) {
   })
   // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
   // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
+  // assistant 流式条目自身就是实时信号，不需要尾部行代言。
   const liveTailItem = createMemo(() => {
     const items = orderedChatItems()
     for (let i = items.length - 1; i >= 0; i -= 1) {
       const item = items[i]
       if (!AGENT_TURN_KINDS.has(item.kind)) continue
+      if (item.kind === "assistant") return undefined
       if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
       return undefined
     }

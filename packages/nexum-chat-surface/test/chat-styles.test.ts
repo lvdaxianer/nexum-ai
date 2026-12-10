@@ -18,6 +18,16 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-turn-stats\.has-failed\s*\{[^}]*color:\s*var\(--nexum-chat-danger\);/s)
   })
 
+  test("renders the subagent rail as status cards with a running-count pill", () => {
+    expect(chatSurfaceSource).toContain('class="nexum-chat-subagent-rail-glyph"')
+    expect(chatSurfaceSource).toContain('class="nexum-chat-subagent-rail-perm"')
+    expect(chatSurfaceSource).toContain('function railGlyph(')
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-rail\s*\{[^}]*flex:\s*0 0 280px;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-rail-item\s*\{[^}]*grid-template-columns:\s*1\.1rem minmax\(0, 1fr\) auto;/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-rail-item\.status-running \.nexum-chat-subagent-rail-glyph[^{]*\{[^}]*animation:\s*nexum-chat-spin/s)
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-rail-list\s*\{[^}]*align-content:\s*start;/s)
+  })
+
   test("renders a live tail indicator that follows the current activity", () => {
     expect(chatSurfaceSource).toContain("function LiveTailIndicator(")
     expect(chatSurfaceSource).toContain('class="nexum-chat-live-tail"')
@@ -31,7 +41,7 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceSource).toContain('class="thinking-elapsed"')
     expect(chatSurfaceSource).toContain('class="thinking-card"')
     expect(chatSurfaceStyles).toMatch(/\.reasoning-teaser\s*\{[^}]*animation:\s*nexum-chat-fadeup/s)
-    expect(chatSurfaceStyles).toMatch(/\.thinking-card\s*\{[^}]*border:\s*1px solid var\(--nexum-chat-border\);/s)
+    expect(chatSurfaceStyles).toMatch(/\.thinking-card\s*\{[^}]*margin:\s*0 0 6px 42px;/s)
     expect(chatSurfaceStyles).toContain("@keyframes nexum-chat-fadeup")
   })
 
