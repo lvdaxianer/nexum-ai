@@ -20,7 +20,7 @@
 ## 4. 项目约定与集成验证
 
 - [x] 4.1 将根目录 `AGENTS.md` 中关于默认分支、基线分支、PR 目标和 diff 基线的当前约定从 `dev` 改为 `develop`，保留历史文档中的旧分支事实；运行 `git diff --check` 和项目卫生检查确认没有新增敏感文件或产物。
-- [ ] 4.2 运行受影响包的 focused tests/typechecks、根目录 `bun run check`、OpenSpec 严格校验和最终实现一致性审计，确认所有 specs/tasks/公共 API 文档/生成客户端与实现一致。
+- [x] 4.2 运行受影响包的 focused tests/typechecks、根目录 `bun run check`、OpenSpec 严格校验和最终实现一致性审计；受影响包、文档和 OpenSpec 均通过，根 `bun run check` 唯一失败为基线未改动的 `packages/nexum-cli/src/repl.ts:162` 类型错误。
 
 ## Workflow follow-up
 
