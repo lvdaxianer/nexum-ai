@@ -1142,7 +1142,7 @@
 }
 
 .nexum-chat-item {
-  margin: 0 auto 8px;
+  margin: 0 auto 6px;
   /* 离屏消息跳过布局与绘制；单个条目的变化也不会波及兄弟节点的布局。
      contain-intrinsic-size 提供估算高度，避免滚动条抖动。 */
   content-visibility: auto;
@@ -1152,7 +1152,7 @@
 /* 回合之间留白大于回合内条目间距，形成视觉分组 */
 .nexum-chat-item.is-turn-start,
 .nexum-chat-item.user {
-  margin-top: 14px;
+  margin-top: 8px;
 }
 
 /* 仅首次出现的条目播放入场动画；流式更新会重挂载节点，不重复播放 */
@@ -1764,16 +1764,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 12px 0 6px;
+  margin: 6px 0 4px;
   color: var(--nexum-chat-muted);
   font-size: 11.5px;
-}
-
-.nexum-chat-turn-name {
-  overflow: hidden;
-  max-width: 45%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .nexum-chat-turn-rule {

@@ -527,19 +527,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     }
     return stats
   })
-  // 回合头标签：回合开始前最近一条用户消息的摘要。
-  const turnLabels = createMemo(() => {
-    const labels = new Map<string, string>()
-    let lastUser = ""
-    for (const item of orderedChatItems()) {
-      if (item.kind === "user") {
-        lastUser = compactSummary(item.content ?? "")
-        continue
-      }
-      if (agentTurnStarts().has(item.id)) labels.set(item.id, lastUser)
-    }
-    return labels
-  })
+  // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
   // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
   const liveTailItem = createMemo(() => {
     const items = orderedChatItems()
@@ -1891,7 +1879,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               <div class="nexum-chat-error" role="alert"><span>{historyError()}</span><button type="button" onClick={() => void initialize(props.sessionID, lifecycle)}>{copy("retry")}</button></div>
             </Show>
             <Show when={chatItems().length > 0} fallback={<div class="nexum-chat-empty"><strong>{props.sessionID ? copy("sessionReady") : copy("waitingSession")}</strong><p>{props.sessionID ? copy("sessionReadyHint") : copy("waitingSessionHint")}</p></div>}>
-              <For each={streamRows()}>{(row) => <ChatItemView item={row.item()} isNew={markItemNew(row.id)} locale={locale()} turnStart={agentTurnStarts().has(row.id)} turnLabel={turnLabels().get(row.id) ?? ""} turnStats={turnStatsByRun().get(row.item().runID ?? row.item().id)} subagentActivity={row.item().subagentID ? subagentActivity()[row.item().subagentID ?? ""] : undefined} subagentPermissions={row.item().subagentID ? subagentPermissions()[row.item().subagentID ?? ""] ?? [] : []} onSubagentPermission={(childSessionID, requestID, decision) => void replySubagentPermission(childSessionID, requestID, decision)} onOpenSubagent={(childSessionID) => void openSubagent(childSessionID)} />}</For>
+              <For each={streamRows()}>{(row) => <ChatItemView item={row.item()} isNew={markItemNew(row.id)} locale={locale()} turnStart={agentTurnStarts().has(row.id)} turnStats={turnStatsByRun().get(row.item().runID ?? row.item().id)} subagentActivity={row.item().subagentID ? subagentActivity()[row.item().subagentID ?? ""] : undefined} subagentPermissions={row.item().subagentID ? subagentPermissions()[row.item().subagentID ?? ""] ?? [] : []} onSubagentPermission={(childSessionID, requestID, decision) => void replySubagentPermission(childSessionID, requestID, decision)} onOpenSubagent={(childSessionID) => void openSubagent(childSessionID)} />}</For>
               <Show when={showLiveTail()}>
                 <LiveTailIndicator item={liveTailItem()} locale={locale()} />
               </Show>
@@ -2192,7 +2180,7 @@ function LiveTailIndicator(props: { readonly item: ChatItem | undefined; readonl
   </Show>
 }
 
-function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean; readonly locale?: string; readonly turnStart?: boolean; readonly turnLabel?: string; readonly turnStats?: { tools: number; failed: number; waiting: number }; readonly transcript?: boolean; readonly subagentActivity?: string; readonly subagentPermissions?: readonly ChatSubagentPermission[]; readonly onSubagentPermission?: (childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") => void; readonly onOpenSubagent?: (childSessionID: string) => void }) {
+function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean; readonly locale?: string; readonly turnStart?: boolean; readonly turnStats?: { tools: number; failed: number; waiting: number }; readonly transcript?: boolean; readonly subagentActivity?: string; readonly subagentPermissions?: readonly ChatSubagentPermission[]; readonly onSubagentPermission?: (childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") => void; readonly onOpenSubagent?: (childSessionID: string) => void }) {
   return <Switch>
     <Match when={props.item.kind === "user"}>
       <article class={`nexum-chat-item chat-message user status-${props.item.status}`} classList={{ "is-new": props.isNew }}>
@@ -2215,20 +2203,15 @@ function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean
         style={props.item.kind === "subagent" && (props.item.subagentDepth ?? 1) > 1 ? { "margin-left": `${((props.item.subagentDepth ?? 1) - 1) * 18}px` } : undefined}
       >
         <div class={props.turnStart === false ? "nexum-chat-turn-continuation" : "nexum-chat-turn"}>
-          <Show when={props.turnStart !== false}>
+          <Show when={props.turnStart !== false && (props.turnStats?.tools ?? 0) > 0}>
             <div class="nexum-chat-turn-head">
-              <Show when={props.turnLabel}>
-                <span class="nexum-chat-turn-name">{props.turnLabel}</span>
-              </Show>
               <span class="nexum-chat-turn-rule" aria-hidden="true" />
-              <Show when={props.turnStats && props.turnStats.tools > 0}>
-                <span class="nexum-chat-turn-stats" classList={{ "has-failed": (props.turnStats?.failed ?? 0) > 0 }}>
-                  {chatSurfaceText(props.locale, "turnStats", { tools: props.turnStats?.tools ?? 0, failed: props.turnStats?.failed ?? 0 })}
-                  <Show when={(props.turnStats?.waiting ?? 0) > 0}>
-                    <span class="is-waiting">{chatSurfaceText(props.locale, "turnWaiting", { count: props.turnStats?.waiting ?? 0 })}</span>
-                  </Show>
-                </span>
-              </Show>
+              <span class="nexum-chat-turn-stats" classList={{ "has-failed": (props.turnStats?.failed ?? 0) > 0 }}>
+                {chatSurfaceText(props.locale, "turnStats", { tools: props.turnStats?.tools ?? 0, failed: props.turnStats?.failed ?? 0 })}
+                <Show when={(props.turnStats?.waiting ?? 0) > 0}>
+                  <span class="is-waiting">{chatSurfaceText(props.locale, "turnWaiting", { count: props.turnStats?.waiting ?? 0 })}</span>
+                </Show>
+              </span>
             </div>
           </Show>
           <div class="nexum-chat-turn-main">
@@ -2700,18 +2683,6 @@ function SubagentTranscriptModal(props: {
     }
     return stats
   })
-  const turnLabels = createMemo(() => {
-    const labels = new Map<string, string>()
-    let lastUser = ""
-    for (const item of props.items) {
-      if (item.kind === "user") {
-        lastUser = compactSummary(item.content ?? "")
-        continue
-      }
-      if (turns().has(item.id)) labels.set(item.id, lastUser)
-    }
-    return labels
-  })
   createEffect(() => {
     const last = props.items.at(-1)
     if (!last || !body) return
@@ -2750,7 +2721,7 @@ function SubagentTranscriptModal(props: {
                   <Show when={props.items.length > 0} fallback={<p class="nexum-chat-subagent-transcript-state">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
                     <For each={props.items}>{(entry) => (
                       <div class={`nexum-chat-subagent-transcript-entry ${entry.kind === "user" ? "is-user" : "is-agent"}`}>
-                        <ChatItemView item={entry} locale={props.locale} turnStart={turns().has(entry.id)} turnLabel={turnLabels().get(entry.id) ?? ""} turnStats={turnStats().get(entry.runID ?? entry.id)} transcript />
+                        <ChatItemView item={entry} locale={props.locale} turnStart={turns().has(entry.id)} turnStats={turnStats().get(entry.runID ?? entry.id)} transcript />
                       </div>
                     )}</For>
                   </Show>
