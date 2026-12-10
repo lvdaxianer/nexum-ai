@@ -528,19 +528,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
     return stats
   })
   // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
-  // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
-  // assistant 流式条目自身就是实时信号，不需要尾部行代言。
-  const liveTailItem = createMemo(() => {
-    const items = orderedChatItems()
-    for (let i = items.length - 1; i >= 0; i -= 1) {
-      const item = items[i]
-      if (!AGENT_TURN_KINDS.has(item.kind)) continue
-      if (item.kind === "assistant") return undefined
-      if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
-      return undefined
-    }
-    return undefined
-  })
+  // 时间线尾部的实时状态（思考条目 kind 为 status，由 liveTailFromItems 识别）。
+  const liveTailItem = createMemo(() => liveTailFromItems(orderedChatItems()))
   // 活动条目已在流末尾且用户正在跟随滚动时，条目自身可见，不重复渲染尾部行。
   const showLiveTail = createMemo(() => {
     const item = liveTailItem()
@@ -2117,6 +2106,20 @@ function executionGlyph(status: ChatItem["status"]): string {
   return "✓"
 }
 
+/** 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
+    assistant 流式条目自身就是实时信号，不需要尾部行代言；思考条目 kind 为 status。 */
+function liveTailFromItems(items: readonly ChatItem[]): ChatItem | undefined {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i]
+    if (item.kind === "user") continue
+    if (item.kind === "assistant") return undefined
+    if (!AGENT_TURN_KINDS.has(item.kind) && item.kind !== "status") continue
+    if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
+    return undefined
+  }
+  return undefined
+}
+
 /** 思考状态行：✻ 动画、实时秒数、呼吸点与推理摘要。 */
 function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: string }) {
   const running = () => props.item.status === "streaming" || props.item.status === "running"
@@ -2702,23 +2705,20 @@ function SubagentTranscriptModal(props: {
     }
     return stats
   })
-  const tailItem = createMemo(() => {
-    const items = props.items
-    for (let i = items.length - 1; i >= 0; i -= 1) {
-      const item = items[i]
-      if (!AGENT_TURN_KINDS.has(item.kind)) continue
-      if (item.kind === "assistant") return undefined
-      if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
-      return undefined
-    }
-    return undefined
-  })
+  const tailItem = createMemo(() => liveTailFromItems(props.items))
   // 打开抽屉时若 child 已在思考/执行（开始事件早于打开时刻，回放不含运行态条目），
   // 用稳定的合成条目补一条 Thinking 尾行，避免尾部空白。
   const genericTail = createMemo(() => {
     if (tailItem() || !props.item) return undefined
     if (props.item.status !== "running" && props.item.status !== "starting") return undefined
     return DRAWER_THINKING_TAIL
+  })
+  // 活动条目已在流末尾且抽屉正在跟随滚动时，条目自身可见，不重复渲染尾部行。
+  const showTail = createMemo(() => {
+    const tail = tailItem() ?? genericTail()
+    if (!tail) return false
+    if (props.items.at(-1)?.id !== tail.id) return true
+    return !following()
   })
   createEffect(() => {
     const last = props.items.at(-1)
@@ -2761,8 +2761,8 @@ function SubagentTranscriptModal(props: {
                         <ChatItemView item={entry} locale={props.locale} turnStart={turns().has(entry.id)} turnStats={turnStats().get(entry.runID ?? entry.id)} transcript />
                       </div>
                     )}</For>
-                    <Show when={tailItem() ?? genericTail()}>
-                      {(tail) => <LiveTailIndicator item={tail()} locale={props.locale} />}
+                    <Show when={showTail()}>
+                      <LiveTailIndicator item={tailItem() ?? genericTail()} locale={props.locale} />
                     </Show>
                   </Show>
                 </Show>
