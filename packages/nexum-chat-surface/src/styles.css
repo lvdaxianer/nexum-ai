@@ -1765,57 +1765,28 @@
   visibility: hidden;
 }
 
-/* 详情折叠为行尾 chevron（Codex 式），展开后 chevron 悬在详情右上角，pre 紧贴行底 */
-.nexum-chat-execution-detail {
+/* 详情展开：整行可点击，chevron 指示展开方向，pre 落到下一整行 */
+.nexum-chat-execution.is-clickable {
+  cursor: pointer;
+}
+
+.nexum-chat-execution-chev {
   grid-column: 5;
   justify-self: end;
-}
-
-.nexum-chat-execution-detail summary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 20px;
-  height: 20px;
-  border-radius: 4px;
   color: var(--nexum-chat-muted);
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-}
-
-.nexum-chat-execution-detail summary::-webkit-details-marker {
-  display: none;
-}
-
-.nexum-chat-execution-detail summary::before {
-  content: "▸";
   font-size: 12px;
+  text-align: center;
   transition: transform 0.2s ease;
 }
 
-.nexum-chat-execution-detail[open] {
-  position: relative;
-  display: grid;
-  grid-column: 1 / -1;
-  grid-row: 2;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-
-.nexum-chat-execution-detail[open] summary {
-  position: absolute;
-  top: 0;
-  right: 0;
-}
-
-.nexum-chat-execution-detail[open] summary::before {
+.nexum-chat-execution.is-open .nexum-chat-execution-chev {
   transform: rotate(90deg);
 }
 
-.nexum-chat-execution-detail[open] pre {
+.nexum-chat-execution pre {
   grid-column: 1 / -1;
-  grid-row: 1;
+  grid-row: 2;
   margin-top: 2px;
 }
 
@@ -2914,13 +2885,12 @@
     grid-row: 2;
   }
 
-  .nexum-chat-execution-detail {
+  .nexum-chat-execution-chev {
     grid-column: 4;
     grid-row: 1;
   }
 
-  .nexum-chat-execution-detail[open] {
-    grid-column: 1 / -1;
+  .nexum-chat-execution pre {
     grid-row: 3;
   }
 

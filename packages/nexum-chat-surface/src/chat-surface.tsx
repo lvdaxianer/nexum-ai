@@ -2266,21 +2266,7 @@ function AgentItemBody(props: { readonly item: ChatItem; readonly locale?: strin
       <ReasoningView item={props.item} locale={props.locale} defaultOpen={props.transcript} />
     </Match>
     <Match when={props.item.kind === "execution"}>
-      <div
-        class="nexum-chat-execution act-row"
-        classList={{ "is-model-process": props.item.eventType === "model.attempt" || props.item.eventType === "model.retry" }}
-      >
-        <span class="nexum-chat-exec-glyph" aria-hidden="true">{executionGlyph(props.item.status)}</span>
-        <strong>{props.item.title}</strong>
-        <span>{props.item.content}</span>
-        <em>{statusLabel(props.item.status, props.locale)}</em>
-        <Show when={props.item.detail}>
-          <details class="nexum-chat-execution-detail">
-            <summary title={chatSurfaceText(props.locale, "viewDetails")} aria-label={chatSurfaceText(props.locale, "viewDetails")} />
-            <pre>{props.item.detail}</pre>
-          </details>
-        </Show>
-      </div>
+      <ExecutionRow item={props.item} locale={props.locale} />
     </Match>
     <Match when={props.item.kind === "subagent"}>
       <div class="nexum-chat-subagent-card">
@@ -2312,6 +2298,36 @@ function AgentItemBody(props: { readonly item: ChatItem; readonly locale?: strin
       </div>
     </Match>
   </Switch>
+}
+
+/** 执行行：整行可点击展开/收起输出详情（有 detail 时）。 */
+function ExecutionRow(props: { readonly item: ChatItem; readonly locale?: string }) {
+  const [open, setOpen] = createSignal(false)
+  const toggle = () => {
+    if (props.item.detail) setOpen((current) => !current)
+  }
+  return (
+    <div
+      class="nexum-chat-execution act-row"
+      classList={{ "is-model-process": props.item.eventType === "model.attempt" || props.item.eventType === "model.retry", "is-open": open(), "is-clickable": Boolean(props.item.detail) }}
+      role={props.item.detail ? "button" : undefined}
+      tabindex={props.item.detail ? 0 : undefined}
+      aria-expanded={props.item.detail ? open() : undefined}
+      onClick={toggle}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle() } }}
+    >
+      <span class="nexum-chat-exec-glyph" aria-hidden="true">{executionGlyph(props.item.status)}</span>
+      <strong>{props.item.title}</strong>
+      <span>{props.item.content}</span>
+      <em>{statusLabel(props.item.status, props.locale)}</em>
+      <Show when={props.item.detail}>
+        <span class="nexum-chat-execution-chev" title={chatSurfaceText(props.locale, "viewDetails")} aria-hidden="true">▸</span>
+      </Show>
+      <Show when={props.item.detail && open()}>
+        <pre onClick={(event) => event.stopPropagation()}>{props.item.detail}</pre>
+      </Show>
+    </div>
+  )
 }
 
 type SubagentEventType = "subagent.started" | "subagent.completed" | "subagent.failed" | "subagent.cancelled" | "subagent.inactive" | "subagent.heartbeat" | "subagent.progress" | "subagent.fallback.started" | "subagent.close.requested" | "subagent.closed"
