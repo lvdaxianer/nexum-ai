@@ -2943,12 +2943,8 @@
   }
 
   .nexum-chat-execution {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: 1.1rem minmax(0, 1fr) auto auto;
     min-height: var(--nexum-chat-tap-min);
-  }
-
-  .nexum-chat-execution > .nexum-chat-status-dot {
-    grid-row: 1;
   }
 
   .nexum-chat-execution > strong {
@@ -2963,7 +2959,8 @@
     grid-row: 1;
   }
 
-  .nexum-chat-execution > span:not(.nexum-chat-status-dot) {
+  /* 摘要折到第二行整宽；glyph 与 chevron 排除在外，保持第一行定位 */
+  .nexum-chat-execution > span:not(.nexum-chat-exec-glyph):not(.nexum-chat-execution-chev) {
     grid-column: 1 / -1;
     grid-row: 2;
   }
