@@ -1567,6 +1567,20 @@
   animation: nexum-chat-spin 2.4s linear infinite;
 }
 
+/* 碎片推理：无折叠外壳的一行内联文字 */
+.nexum-chat-reasoning.is-compact {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.reasoning-inline {
+  color: var(--nexum-chat-muted);
+  font-size: 12.5px;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
 /* 展开/收起用 grid-rows 过渡，高度变化丝滑无跳变 */
 .nexum-chat-reasoning-fold {
   display: grid;
