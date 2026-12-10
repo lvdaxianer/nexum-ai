@@ -2554,13 +2554,22 @@ function SubagentPanel(props: {
   readonly onPrompt: (childSessionID: string) => void | Promise<void>
   readonly onPermission: (childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") => void | Promise<void>
 }) {
+  const [collapsed, setCollapsed] = createSignal(false)
+  const waitingCount = () => props.items.reduce((count, item) => count + (props.permissions[item.childSessionID]?.length ?? 0), 0)
   return (
     <Show when={props.items.length > 0}>
-      <section class="nexum-chat-subagents" data-testid="subagent-panel" aria-label={chatSurfaceText(props.locale, "subagents") }>
+      <section class="nexum-chat-subagents" classList={{ "is-collapsed": collapsed() }} data-testid="subagent-panel" aria-label={chatSurfaceText(props.locale, "subagents") }>
         <div class="nexum-chat-subagents-heading">
-          <strong>{chatSurfaceText(props.locale, "subagents")}</strong>
-          <span>{props.items.length}</span>
+          <button type="button" class="nexum-chat-subagents-toggle" aria-expanded={!collapsed()} onClick={() => setCollapsed((current) => !current)}>
+            <strong>{chatSurfaceText(props.locale, "subagents")}</strong>
+            <span>{props.items.length}</span>
+            <Show when={waitingCount() > 0}>
+              <span class="nexum-chat-subagents-waiting">✚ {waitingCount()}</span>
+            </Show>
+            <span class="nexum-chat-subagents-chevron" aria-hidden="true">{collapsed() ? "▸" : "▾"}</span>
+          </button>
         </div>
+        <Show when={!collapsed()}>
         <div class="nexum-chat-subagents-list">
           <For each={props.items}>{(item) => {
             const isBusy = () => props.busy.endsWith(`:${item.childSessionID}`)
@@ -2617,6 +2626,7 @@ function SubagentPanel(props: {
           }}</For>
         </div>
         <Show when={props.error}><p class="nexum-chat-subagent-error" role="alert">{props.error}</p></Show>
+        </Show>
       </section>
     </Show>
   )
