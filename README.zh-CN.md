@@ -2,11 +2,36 @@
 
 [English](README.md)
 
+**UI 无关 · 协议优先 · 可组合**
+
 Nexum 是一个 UI 无关、协议优先、可组合的 Agent Runtime。它把 Agent 的运行语义、环境实现、应用编排、网络协议和交互 Surface 拆成清晰的模块，让同一套 Agent 能力可以被 Web、Desktop、TUI、CLI 或企业内部应用复用。
 
 Nexum 不是绑定某个 UI 的完整聊天产品，也不是把所有能力塞进一个“大 Agent 类”。它提供可运行的默认组合，同时允许替换模型、存储、Host、MCP、协议客户端和 UI。
 
 ![Nexum 工作台:流式输出与工具调用](docs/assets/readme/zh-streaming.png)
+
+## 亮点速览
+
+![Nexum 子代理:主 Agent 把代码审查与冒烟测试并行委派给两个子 Session](docs/assets/readme/subagent-demo.gif)
+
+一段录屏看全貌:主 Agent 先推理,再把两份独立工作委派给两个子
+Session,实时跟踪它们的状态并回收最终结果——全部由可嵌入的
+ChatSurface 渲染。[MP4 版本](docs/assets/readme/subagent-demo.mp4)。
+
+- **子代理并行委派** — 主 Agent 通过 `subagent`、`subagent_fork`、
+  `subagent_collect` 把独立工作交给子 Session 并行执行;ChatSurface
+  实时展示子代理状态、只读完整转录和回收结果。见[使用 Subagent 子代理](#使用-subagent-子代理)。
+- **会话在重启后存活** — durable 收件箱 + 有序事件日志与 SSE 游标,
+  崩溃、断线、部署后从 `lastSequence` 无缝续跑。
+- **Core 级权限强制** — 危险工具调用进入结构化审批协议,暂停/恢复
+  执行,而不是靠提示词“自觉”。
+- **工具与 Skill 按需加载** — Session 级工具目录;MCP、HTTP、本地
+  JavaScript 函数共用同一个 `NexumToolBinding` 契约。
+- **模型自由** — HTTP 热更新运行时模型注册表;图片与文档走两段式
+  多模态解析。
+- **一个包,所有形态** — `npm install nexum-ai` 后,既可以把
+  `ChatSurface` 嵌进你的应用,也可以用同一套 Runtime 发布 CLI、TUI
+  和 HTTP/SSE 服务。
 
 ## 为什么选择 Nexum
 
@@ -250,7 +275,10 @@ export function AgentPanel(props: { sessionID: string; serverUrl: string }) {
 
 ## 使用 Subagent 子代理
 
-Subagent 是由当前主 Agent 委派出去的独立子 Session，适合处理可以拆分、可以
+上文[亮点速览](#亮点速览)中的录屏完整展示了这一流程:任务委派、
+子代理实时状态和结果回收,全部发生在 ChatSurface 中。
+
+Subagent 是由当前主 Agent 委派出去的独立子 Session,适合处理可以拆分、可以
 并行或需要单独上下文的工作，例如前端实现、测试补充、文档整理和代码审查。
 用户不需要学习新的命令，也不需要输入 `@subagent`；直接用自然语言告诉主 Agent
 要委派什么任务即可：

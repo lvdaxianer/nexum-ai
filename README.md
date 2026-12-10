@@ -2,6 +2,8 @@
 
 [中文](README.zh-CN.md)
 
+**UI-agnostic · Protocol-first · Composable**
+
 Nexum is a UI-agnostic, protocol-first, composable Agent Runtime. It separates
 runtime semantics, environment adapters, application composition, network
 protocols, and user-facing Surfaces so one Agent can be reused by Web,
@@ -13,6 +15,33 @@ letting you replace the model, storage, host, MCP connection, protocol client,
 or UI.
 
 ![Nexum workbench: streaming answer with tool calls](docs/assets/readme/en-streaming.png)
+
+## Highlights
+
+![Subagents in Nexum: the parent Agent delegates code review and smoke tests
+to two child Sessions running in parallel](docs/assets/readme/subagent-demo.gif)
+
+One recording, the whole story: the main Agent reasons, delegates two
+independent child Sessions, tracks their live states, and collects the final
+results — all rendered by the embeddable ChatSurface.
+[MP4 version](docs/assets/readme/subagent-demo.mp4).
+
+- **Parallel subagents** — the main Agent delegates independent work to child
+  Sessions (`subagent`, `subagent_fork`, `subagent_collect`); ChatSurface shows
+  live child states, read-only transcripts, and collected results. See
+  [Use Subagents](#use-subagents).
+- **Sessions that survive restarts** — durable inbox plus an ordered event log
+  with SSE cursors; resume from `lastSequence` after a crash, disconnect, or
+  deploy.
+- **Core-enforced permissions** — dangerous tool calls pause for approval
+  through a structured protocol instead of trusting the prompt.
+- **Tools and Skills on demand** — Session-scoped tool catalogs; MCP, HTTP, and
+  local JavaScript functions share one `NexumToolBinding` contract.
+- **Model freedom** — hot-update the runtime model registry over HTTP;
+  two-stage multimodal parsing for images and documents.
+- **One package, every surface** — `npm install nexum-ai`, then embed
+  `ChatSurface` in your app or ship CLI, TUI, and HTTP/SSE from the same
+  runtime.
 
 ## Why Nexum
 
@@ -282,6 +311,9 @@ reading the current value but presents the editor as read-only. See the
 integration boundary.
 
 ## Use Subagents
+
+The [recording in Highlights](#highlights) above shows this flow end to end:
+delegation, live child states, and collected results in ChatSurface.
 
 A Subagent is an independent child Session delegated by the main Agent. It is
 useful for work that can be split, run in parallel, or kept in a separate
