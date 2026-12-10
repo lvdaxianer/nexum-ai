@@ -530,13 +530,14 @@ export function ChatSurface(props: ChatSurfaceProps) {
   // 时间线尾部的实时状态：最后一个仍处活动态的 Agent 条目（无则 undefined）。
   // 时间线尾部的实时状态（思考条目 kind 为 status，由 liveTailFromItems 识别）。
   const liveTailItem = createMemo(() => liveTailFromItems(orderedChatItems()))
-  // 活动条目已在流末尾且用户正在跟随滚动时，条目自身可见，不重复渲染尾部行。
+  // 活动条目已在流末尾且用户正在跟随滚动时，条目自身可见则不重复渲染尾部行；
+  // 碎片推理等不可见形态即使处于流末尾也需要尾行代言。
   const showLiveTail = createMemo(() => {
     const item = liveTailItem()
     if (!item) return false
     const items = orderedChatItems()
     if (items.at(-1)?.id !== item.id) return true
-    return !followTail()
+    return !followTail() || !tailItemSelfVisible(item)
   })
   /**
    * 消息流的稳定行：每个条目 id 对应身份固定的行对象，内容更新经行内信号下发。
@@ -2108,18 +2109,29 @@ function executionGlyph(status: ChatItem["status"]): string {
 }
 
 /** 时间线尾部的实时状态：最后一个仍处活动态的工具/权限条目（无则 undefined）。
-    assistant/reasoning 条目自身就是实时信号（流式文本/思考折叠块），不需要尾行代言；
-    思考状态行（kind status + thinking）代言"纯思考无推理流"的阶段。 */
+    assistant 流式条目自身就是实时信号（流式文本），不需要尾行代言；
+    思考状态行代言"纯思考无推理流"的阶段；不足 8 字的碎片推理不可见，
+    也由尾行代言（否则会形成无信号的死区）。 */
 function liveTailFromItems(items: readonly ChatItem[]): ChatItem | undefined {
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]
     if (item.kind === "user") continue
-    if (item.kind === "assistant" || item.kind === "reasoning") return undefined
+    if (item.kind === "assistant") return undefined
+    const active = item.status === "running" || item.status === "streaming" || item.status === "waiting"
+    if (item.kind === "reasoning") {
+      if ((item.content ?? "").trim().length >= 8) return undefined
+      return active ? item : undefined
+    }
     if (item.kind !== "execution" && !(item.kind === "status" && item.thinking)) continue
-    if (item.status === "running" || item.status === "streaming" || item.status === "waiting") return item
+    if (active) return item
     return undefined
   }
   return undefined
+}
+
+/** 尾行条目在时间线里是否有可见形态：碎片推理（<8 字）渲染为空，需要尾行显示。 */
+function tailItemSelfVisible(item: ChatItem): boolean {
+  return item.kind !== "reasoning" || (item.content ?? "").trim().length >= 8
 }
 
 /** 时间线里是否存在任何活动态条目（含 reasoning/assistant 流式）。 */
@@ -2774,12 +2786,13 @@ function SubagentTranscriptModal(props: {
     if (props.item.status !== "running" && props.item.status !== "starting") return undefined
     return DRAWER_THINKING_TAIL
   })
-  // 活动条目已在流末尾且抽屉正在跟随滚动时，条目自身可见，不重复渲染尾部行。
+  // 活动条目已在流末尾且抽屉正在跟随滚动时，条目自身可见则不重复渲染尾部行；
+  // 碎片推理等不可见形态即使处于流末尾也需要尾行代言。
   const showTail = createMemo(() => {
     const tail = tailItem() ?? genericTail()
     if (!tail) return false
     if (props.items.at(-1)?.id !== tail.id) return true
-    return !following()
+    return !following() || !tailItemSelfVisible(tail)
   })
   createEffect(() => {
     const last = props.items.at(-1)
