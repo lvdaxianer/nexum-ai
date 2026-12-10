@@ -2720,6 +2720,25 @@ function SubagentTranscriptModal(props: {
     return { failed: item.status === "failed", summary }
   })
   const tailItem = createMemo(() => liveTailFromItems(props.items))
+  // 跟随滚动：每帧把 scrollTop 钉在底部。推理折叠的 grid-rows 过渡会让 scrollHeight
+  // 在内容到达后仍跨帧变化，事件式跟随（resize/items）都会在中途丢失底部。
+  // 程序化写入打标记，防止 scroll 事件把跟随状态误判成用户上翻。
+  let programmaticScroll = false
+  createEffect(() => {
+    if (!contentElement()) return
+    let frame = 0
+    const tick = () => {
+      if (following() && body && body.scrollTop !== body.scrollHeight) {
+        programmaticScroll = true
+        body.scrollTop = body.scrollHeight
+        requestAnimationFrame(() => { programmaticScroll = false })
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    onCleanup(() => cancelAnimationFrame(frame))
+  })
+  const [contentElement, setContentElement] = createSignal<HTMLDivElement | undefined>()
   // 打开抽屉时若 child 已在思考/执行（开始事件早于打开时刻，回放不含运行态条目），
   // 用稳定的合成条目补一条 Thinking 尾行，避免尾部空白；
   // 流里已有任何活动态条目（含 reasoning 流式）时不补，避免与自身实时视图重复。
@@ -2746,6 +2765,7 @@ function SubagentTranscriptModal(props: {
     setUnread((current) => current + 1)
   })
   const handleScroll = (event: Event) => {
+    if (programmaticScroll) return
     const target = event.currentTarget
     if (!(target instanceof HTMLElement)) return
     const atBottom = target.scrollHeight - target.scrollTop - target.clientHeight <= 24
@@ -2771,6 +2791,7 @@ function SubagentTranscriptModal(props: {
               {(receiptItem) => <div class="nexum-chat-subagent-transcript-receipt" classList={{ "is-failed": receiptItem().failed }} role="status">{receiptItem().summary}</div>}
             </Show>
             <div class="nexum-chat-subagent-transcript-body" ref={(element) => { body = element }} onScroll={handleScroll}>
+              <div ref={setContentElement}>
               <Show when={!props.loading} fallback={<p class="nexum-chat-subagent-transcript-state">{chatSurfaceText(props.locale, "loadingChat")}</p>}>
                 <Show when={!props.error} fallback={<p class="nexum-chat-subagent-transcript-state" role="alert">{props.error}</p>}>
                   <Show when={props.items.length > 0} fallback={<p class="nexum-chat-subagent-transcript-state">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
@@ -2793,6 +2814,7 @@ function SubagentTranscriptModal(props: {
                   </Show>
                 </Show>
               </Show>
+              </div>
             </div>
             <Show when={unread() > 0}>
               <button type="button" class="nexum-chat-subagent-transcript-new" onClick={() => { setFollowing(true); setUnread(0); if (body) body.scrollTop = body.scrollHeight }}>{chatSurfaceText(props.locale, "subagentNewActivity", { count: unread() })} ↓</button>

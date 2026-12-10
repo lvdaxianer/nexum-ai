@@ -985,7 +985,9 @@
   overflow-y: auto;
   padding: 24px 30px 34px;
   /* 自动跟随必须瞬时到位：流式更新频繁触发滚动，smooth 会永远追不上底部。
-     滚动条常驻可见（细轨道），避免"没有滚动条"的错觉。 */
+     滚动条常驻可见（细轨道），避免"没有滚动条"的错觉。
+     overflow-anchor 关闭：浏览器锚定会把 scrollTop 从底部拉回去，与程序化跟随打架。 */
+  overflow-anchor: none;
   scrollbar-width: thin;
   scrollbar-color: var(--nexum-chat-border) transparent;
 }
