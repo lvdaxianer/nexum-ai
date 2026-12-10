@@ -358,6 +358,12 @@ export interface NexumExecutionRecord {
   readonly recoverable: boolean
   readonly createdAt: string
   readonly updatedAt: string
+  /** 服务端受理该 execution 的时间；旧记录可能缺失。 */
+  readonly taskStartedAt?: string
+  /** 该 execution 首次进入终态的时间；旧记录或运行中记录可能缺失。 */
+  readonly taskCompletedAt?: string
+  /** 从 taskStartedAt 到 taskCompletedAt 的非负毫秒数；旧记录可能缺失。 */
+  readonly taskElapsedMs?: number
   readonly errorCode?: "not_continuable" | "attempt_limit" | "session_not_found" | "timeout"
 }
 
@@ -370,6 +376,8 @@ export interface NexumExecutionStore {
     readonly sessionID: string
     readonly mode: NexumExecutionRecord["mode"]
     readonly maxAttempts: number
+    /** 仅由 Core admission 提供；恢复 claim 会沿用已持久化的旧值。 */
+    readonly taskStartedAt?: string
   }) => Promise<NexumExecutionRecord>
   readonly settle: (
     executionID: string,
@@ -1637,13 +1645,16 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
           ? input
           : { ...input, ...preparedInput, executionID }
         if (!sessionAdmission) sessionAdmission = options.sessions.setStatus(input.sessionID, "running")
+        const session = await sessionAdmission
+        const taskStartedAt = "mode" in input && input.mode === "recovery" ? undefined : new Date().toISOString()
         await options.executionStore?.claim({
           executionID,
           sessionID: input.sessionID,
           mode: "mode" in input ? input.mode : "prompt",
           maxAttempts: maxRecoveryAttempts,
+          ...(taskStartedAt ? { taskStartedAt } : {}),
         })
-        return { session: await sessionAdmission, input: executionInput }
+        return { session, input: executionInput }
       } catch (error) {
         if (activeRuns.get(input.sessionID) === runState) activeRuns.delete(input.sessionID)
         await sessionAdmission?.then(

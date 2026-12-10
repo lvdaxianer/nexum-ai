@@ -74,6 +74,7 @@ import {
   type NexumSubagentCoordinator,
   type NexumSubagentEntry,
   type NexumSubagentStore,
+  type NexumExecutionRecord,
 } from "@nexum/core"
 import {
   NEXUM_EVENT_TYPES,
@@ -101,6 +102,7 @@ import {
   type NexumSessionMessages,
   type NexumWorkflowToolCatalog,
   type NexumSubagentStartInput,
+  type NexumTaskTimingSummary,
 } from "@nexum/protocol"
 import { basename, resolve } from "node:path"
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
@@ -885,7 +887,7 @@ async function handleRequest(
     if (request.method !== "POST") {
       return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
     }
-    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, messageStore, eventHub, sessionTitleGenerator, codingLoop, idempotencyStore, traceId, requestId, logger)
+    return createPrompt(request, decodeURIComponent(promptMatch[1]!), sessionService, messageStore, eventHub, sessionTitleGenerator, codingLoop, executionStore, idempotencyStore, traceId, requestId, logger)
   }
 
   const stateMatch = url.pathname.match(/^\/api\/nexum\/session\/([^/]+)\/state$/)
@@ -897,6 +899,7 @@ async function handleRequest(
       decodeURIComponent(stateMatch[1]!),
       sessionService,
       codingLoop,
+      executionStore,
       permissionBroker,
       questionPort,
       eventHub,
@@ -930,6 +933,7 @@ async function handleRequest(
       afterSequence,
       traceId,
       requestId,
+      executionStore,
       sseHeartbeatMs,
     )
   }
@@ -2419,6 +2423,7 @@ async function createPrompt(
   eventHub: NexumEventHub,
   sessionTitleGenerator: NexumSessionTitleGenerator | undefined,
   codingLoop: NexumCodingLoop | undefined,
+  executionStore: NexumExecutionStore | undefined,
   idempotencyStore: NexumIdempotencyStore | undefined,
   traceId: string,
   requestId?: string,
@@ -2504,14 +2509,26 @@ async function createPrompt(
       if (idempotency) await settlePromptIdempotency(idempotency, "failed", undefined, promptErrorCode(error))
       return promptAdmissionError(error, traceId)
     }
+    const task = idempotency
+      ? taskTimingFromExecution(await executionStore?.get(idempotency.executionID))
+      : await latestTaskTiming(sessionID, executionStore)
+    const accepted = {
+      status: "accepted" as const,
+      ...(idempotency
+        ? { executionID: idempotency.executionID }
+        : task
+          ? { executionID: task.executionID }
+          : {}),
+      ...(task ? { task } : {}),
+    }
     if (shouldGenerateTitle) startSessionTitleGeneration({ sessionID, text: payload.text, sessionService, eventHub, sessionTitleGenerator, logger })
     if (idempotency) {
-      await settlePromptIdempotency(idempotency, "accepted", { status: "accepted", executionID: idempotency.executionID })
+      await settlePromptIdempotency(idempotency, "accepted", accepted)
       observePromptExecution(started.promise, idempotency)
-      return jsonResponse({ data: { status: "accepted", executionID: idempotency.executionID } }, traceId)
+      return jsonResponse({ data: accepted }, traceId)
     }
     void started.promise.catch(() => undefined)
-    return jsonResponse({ data: { status: "accepted" } }, traceId)
+    return jsonResponse({ data: accepted }, traceId)
   }
 
   try {
@@ -3145,6 +3162,7 @@ async function streamEvents(
   afterSequence: number | undefined,
   traceId: string,
   requestId: string | undefined,
+  executionStore: NexumExecutionStore | undefined,
   heartbeatMs = 15_000,
 ): Promise<Response> {
   if (!(await sessionService.get(sessionID))) {
@@ -3170,6 +3188,7 @@ async function streamEvents(
     )
     [Symbol.asyncIterator]()
   let closed = false
+  const taskSnapshots = new Map<string, NexumTaskTimingSummary>()
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(encoder.encode(": nexum-events-connected\n\n"))
@@ -3200,14 +3219,14 @@ async function streamEvents(
             }
             const event = iteratorResult.value
             const eventID = event.eventID ?? `${event.sessionID}:${event.sequence}`
-            controller.enqueue(encoder.encode(formatSseEvent({
+            controller.enqueue(encoder.encode(formatSseEvent(await decorateRuntimeEvent({
               ...event,
               eventID,
               runID: event.runID ?? "unknown",
               occurredAt: event.occurredAt ?? new Date().toISOString(),
               ...(event.requestId ?? requestId ? { requestId: event.requestId ?? requestId } : {}),
               traceId: event.traceId ?? traceId,
-            })))
+            }, executionStore, taskSnapshots))))
             nextPromise = iterator.next()
           }
         } catch {
@@ -3263,11 +3282,102 @@ function sequenceFromEventID(eventID: string | null, sessionID: string): number 
   return Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : undefined
 }
 
+const taskTerminalEventTypes = new Set(["run.completed", "run.failed", "run.cancelled", "run.timeout", "run.settled"])
+const taskFinalExecutionStatuses = new Set(["completed", "failed", "cancelled", "recovery_exhausted"])
+
+/** 将内部执行记录投影为不包含 Prompt、工具输入或错误详情的公开摘要。 */
+function taskTimingFromExecution(record: NexumExecutionRecord | undefined, terminalAt?: string): NexumTaskTimingSummary | undefined {
+  if (!record?.taskStartedAt) return undefined
+  const waiting = record.status === "recovery_waiting"
+  const final = !waiting && (taskFinalExecutionStatuses.has(record.status) || terminalAt !== undefined)
+  const taskCompletedAt = record.taskCompletedAt ?? (final ? terminalAt : undefined)
+  const taskElapsedMs = record.taskElapsedMs ?? elapsedBetween(record.taskStartedAt, taskCompletedAt)
+  return {
+    executionID: record.executionID,
+    status: waiting ? "waiting" : final ? "final" : "running",
+    taskStartedAt: record.taskStartedAt,
+    ...(taskCompletedAt ? { taskCompletedAt } : {}),
+    ...(taskElapsedMs !== undefined ? { taskElapsedMs } : {}),
+  }
+}
+
+/** 计算两个服务端 UTC 时间之间的非负毫秒差。 */
+function elapsedBetween(startedAt: string, completedAt: string | undefined): number | undefined {
+  if (!completedAt) return undefined
+  const elapsedMs = Date.parse(completedAt) - Date.parse(startedAt)
+  return Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : undefined
+}
+
+/** 读取指定 Session 最近更新的任务摘要，供刷新和 Prompt 响应恢复使用。 */
+async function latestTaskTiming(sessionID: string, executionStore: NexumExecutionStore | undefined): Promise<NexumTaskTimingSummary | undefined> {
+  if (!executionStore) return undefined
+  const records = await executionStore.list()
+  const latest = records
+    .filter((record) => record.sessionID === sessionID)
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.executionID.localeCompare(left.executionID))[0]
+  return taskTimingFromExecution(latest)
+}
+
+/** 在既有 lifecycle SSE 事件上附加任务摘要，不改变事件类型或旧 elapsedMs。 */
+async function decorateRuntimeEvent(
+  event: RuntimeEvent,
+  executionStore: NexumExecutionStore | undefined,
+  taskSnapshots: Map<string, NexumTaskTimingSummary>,
+): Promise<RuntimeEvent> {
+  if (!executionStore || !event.runID || !isTaskTimingEvent(event.type)) return event
+  const cached = taskSnapshots.get(event.runID)
+  if (cached?.status === "final" && taskTerminalEventTypes.has(event.type)) return withTaskTiming(event, cached)
+  const record = await executionStore.get(event.runID).catch(() => undefined)
+  const task = event.type === "run.started"
+    ? taskTimingForRunStarted(record)
+    : taskTimingForTerminalEvent(record, cached, event.occurredAt ?? new Date().toISOString())
+  if (task?.status === "final") taskSnapshots.set(event.runID, task)
+  return task ? withTaskTiming(event, task) : event
+}
+
+/** 为 run.started 固定运行中状态，避免重放已完成记录时提前冻结计时。 */
+function taskTimingForRunStarted(record: NexumExecutionRecord | undefined): NexumTaskTimingSummary | undefined {
+  if (!record?.taskStartedAt) return undefined
+  return { executionID: record.executionID, status: "running", taskStartedAt: record.taskStartedAt }
+}
+
+/** 为同一 SSE 连接的所有终态事件复用不可变任务摘要。 */
+function taskTimingForTerminalEvent(
+  record: NexumExecutionRecord | undefined,
+  cached: NexumTaskTimingSummary | undefined,
+  occurredAt: string,
+): NexumTaskTimingSummary | undefined {
+  const persisted = taskTimingFromExecution(record)
+  if (persisted?.status === "final") return persisted
+  const started = cached ?? taskTimingFromExecution(record)
+  if (!started?.taskStartedAt) return undefined
+  const taskCompletedAt = record?.taskCompletedAt ?? occurredAt
+  return {
+    ...started,
+    status: "final",
+    taskCompletedAt,
+    ...(record?.taskElapsedMs !== undefined
+      ? { taskElapsedMs: record.taskElapsedMs }
+      : { taskElapsedMs: elapsedBetween(started.taskStartedAt!, taskCompletedAt) }),
+  }
+}
+
+/** 在既有事件 data 上附加任务摘要，保留原有 run elapsedMs 等字段。 */
+function withTaskTiming(event: RuntimeEvent, task: NexumTaskTimingSummary): RuntimeEvent {
+  return { ...event, data: { ...(event.data ?? {}), task } }
+}
+
+/** 判断事件是否属于任务计时需要装饰的既有 lifecycle 事件。 */
+function isTaskTimingEvent(type: string): boolean {
+  return type === "run.started" || taskTerminalEventTypes.has(type)
+}
+
 /** 返回页面刷新和断线恢复所需的安全 Session 快照。 */
 async function getSessionState(
   sessionID: string,
   sessionService: NexumSessionService,
   codingLoop: NexumCodingLoop | undefined,
+  executionStore: NexumExecutionStore | undefined,
   permissionBroker: NexumPermissionBroker | undefined,
   questionPort: NexumQuestionPort | undefined,
   eventHub: NexumEventHub,
@@ -3289,6 +3399,7 @@ async function getSessionState(
       status: record.status,
       updatedAt: record.updatedAt,
     }))
+  const task = await latestTaskTiming(sessionID, executionStore)
   return jsonResponse(
     {
       data: {
@@ -3300,6 +3411,7 @@ async function getSessionState(
         pendingPermissions,
         pendingQuestions,
         recoveryRequired,
+        ...(task ? { task } : {}),
         lastSequence: eventHub.lastSequence(sessionID),
       },
     },
@@ -3321,21 +3433,28 @@ async function getSessionRecovery(
     {
       data: records
         .filter((record) => record.sessionID === sessionID)
-        .map((record) => ({
-          executionID: record.executionID,
-          sessionID: record.sessionID,
-          mode: record.mode,
-          status: record.status,
-          attempt: record.attempt,
-          maxAttempts: record.maxAttempts,
-          recoverable: record.recoverable,
-          createdAt: record.createdAt,
-          updatedAt: record.updatedAt,
-          ...(record.errorCode ? { errorCode: record.errorCode } : {}),
-        })),
+        .map(toPublicExecutionRecovery),
     },
     traceId,
   )
+}
+
+/** 将执行记录映射为恢复端点的 caller-safe 响应。 */
+function toPublicExecutionRecovery(record: NexumExecutionRecord) {
+  const task = taskTimingFromExecution(record)
+  return {
+    executionID: record.executionID,
+    sessionID: record.sessionID,
+    mode: record.mode,
+    status: record.status,
+    attempt: record.attempt,
+    maxAttempts: record.maxAttempts,
+    recoverable: record.recoverable,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    ...(record.errorCode ? { errorCode: record.errorCode } : {}),
+    ...(task ? { task } : {}),
+  }
 }
 
 /** 返回指定 Session 的待审批权限请求。 */

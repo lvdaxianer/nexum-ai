@@ -141,6 +141,45 @@ test("returns a session snapshot with pending collections and last sequence", as
   expect(completedBody.data.canCancel).toBe(false)
 })
 
+test("maps persisted task timing into Session state and recovery without changing legacy fields", async () => {
+  const persistence = createMemoryPersistence()
+  const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-task-state-"))
+  directories.push(directory)
+  const runtime = createEmbeddedRuntime({ persistence })
+  const session = await runtime.sessionService.create({ directory })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+  await persistence.executionStore.claim({
+    executionID: "exec_state_timing",
+    sessionID: session.sessionID,
+    mode: "prompt",
+    maxAttempts: 3,
+    taskStartedAt: "2026-12-10T00:00:00.000Z",
+  })
+
+  const active = await fetch(new URL(`/api/nexum/session/${session.sessionID}/state`, server.url))
+  const activeBody = (await active.json()) as { data: { task?: Record<string, unknown> } }
+  expect(activeBody.data.task).toMatchObject({ executionID: "exec_state_timing", status: "running", taskStartedAt: "2026-12-10T00:00:00.000Z" })
+
+  const recovery = await fetch(new URL(`/api/nexum/session/${session.sessionID}/recovery`, server.url))
+  const recoveryBody = (await recovery.json()) as { data: readonly [{ task?: Record<string, unknown> }] }
+  expect(recoveryBody.data[0]?.task).toMatchObject({ executionID: "exec_state_timing", status: "running" })
+
+  await persistence.executionStore.settle("exec_state_timing", "recovery_waiting", "not_continuable")
+  const waiting = await fetch(new URL(`/api/nexum/session/${session.sessionID}/recovery`, server.url))
+  const waitingBody = (await waiting.json()) as { data: readonly [{ task?: Record<string, unknown>; status: string }] }
+  expect(waitingBody.data[0]).toMatchObject({ status: "recovery_waiting", task: { status: "waiting" } })
+  expect(waitingBody.data[0]?.task).not.toHaveProperty("taskCompletedAt")
+  expect(waitingBody.data[0]?.task).not.toHaveProperty("taskElapsedMs")
+
+  await persistence.executionStore.settle("exec_state_timing", "recovery_exhausted", "attempt_limit")
+  const finalState = await fetch(new URL(`/api/nexum/session/${session.sessionID}/state`, server.url))
+  const finalBody = (await finalState.json()) as { data: { task?: Record<string, unknown> } }
+  expect(finalBody.data.task).toMatchObject({ executionID: "exec_state_timing", status: "final", taskElapsedMs: expect.any(Number) })
+
+  await runtime.close()
+})
+
 test("creates a Session with the requested Agent mode through Protocol", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-create-mode-"))
   directories.push(directory)
@@ -376,11 +415,51 @@ test("returns safe execution recovery status for a session", async () => {
 
   const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/recovery`, server.url))
   const body = (await response.json()) as {
-    data: readonly [{ executionID: string; status: string; errorCode?: string; directory?: string }]
+    data: readonly [{ executionID: string; status: string; errorCode?: string; directory?: string; task?: Record<string, unknown> }]
   }
 
   expect(response.status).toBe(200)
   expect(body.data[0]).toMatchObject({ executionID: "exec_safe", status: "recovery_waiting", errorCode: "not_continuable" })
   expect(body.data[0]?.directory).toBeUndefined()
+  expect(body.data[0]?.task).toBeUndefined()
+  await runtime.close()
+})
+
+test("decorates lifecycle SSE terminal events with stable task timing and preserves run elapsedMs", async () => {
+  const persistence = createMemoryPersistence()
+  const directory = await mkdtemp(join(tmpdir(), "nexum-protocol-v1-task-events-"))
+  directories.push(directory)
+  const runtime = createEmbeddedRuntime({ persistence })
+  const session = await runtime.sessionService.create({ directory })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+  await persistence.executionStore.claim({
+    executionID: "exec_event_timing",
+    sessionID: session.sessionID,
+    mode: "prompt",
+    maxAttempts: 3,
+    taskStartedAt: "2026-12-10T00:00:00.000Z",
+  })
+
+  const response = await fetch(new URL(`/api/nexum/session/${session.sessionID}/events`, server.url))
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error("SSE 响应缺少可读流")
+  await reader.read()
+
+  const startedRead = reader.read()
+  await runtime.eventHub.publish({ type: "run.started", sessionID: session.sessionID, runID: "exec_event_timing", sequence: 1 })
+  const started = JSON.parse(new TextDecoder().decode((await startedRead).value).split("data: ")[1]!.split("\n")[0]!) as { data?: { task?: Record<string, unknown> } }
+  expect(started.data?.task).toMatchObject({ executionID: "exec_event_timing", status: "running", taskStartedAt: "2026-12-10T00:00:00.000Z" })
+
+  const settled = await persistence.executionStore.settle("exec_event_timing", "completed")
+  const terminalRead = reader.read()
+  await runtime.eventHub.publish({ type: "run.completed", sessionID: session.sessionID, runID: "exec_event_timing", sequence: 2, occurredAt: settled.taskCompletedAt, data: { elapsedMs: 17 } })
+  const terminal = JSON.parse(new TextDecoder().decode((await terminalRead).value).split("data: ")[1]!.split("\n")[0]!) as { data?: { task?: Record<string, unknown>; elapsedMs?: number } }
+  expect(terminal.data).toMatchObject({ elapsedMs: 17, task: { executionID: "exec_event_timing", status: "final", taskElapsedMs: settled.taskElapsedMs } })
+  const duplicateRead = reader.read()
+  await runtime.eventHub.publish({ type: "run.settled", sessionID: session.sessionID, runID: "exec_event_timing", sequence: 3, data: { result: "completed", elapsedMs: 17 } })
+  const duplicate = JSON.parse(new TextDecoder().decode((await duplicateRead).value).split("data: ")[1]!.split("\n")[0]!) as { data?: { task?: Record<string, unknown> } }
+  expect(duplicate.data?.task).toEqual(terminal.data?.task)
+  await reader.cancel()
   await runtime.close()
 })

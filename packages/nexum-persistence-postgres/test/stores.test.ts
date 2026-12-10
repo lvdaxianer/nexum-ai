@@ -68,13 +68,27 @@ describe("PostgreSQL core stores", () => {
       expect((await interactionStore.get(interaction.requestID))?.status).toBe("orphaned")
 
       const claims = await Promise.all([
-        executionStore.claim({ executionID, sessionID, mode: "prompt", maxAttempts: 3 }),
+        executionStore.claim({ executionID, sessionID, mode: "prompt", maxAttempts: 3, taskStartedAt: "2026-01-01T00:00:00.000Z" }),
         executionStore.claim({ executionID, sessionID, mode: "prompt", maxAttempts: 3 }),
       ])
       expect(claims.map((item) => item.attempt).sort()).toEqual([1, 2])
-      const settled = await executionStore.settle(executionID, "completed")
-      expect(settled.status).toBe("completed")
-      expect((await executionStore.get(executionID))?.status).toBe("completed")
+      const waiting = await executionStore.settle(executionID, "recovery_waiting", "not_continuable")
+      expect(waiting).toMatchObject({ status: "recovery_waiting", taskStartedAt: "2026-01-01T00:00:00.000Z" })
+      expect(waiting).not.toHaveProperty("taskCompletedAt")
+      expect(waiting).not.toHaveProperty("taskElapsedMs")
+      const recovered = await executionStore.claim({ executionID, sessionID, mode: "recovery", maxAttempts: 3 })
+      expect(recovered).toMatchObject({ status: "running", taskStartedAt: "2026-01-01T00:00:00.000Z" })
+      expect(recovered).not.toHaveProperty("taskCompletedAt")
+      expect(recovered).not.toHaveProperty("taskElapsedMs")
+      const settled = await executionStore.settle(executionID, "recovery_exhausted", "attempt_limit")
+      expect(settled).toMatchObject({
+        status: "recovery_exhausted",
+        taskStartedAt: "2026-01-01T00:00:00.000Z",
+        taskCompletedAt: expect.any(String),
+        taskElapsedMs: expect.any(Number),
+      })
+      expect(await executionStore.settle(executionID, "failed", "timeout")).toEqual(settled)
+      expect((await executionStore.get(executionID))?.status).toBe("recovery_exhausted")
 
       const subagent: NexumSubagentEntry = {
         parentSessionID: sessionID,

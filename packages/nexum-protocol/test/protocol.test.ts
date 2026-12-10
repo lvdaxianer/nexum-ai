@@ -1,4 +1,22 @@
 import { expect, test } from "bun:test"
+import type { NexumTaskTimingSummary } from "../src/index.ts"
+
+test("models task timing as a safe nested lifecycle summary", () => {
+  const task: NexumTaskTimingSummary = {
+    executionID: "exec_protocol",
+    status: "final",
+    taskStartedAt: "2026-12-10T00:00:00.000Z",
+    taskCompletedAt: "2026-12-10T00:00:00.125Z",
+    taskElapsedMs: 125,
+  }
+  const settled: NexumRunSettledEventData = {
+    result: "completed",
+    elapsedMs: 17,
+    task,
+  }
+
+  expect(settled).toEqual({ result: "completed", elapsedMs: 17, task })
+})
 import {
   NEXUM_API_PREFIX,
   NEXUM_DEFAULT_LOCALE,

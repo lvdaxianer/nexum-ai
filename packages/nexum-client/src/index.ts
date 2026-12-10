@@ -113,6 +113,7 @@ export type {
   NexumSessionDeleteResult,
   NexumSessionForkInput,
   NexumExecutionRecovery,
+  NexumTaskTimingSummary,
   NexumSessionMessages,
   NexumSessionPromptInput,
   NexumSessionPromptResponse,

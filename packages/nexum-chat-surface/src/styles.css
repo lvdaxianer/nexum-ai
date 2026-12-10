@@ -2273,6 +2273,35 @@
   margin: 0 auto;
 }
 
+.nexum-chat-task-timer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px 8px;
+  color: var(--nexum-chat-muted);
+  font-size: var(--nexum-chat-fs-meta);
+}
+
+.nexum-chat-task-timer strong {
+  color: var(--nexum-chat-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.nexum-chat-task-timer-status {
+  color: var(--nexum-chat-accent);
+}
+
+.nexum-chat-task-timer[data-task-status="waiting"],
+.nexum-chat-task-timer[data-task-status="recovery"] {
+  color: var(--nexum-chat-warning, var(--nexum-chat-muted));
+}
+
+.nexum-chat-task-timer[data-task-status="final"] {
+  color: var(--nexum-chat-success, var(--nexum-chat-muted));
+}
+
 .nexum-chat-composer-card {
   border: 1px solid var(--nexum-chat-border);
   border-radius: 22px;

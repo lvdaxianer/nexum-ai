@@ -55,6 +55,13 @@ function createExecutionStore(options: {
   readonly read: () => Promise<Map<string, NexumExecutionRecord>>
   readonly write: (records: Map<string, NexumExecutionRecord>) => Promise<void>
 }): NexumExecutionStore {
+  let writeQueue = Promise.resolve()
+  const runExclusive = <T>(operation: () => Promise<T>): Promise<T> => {
+    const current = writeQueue.then(operation, operation)
+    writeQueue = current.then(() => undefined, () => undefined)
+    return current
+  }
+
   return {
     async list() {
       return Array.from(await options.read(), ([, record]) => ({ ...record })).sort((left, right) =>
@@ -66,59 +73,96 @@ function createExecutionStore(options: {
       return record ? { ...record } : undefined
     },
     async claim(input) {
-      const records = await options.read()
-      const current = records.get(input.executionID)
-      const timestamp = new Date().toISOString()
-      const record: NexumExecutionRecord = current
-        ? {
-            ...current,
-            sessionID: input.sessionID,
-            mode: input.mode,
-            status: "running",
-            attempt: current.attempt + 1,
-            maxAttempts: input.maxAttempts,
-            recoverable: true,
-            updatedAt: timestamp,
-            errorCode: undefined,
-          }
-        : {
-            executionID: input.executionID || randomUUID(),
-            sessionID: input.sessionID,
-            mode: input.mode,
-            status: "running",
-            attempt: 1,
-            maxAttempts: input.maxAttempts,
-            recoverable: true,
-            createdAt: timestamp,
-            updatedAt: timestamp,
-          }
-      records.set(record.executionID, record)
-      await options.write(records)
-      return { ...record }
+      return runExclusive(async () => {
+        const records = await options.read()
+        const current = records.get(input.executionID)
+        const timestamp = new Date().toISOString()
+        const record: NexumExecutionRecord = current
+          ? {
+              ...current,
+              sessionID: input.sessionID,
+              mode: input.mode,
+              status: "running",
+              attempt: current.attempt + 1,
+              maxAttempts: input.maxAttempts,
+              recoverable: true,
+              updatedAt: timestamp,
+              errorCode: undefined,
+            }
+          : {
+              executionID: input.executionID || randomUUID(),
+              sessionID: input.sessionID,
+              mode: input.mode,
+              status: "running",
+              attempt: 1,
+              maxAttempts: input.maxAttempts,
+              recoverable: true,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              ...(input.taskStartedAt ? { taskStartedAt: input.taskStartedAt } : {}),
+            }
+        records.set(record.executionID, record)
+        await options.write(records)
+        return { ...record }
+      })
     },
     async settle(executionID, status, errorCode) {
-      const records = await options.read()
-      const current = records.get(executionID)
-      if (!current) throw new NexumExecutionStoreError("not_found", "执行声明不存在")
-      const record: NexumExecutionRecord = {
-        ...current,
-        status,
-        recoverable: status === "recovery_waiting",
-        updatedAt: new Date().toISOString(),
-        ...(errorCode ? { errorCode } : {}),
-      }
-      records.set(executionID, record)
-      await options.write(records)
-      return { ...record }
+      return runExclusive(async () => {
+        const records = await options.read()
+        const current = records.get(executionID)
+        if (!current) throw new NexumExecutionStoreError("not_found", "执行声明不存在")
+        if (isNexumExecutionSettledStatus(current.status)) return { ...current }
+        const updatedAt = new Date().toISOString()
+        const taskCompletedAt = isNexumExecutionSettledStatus(status) ? updatedAt : undefined
+        const taskElapsedMs = taskCompletedAt ? calculateNexumExecutionElapsedMs(current.taskStartedAt, taskCompletedAt) : undefined
+        const record: NexumExecutionRecord = {
+          ...current,
+          status,
+          recoverable: status === "recovery_waiting",
+          updatedAt,
+          ...(taskCompletedAt && taskElapsedMs !== undefined ? { taskCompletedAt, taskElapsedMs } : {}),
+          ...(errorCode ? { errorCode } : {}),
+        }
+        records.set(executionID, record)
+        await options.write(records)
+        return { ...record }
+      })
     },
     async deleteSession(sessionID) {
-      const records = await options.read()
-      Array.from(records.entries())
-        .filter(([, record]) => record.sessionID === sessionID)
-        .forEach(([executionID]) => records.delete(executionID))
-      await options.write(records)
+      await runExclusive(async () => {
+        const records = await options.read()
+        Array.from(records.entries())
+          .filter(([, record]) => record.sessionID === sessionID)
+          .forEach(([executionID]) => records.delete(executionID))
+        await options.write(records)
+      })
     },
   }
+}
+
+/**
+ * 判断执行声明是否已经完成首次终态结算。
+ *
+ * @param status - 执行声明状态
+ * @returns 是否不可再次结算
+ */
+export function isNexumExecutionSettledStatus(status: NexumExecutionRecord["status"]): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled" || status === "recovery_exhausted"
+}
+
+/**
+ * 计算执行声明从受理到终态的安全耗时摘要。
+ *
+ * @param taskStartedAt - 服务端受理时间
+ * @param taskCompletedAt - 首次终态结算时间
+ * @returns 非负毫秒数；缺少或无效时间时返回 undefined
+ */
+export function calculateNexumExecutionElapsedMs(taskStartedAt: string | undefined, taskCompletedAt: string): number | undefined {
+  if (!taskStartedAt) return undefined
+  const startedAt = Date.parse(taskStartedAt)
+  const completedAt = Date.parse(taskCompletedAt)
+  if (!Number.isFinite(startedAt) || !Number.isFinite(completedAt)) return undefined
+  return Math.max(0, completedAt - startedAt)
 }
 
 interface StoredExecutionFile {
