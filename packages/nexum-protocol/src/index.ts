@@ -173,6 +173,18 @@ export type NexumModelRetryEventData = {
   readonly willRetry: true
 }
 
+export type NexumTaskTimingSummary = {
+  readonly executionID: string
+  readonly status: "running" | "waiting" | "final"
+  readonly taskStartedAt?: string
+  readonly taskCompletedAt?: string
+  readonly taskElapsedMs?: number
+}
+
+export type NexumRunStartedEventData = {
+  readonly task?: NexumTaskTimingSummary
+}
+
 export type NexumRunSettledEventData = {
   readonly result: "completed" | "failed" | "cancelled" | "timeout"
   readonly failureCode?: string
@@ -181,6 +193,7 @@ export type NexumRunSettledEventData = {
   readonly elapsedMs?: number
   readonly eventCount?: number
   readonly terminalState?: string
+  readonly task?: NexumTaskTimingSummary
 }
 
 export const NEXUM_SUBAGENT_MODES = ["continuable", "one_shot"] as const
@@ -348,6 +361,7 @@ export type NexumRunTerminalEventData = {
   readonly elapsedMs?: number
   readonly eventCount?: number
   readonly terminalState?: string
+  readonly task?: NexumTaskTimingSummary
 }
 
 /** 一轮运行结算前的用量与上下文体量回报。 */
@@ -438,6 +452,7 @@ export type NexumEventDataByType = {
   "plugin.deactivated": NexumPluginLifecycleEventData
   "model.attempt": NexumModelAttemptEventData
   "model.retry": NexumModelRetryEventData
+  "run.started": NexumRunStartedEventData
   "run.usage": NexumRunUsageEventData
   "run.settled": NexumRunSettledEventData
   "run.completed": NexumRunTerminalEventData
@@ -728,6 +743,7 @@ export type NexumSessionPromptResponse = {
   readonly status: "accepted" | "completed" | "failed" | "cancelled"
   readonly executionID?: string
   readonly idempotent?: boolean
+  readonly task?: NexumTaskTimingSummary
 }
 
 export type NexumSessionContinueInput = {
@@ -964,6 +980,7 @@ export type NexumSessionState = {
   readonly pendingQuestions: readonly NexumQuestion[]
   /** Older clients may omit this field; current Runtime always returns it. */
   readonly recoveryRequired?: readonly NexumInteractionRecovery[]
+  readonly task?: NexumTaskTimingSummary
   readonly lastSequence: number
 }
 
@@ -978,6 +995,7 @@ export type NexumExecutionRecovery = {
   readonly createdAt: string
   readonly updatedAt: string
   readonly errorCode?: "not_continuable" | "attempt_limit" | "session_not_found" | "timeout"
+  readonly task?: NexumTaskTimingSummary
 }
 
 export type NexumEvent<T extends NexumEventType = NexumEventType> = {

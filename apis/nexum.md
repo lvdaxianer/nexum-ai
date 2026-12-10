@@ -504,9 +504,27 @@ Content-Type: application/json
 }
 ```
 
-On success, the response is `200` with `{ "data": { "status": "accepted" } }`;
-the response body does not contain the final model answer. Invalid Skill
-metadata returns `400` with `NEXUM_INVALID_REQUEST`.
+On success, the response is `200` and confirms durable admission. When the
+runtime has an execution store, `data.executionID` and `data.task` identify the
+accepted task; the response body does not contain the final model answer:
+
+```json
+{
+  "data": {
+    "status": "accepted",
+    "executionID": "exec_01",
+    "task": {
+      "executionID": "exec_01",
+      "status": "running",
+      "taskStartedAt": "2026-12-10T09:00:00.000Z"
+    }
+  }
+}
+```
+
+Invalid Skill metadata returns `400` with `NEXUM_INVALID_REQUEST`. The
+`taskStartedAt` value is the server admission timestamp, after the request has
+passed Session admission and immediately before the first execution claim.
 
 ## Permission and Question
 
@@ -870,8 +888,41 @@ curl --request POST \
 ### `GET /api/nexum/session/{sessionID}/state`
 
 Returns `NexumSessionState`, including the Session snapshot, `canContinue`,
-pending Permission and Question requests, and `lastSequence`. It is the first
-request after a page load or reconnect.
+pending Permission and Question requests, the latest task timing summary, and
+`lastSequence`. It is the first request after a page load or reconnect.
+
+The optional `data.task` object has this shape:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `executionID` | string | Stable identity for one accepted Prompt and all of its Goal Mode steps |
+| `status` | `running \| waiting \| final` | `waiting` means recovery is possible; `final` means the task is completed, failed, cancelled, or recovery-exhausted |
+| `taskStartedAt` | ISO-8601 string | Server admission time |
+| `taskCompletedAt` | ISO-8601 string, optional | First final settlement time |
+| `taskElapsedMs` | non-negative integer, optional | `taskCompletedAt - taskStartedAt` when final |
+
+Permission waits, Question waits, tool calls, subagents, retries, and process
+recovery remain part of the same running task. A legacy execution record that
+has no task timing fields omits `data.task`; clients must not infer a duration
+from Session `createdAt` or `updatedAt`.
+
+```json
+{
+  "data": {
+    "session": { "id": "session_01", "status": "running" },
+    "task": {
+      "executionID": "exec_01",
+      "status": "running",
+      "taskStartedAt": "2026-12-10T09:00:00.000Z"
+    },
+    "canContinue": false,
+    "canCancel": true,
+    "pendingPermissions": [],
+    "pendingQuestions": [],
+    "lastSequence": 42
+  }
+}
+```
 
 ## Session history
 
@@ -909,7 +960,9 @@ separately through `/api/nexum/role-prompt`. Image attachments remain in the
 canonical user message and are lowered by the OpenAI integration to data-URL
 `image_url` content. Text attachments use explicit context delimiters so the
 ChatSurface history shows the question and filename without exposing image
-Base64.
+Base64. The task timer starts at server admission and continues while the
+runtime is running or waiting; a new accepted Prompt gets a new `executionID`
+and timer.
 
 ### Cancel and continue
 
@@ -1021,8 +1074,32 @@ Accept: text/event-stream
 
 Each frame contains an event ID and a JSON `NexumEvent`. Clients should store
 both `eventID` and `sequence`, deduplicate by event ID, and keep events scoped to
-one Session. Terminal events are `session.completed`, `session.failed`, and
-`session.cancelled`; `run.settled` can be used to release a local busy lock.
+one Session. `run.started`, `run.completed`, `run.failed`, `run.cancelled`,
+`run.timeout`, and `run.settled` may carry the optional nested `data.task`
+summary described above. The existing `data.elapsedMs` remains the elapsed
+time for the current run lifecycle; use `data.task.taskElapsedMs` for the full
+Prompt-to-final duration. Terminal task summaries are immutable, so duplicate
+terminal events must not reset a client timer. `run.settled` can be used to
+release a local busy lock.
+
+For example, a terminal SSE payload is:
+
+```json
+{
+  "type": "run.completed",
+  "runID": "exec_01",
+  "data": {
+    "elapsedMs": 17,
+    "task": {
+      "executionID": "exec_01",
+      "status": "final",
+      "taskStartedAt": "2026-12-10T09:00:00.000Z",
+      "taskCompletedAt": "2026-12-10T09:00:04.125Z",
+      "taskElapsedMs": 4125
+    }
+  }
+}
+```
 
 ## Minimal client example
 

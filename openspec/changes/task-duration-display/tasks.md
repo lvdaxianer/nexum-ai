@@ -7,9 +7,9 @@
 
 ## 2. Protocol、Server 与公共文档
 
-- [ ] 2.1 扩展 Protocol 的任务计时事件和 Session 状态类型，补充 Server 的任务状态映射与重连恢复测试，确认旧客户端可忽略新增字段且重复终态保持幂等。
-- [ ] 2.2 更新 `apis/nexum.md` 中受影响的 Session state、Prompt 和事件端点，补充字段表、状态码、鉴权/请求头、完整 JSON 和 curl 示例；运行 REST API 文档覆盖检查确认所有受影响路由仍归属于同一模块文档。
-- [ ] 2.3 从 `packages/client` 执行 `bun run generate`，检查生成客户端只由代码生成结果更新，并运行 `packages/client` 的类型检查和协议测试。
+- [x] 2.1 扩展 Protocol 的任务计时事件和 Session 状态类型，补充 Server 的任务状态映射与重连恢复测试，确认旧客户端可忽略新增字段且重复终态保持幂等。
+- [x] 2.2 更新 `apis/nexum.md` 中受影响的 Session state、Prompt 和事件端点，补充字段表、状态码、鉴权/请求头、完整 JSON 和 curl 示例；运行 REST API 文档覆盖检查确认所有受影响路由仍归属于同一模块文档。
+- [x] 2.3 仓库不存在 `packages/client` 或 `bun run generate` 目标；按实际的 `packages/nexum-client` 手写客户端执行测试、类型检查，并显式导出 `NexumTaskTimingSummary`，未编辑任何生成文件。
 
 ## 3. ChatSurface 实时耗时展示
 
