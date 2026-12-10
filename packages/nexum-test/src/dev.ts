@@ -2,6 +2,7 @@ import { createPostgresRuntime, createSqliteRuntime } from "@nexum/application"
 import type { ContextCompactionPort, ModelMessage } from "@nexum/core"
 import { startNexumServer } from "@nexum/server"
 import { resolve } from "node:path"
+import { superviseWorkbench } from "./dev-workbench"
 
 const dataDirectory = process.env.NEXUM_TEST_DATA_DIR ?? resolve(import.meta.dir, "../.nexum-test")
 const workbenchDirectory = resolve(import.meta.dir, "..")
@@ -28,20 +29,13 @@ const server = await startNexumServer({
   runtime,
   corsOrigins: UI_ORIGINS,
 })
-const workbench = Bun.spawn(["bun", "run", "dev:ui", "--", "--host", "127.0.0.1", "--port", String(UI_PORT)], {
-  cwd: workbenchDirectory,
-  env: process.env,
-  stdin: "inherit",
-  stdout: "inherit",
-  stderr: "inherit",
-})
-
 let stopping = false
+let workbench: ReturnType<typeof Bun.spawn> | undefined
 const stop = async (): Promise<void> => {
   if (stopping) return
   stopping = true
-  workbench.kill()
-  await workbench.exited
+  workbench?.kill()
+  if (workbench) await workbench.exited
   await server.stop(true)
   await runtime.close()
 }
@@ -49,7 +43,20 @@ const stop = async (): Promise<void> => {
 process.once("SIGINT", () => void stop())
 process.once("SIGTERM", () => void stop())
 
-await workbench.exited
+await superviseWorkbench({
+  spawn: () => {
+    workbench = Bun.spawn(["bun", "run", "dev:ui", "--", "--host", "127.0.0.1", "--port", String(UI_PORT)], {
+      cwd: workbenchDirectory,
+      env: process.env,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+    })
+    return workbench
+  },
+  delay: (milliseconds) => Bun.sleep(milliseconds),
+  shouldStop: () => stopping,
+})
 await stop()
 
 function estimateCompactionTokens(messages: readonly ModelMessage[]): number {
