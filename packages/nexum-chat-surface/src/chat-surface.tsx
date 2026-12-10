@@ -2036,6 +2036,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
           <Show when={taskTiming()}>
             {(task) => (
               <div class="nexum-chat-task-timer" data-task-timer="true" data-task-status={task().displayStatus} role="status" aria-live="polite">
+                <span class="nexum-chat-task-timer-dot" aria-hidden="true" />
                 <span class="nexum-chat-task-timer-label">{copy("taskElapsed")}</span>
                 <strong>{formatTaskElapsed(taskElapsed())}</strong>
                 <span class="nexum-chat-task-timer-status">{taskStatusCopy(task().displayStatus)}</span>
