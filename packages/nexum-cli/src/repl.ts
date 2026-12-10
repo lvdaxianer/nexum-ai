@@ -77,7 +77,7 @@ export function readlineLineSource(
         write: { value: (text: string) => rawOutput.write(text.replaceAll("\x1b[0J", "\x1b[0K")) },
       }) as NodeJS.WritableStream)
     : rawOutput
-  const inputStream = options.input ?? process.stdin
+  const inputStream: NodeJS.ReadableStream = options.input ?? process.stdin
   const rl = createInterface({
     input: inputStream,
     output,    // 注入测试流时强制终端模式,补全器才会在 Tab 时触发;生产路径保持默认(随 stdout.isTTY)。
