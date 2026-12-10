@@ -1891,6 +1891,11 @@
   white-space: nowrap;
 }
 
+/* 抽屉内条目无头像缩进，尾行与抽屉内容对齐 */
+.nexum-chat-subagent-transcript-drawer .nexum-chat-live-tail {
+  margin-left: 0;
+}
+
 /* ===== Skill chips ===== */
 
 .nexum-chat-chips,
