@@ -493,32 +493,48 @@ function withMcpReady(loop: NexumCodingLoop, ready: Promise<void>): NexumCodingL
 }
 
 function withSubagentDrain(loop: NexumCodingLoop, coordinator: NexumSubagentCoordinator): NexumCodingLoop {
+  const settle = async (sessionID: string, operation: () => Promise<Awaited<ReturnType<NexumCodingLoop["run"]>>>) => {
+    coordinator.beginRun?.(sessionID)
+    try {
+      const result = await operation()
+      if (result.status === "completed") {
+        await coordinator.flushSettlements(sessionID)
+        return result
+      }
+      const reason = result.status === "cancelled"
+        ? "parent_cancelled"
+        : result.status === "failed"
+          ? "parent_failed"
+          : "parent_completed"
+      await coordinator.closeChildren(sessionID, reason)
+      return result
+    } catch (error) {
+      if (error instanceof NexumRunError && error.code === "timeout") throw error
+      const reason = error instanceof NexumRunError && error.code === "cancelled"
+        ? "parent_cancelled"
+        : "parent_failed"
+      await coordinator.closeChildren(sessionID, reason)
+      throw error
+    }
+  }
+
+  const continueLoop = loop.continue
+  const continueStartLoop = loop.continueStart
   return {
     ...loop,
-    run: async (input) => {
-      coordinator.beginRun?.(input.sessionID)
-      try {
-        const result = await loop.run(input)
-        if (result.status === "completed") {
-          await coordinator.flushSettlements(input.sessionID)
-          return result
+    run: (input) => settle(input.sessionID, () => loop.run(input)),
+    ...(continueLoop
+      ? { continue: (sessionID: string) => settle(sessionID, () => continueLoop(sessionID)) }
+      : {}),
+    ...(continueStartLoop
+      ? {
+          continueStart: async (sessionID: string, context: Parameters<NonNullable<NexumCodingLoop["continueStart"]>>[1]) => {
+            const started = await continueStartLoop(sessionID, context)
+            if (!started.accepted) return started
+            return { ...started, promise: settle(sessionID, () => started.promise) }
+          },
         }
-        const reason = result.status === "cancelled"
-          ? "parent_cancelled"
-          : result.status === "failed"
-            ? "parent_failed"
-            : "parent_completed"
-        await coordinator.closeChildren(input.sessionID, reason)
-        return result
-      } catch (error) {
-        if (error instanceof NexumRunError && error.code === "timeout") throw error
-        const reason = error instanceof NexumRunError && error.code === "cancelled"
-          ? "parent_cancelled"
-          : "parent_failed"
-        await coordinator.closeChildren(input.sessionID, reason)
-        throw error
-      }
-    },
+      : {}),
     cancel: async (sessionID) => {
       const result = await loop.cancel(sessionID)
       if (result.status === "cancelled") await coordinator.closeChildren(sessionID, "parent_cancelled")

@@ -206,6 +206,108 @@ test("continues the parent once when an active child finishes later", async () =
   await expect(runtime.subagentCoordinator.list(parent.sessionID)).resolves.toMatchObject([{ status: "completed", settlement: { continuationStatus: "completed" } }])
 })
 
+test("continues after a child settles while the parent run is still finishing", async () => {
+  let parentSessionID = ""
+  let childSessionID = ""
+  let continuations = 0
+  let runtime: ReturnType<typeof createEmbeddedRuntime>
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await runtime.sessions.setStatus(input.sessionID, "running")
+      if (input.sessionID === parentSessionID) {
+        const child = await runtime.subagentCoordinator.spawn({ parentSessionID, name: "worker", text: "执行子任务", mode: "one_shot" })
+        childSessionID = child.childSessionID
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return runtime.sessions.setStatus(input.sessionID, "completed")
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      return runtime.sessions.setStatus(input.sessionID, "completed")
+    },
+    async continue(sessionID) {
+      continuations += 1
+      await runtime.sessions.setStatus(sessionID, "running")
+      return runtime.sessions.setStatus(sessionID, "completed")
+    },
+    async cancel(sessionID) { return runtime.sessions.setStatus(sessionID, "cancelled") },
+  }
+
+  runtime = createEmbeddedRuntime({ codingLoop: loop })
+  const parent = await runtime.sessions.create({ directory: "/tmp" })
+  parentSessionID = parent.sessionID
+
+  await runtime.prompt({ sessionID: parent.sessionID, text: "开始" })
+  for (let attempt = 0; attempt < 100 && continuations === 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 2))
+
+  expect(continuations).toBe(1)
+  await expect(runtime.subagentCoordinator.get(childSessionID)).resolves.toMatchObject({
+    status: "completed",
+    settlement: { continuationStatus: "completed" },
+  })
+  await runtime.close()
+})
+
+test("continues again when another child settles during the first continuation", async () => {
+  let parentSessionID = ""
+  let firstChildSessionID = ""
+  let secondChildSessionID = ""
+  let releaseFirstChild!: () => void
+  let releaseSecondChild!: () => void
+  let releaseContinuation!: () => void
+  let continuations = 0
+  const firstChildReleased = new Promise<void>((resolve) => { releaseFirstChild = resolve })
+  const secondChildReleased = new Promise<void>((resolve) => { releaseSecondChild = resolve })
+  const continuationStarted = new Promise<void>((resolve) => { releaseContinuation = resolve })
+  let runtime: ReturnType<typeof createEmbeddedRuntime>
+
+  const loop: NexumCodingLoop = {
+    async run(input) {
+      await runtime.sessions.setStatus(input.sessionID, "running")
+      if (input.sessionID === parentSessionID) {
+        const first = await runtime.subagentCoordinator.spawn({ parentSessionID, name: "first", text: "第一个子任务", mode: "continuable" })
+        const second = await runtime.subagentCoordinator.spawn({ parentSessionID, name: "second", text: "第二个子任务", mode: "continuable" })
+        firstChildSessionID = first.childSessionID
+        secondChildSessionID = second.childSessionID
+        return runtime.sessions.setStatus(input.sessionID, "completed")
+      }
+      if (input.sessionID === firstChildSessionID) {
+        await firstChildReleased
+        return runtime.sessions.setStatus(input.sessionID, "completed")
+      }
+      const entry = await runtime.subagentCoordinator.get(input.sessionID)
+      if (entry?.name === "first") await firstChildReleased
+      else await secondChildReleased
+      return runtime.sessions.setStatus(input.sessionID, "completed")
+    },
+    async continue(sessionID) {
+      continuations += 1
+      await runtime.sessions.setStatus(sessionID, "running")
+      if (continuations === 1) {
+        releaseContinuation()
+        releaseSecondChild()
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          if ((await runtime.subagentCoordinator.get(secondChildSessionID))?.status === "completed") break
+          await new Promise((resolve) => setTimeout(resolve, 1))
+        }
+      }
+      return runtime.sessions.setStatus(sessionID, "completed")
+    },
+    async cancel(sessionID) { return runtime.sessions.setStatus(sessionID, "cancelled") },
+  }
+
+  runtime = createEmbeddedRuntime({ codingLoop: loop })
+  const parent = await runtime.sessions.create({ directory: "/tmp" })
+  parentSessionID = parent.sessionID
+  await runtime.prompt({ sessionID: parent.sessionID, text: "开始" })
+  releaseFirstChild()
+  await continuationStarted
+
+  for (let attempt = 0; attempt < 100 && continuations < 2; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 2))
+
+  expect(continuations).toBe(2)
+  await expect(runtime.subagentCoordinator.get(secondChildSessionID)).resolves.toMatchObject({ settlement: { continuationStatus: "completed" } })
+  await runtime.close()
+})
+
 test("closes direct subagents when the parent coding loop fails", async () => {
   let parentSessionID = ""
   let childCancelled = false
