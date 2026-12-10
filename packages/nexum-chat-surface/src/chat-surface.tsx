@@ -29,6 +29,16 @@ import { createEventConnectionCoordinator } from "./chat-event-recovery"
 import { chatSurfaceText, normalizeChatSurfaceLocale, type ChatSurfaceCopyKey } from "./i18n"
 
 type ChatStatus = "streaming" | "running" | "waiting" | "completed" | "failed" | "cancelled"
+type TaskTimingStatus = "running" | "waiting" | "final"
+type ChatTaskDisplayStatus = TaskTimingStatus | "recovery"
+type TaskTimingSummary = {
+  readonly executionID: string
+  readonly status: TaskTimingStatus
+  readonly taskStartedAt?: string
+  readonly taskCompletedAt?: string
+  readonly taskElapsedMs?: number
+}
+export type ChatTaskTiming = TaskTimingSummary & { readonly displayStatus: ChatTaskDisplayStatus }
 type PermissionRequest = NexumPermission
 type QuestionRequest = NexumQuestion
 type ContextSource = { readonly sourceID: string; readonly kind: string; readonly path: string }
@@ -337,6 +347,78 @@ export function buildChatMessageInput(input: { readonly text: string; readonly a
   }
 }
 
+/** 将任务毫秒数格式化为稳定的时分秒显示。 */
+export function formatTaskElapsed(value: number): string {
+  const seconds = Math.max(0, Math.floor(value / 1000))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const remainder = seconds % 60
+  return [hours, minutes, remainder].map((part) => String(part).padStart(2, "0")).join(":")
+}
+
+/** 将服务端摘要投影为 ChatSurface 可展示的任务状态。 */
+export function taskTimingFromSummary(summary: TaskTimingSummary | undefined, recovery = false): ChatTaskTiming | undefined {
+  if (!summary?.executionID || !summary.taskStartedAt) return undefined
+  return { ...summary, displayStatus: recovery ? "recovery" : summary.status }
+}
+
+function taskSummaryFromUnknown(value: unknown): TaskTimingSummary | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
+  const candidate = value as Record<string, unknown>
+  const executionID = stringValue(candidate.executionID)
+  const status = candidate.status
+  if (!executionID || (status !== "running" && status !== "waiting" && status !== "final")) return undefined
+  const taskStartedAt = stringValue(candidate.taskStartedAt)
+  if (!taskStartedAt) return undefined
+  return {
+    executionID,
+    status,
+    taskStartedAt,
+    ...(stringValue(candidate.taskCompletedAt) ? { taskCompletedAt: stringValue(candidate.taskCompletedAt) } : {}),
+    ...(typeof candidate.taskElapsedMs === "number" ? { taskElapsedMs: candidate.taskElapsedMs } : {}),
+  }
+}
+
+function taskTimingAsFinal(current: ChatTaskTiming, occurredAt?: string): ChatTaskTiming {
+  const taskCompletedAt = occurredAt ?? new Date().toISOString()
+  const startedAt = Date.parse(current.taskStartedAt ?? "")
+  const completedAt = Date.parse(taskCompletedAt)
+  const taskElapsedMs = current.taskElapsedMs ?? (Number.isFinite(startedAt) && Number.isFinite(completedAt) ? Math.max(0, completedAt - startedAt) : undefined)
+  return { ...current, status: "final", displayStatus: "final", taskCompletedAt, ...(taskElapsedMs !== undefined ? { taskElapsedMs } : {}) }
+}
+
+function isTaskTerminalEvent(type: string): boolean {
+  return type === "run.completed" || type === "run.failed" || type === "run.cancelled" || type === "run.timeout" || type === "run.settled" || type === "session.completed" || type === "session.failed" || type === "session.cancelled"
+}
+
+/** 合并任务计时事件，拒绝旧序号和已冻结终态的回退。 */
+export function mergeChatTaskTiming(current: ChatTaskTiming | undefined, incoming: ChatTaskTiming | undefined, currentSequence: number, nextSequence: number): ChatTaskTiming | undefined {
+  if (!incoming || nextSequence < currentSequence) return current
+  if (!current || current.executionID !== incoming.executionID) return incoming
+  if (current.displayStatus === "final") return current
+  return incoming
+}
+
+/** 为实时任务计时提供唯一的 interval 生命周期，便于组件卸载和测试清理。 */
+export function createTaskTimerController<T = ReturnType<typeof setInterval>>(
+  onTick: () => void,
+  schedule: (callback: () => void) => T = ((callback) => globalThis.setInterval(callback, 1000) as unknown as T),
+  cancel: (handle: T) => void = ((handle) => globalThis.clearInterval(handle as ReturnType<typeof setInterval>)),
+) {
+  let handle: T | undefined
+  return {
+    start() {
+      if (handle !== undefined) return
+      handle = schedule(onTick)
+    },
+    stop() {
+      if (handle === undefined) return
+      cancel(handle)
+      handle = undefined
+    },
+  }
+}
+
 /** 渲染不可信模型输出，并限制链接打开行为。 */
 function MarkdownView(props: { readonly content: string; readonly class?: string }) {
   return <div class={props.class} innerHTML={DOMPurify.sanitize(markdown.parse(props.content, { async: false }))} />
@@ -385,6 +467,38 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const [goalModeBusy, setGoalModeBusy] = createSignal(false)
   const [goalModeError, setGoalModeError] = createSignal("")
   const [adapterModel, setAdapterModel] = createSignal<string | undefined>(undefined)
+  const [taskTiming, setTaskTiming] = createSignal<ChatTaskTiming | undefined>()
+  const [taskClock, setTaskClock] = createSignal(Date.now())
+  let taskTimingSequence = 0
+  const taskTimer = createTaskTimerController(() => setTaskClock(Date.now()))
+
+  const taskElapsed = createMemo(() => {
+    const task = taskTiming()
+    taskClock()
+    if (!task) return 0
+    if (task.taskElapsedMs !== undefined) return Math.max(0, task.taskElapsedMs)
+    const startedAt = Date.parse(task.taskStartedAt ?? "")
+    return Number.isFinite(startedAt) ? Math.max(0, Date.now() - startedAt) : 0
+  })
+  const taskStatusCopy = (displayStatus: ChatTaskDisplayStatus) => displayStatus === "waiting"
+    ? copy("taskWaiting")
+    : displayStatus === "recovery"
+      ? copy("taskRecovery")
+      : displayStatus === "final"
+        ? copy("taskFinished")
+        : copy("taskRunning")
+
+  createEffect(() => {
+    const task = taskTiming()
+    if (!task || task.displayStatus === "final") {
+      taskTimer.stop()
+      return
+    }
+    setTaskClock(Date.now())
+    taskTimer.start()
+    onCleanup(() => taskTimer.stop())
+  })
+  onCleanup(() => taskTimer.stop())
 
   /** 全局模型名经 adapter 加载一次；宿主传入 props.model 时优先。 */
   createEffect(() => {
@@ -1033,6 +1147,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setHistoryHasMore(snapshot.hasMore)
     setHistoryError("")
     setBusy(false)
+    setTaskTiming(taskTimingFromSummary(taskSummaryFromUnknown(state.task), (state.recoveryRequired?.length ?? 0) > 0))
+    taskTimingSequence = snapshot.lastSequence
+    setTaskClock(Date.now())
     setContinueBusy(false)
     setCancelBusy(false)
     await loadSubagents(id, currentLifecycle, true)
@@ -1053,6 +1170,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setAgentMode(state.session.mode === "plan" ? "plan" : "build")
     setGoalMode(state.session.goalMode === true)
     setGoalModeError("")
+    setTaskTiming(taskTimingFromSummary(taskSummaryFromUnknown(state.task), (state.recoveryRequired?.length ?? 0) > 0))
+    taskTimingSequence = state.lastSequence
+    setTaskClock(Date.now())
     setSessionPrompt(nextSessionPrompt)
     if (replaceDraft) setSessionPromptDraft(nextSessionPrompt)
     setChatItems((current) => mergePendingChatItems(current, state, locale()))
@@ -1221,6 +1341,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setGoalMode(false)
     setGoalModeBusy(false)
     setGoalModeError("")
+    setTaskTiming(undefined)
+    taskTimingSequence = 0
+    setTaskClock(Date.now())
     setFollowTail(true)
     setPermissions([])
     setQuestions([])
@@ -1305,6 +1428,20 @@ export function ChatSurface(props: ChatSurfaceProps) {
     subagentPermissionVersions.set(childSessionID, (subagentPermissionVersions.get(childSessionID) ?? 0) + 1)
   }
 
+  function applyTaskTimingEvent(event: NexumEvent, data: Record<string, unknown>) {
+    const summary = taskSummaryFromUnknown(data.task)
+    const current = taskTiming()
+    const next = summary
+      ? taskTimingFromSummary(summary)
+      : isTaskTerminalEvent(event.type) && current && current.displayStatus !== "final"
+        ? taskTimingAsFinal(current, event.occurredAt)
+        : undefined
+    if (!next) return
+    const merged = mergeChatTaskTiming(current, next, taskTimingSequence, event.sequence)
+    taskTimingSequence = Math.max(taskTimingSequence, event.sequence)
+    if (merged !== current) setTaskTiming(merged)
+  }
+
   async function replySubagentPermission(childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") {
     if (!adapter.replySubagentPermission || subagentBusy()) return
     setSubagentBusy(`permission:${childSessionID}:${requestID}`)
@@ -1325,6 +1462,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
   function applyEventState(event: NexumEvent, id: string, currentLifecycle: number) {
     const data = eventDataOf(event.data)
+    applyTaskTimingEvent(event, data)
     if (event.type === "session.name.updated") {
       const name = stringValue(data.name)
       const updatedAt = stringValue(data.updatedAt)
@@ -1445,6 +1583,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
     ])
     setActiveSkillIDs(selectedSkills.map((skill) => skill.id))
     setStatus("running")
+    setTaskTiming(undefined)
+    taskTimingSequence = eventSequences.get(id) ?? 0
+    setTaskClock(Date.now())
     setContinueAvailable(false)
     setCanCancel(true)
     try {
@@ -1463,6 +1604,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     } catch (error) {
       setStatus("failed")
       setCanCancel(false)
+      setTaskTiming(undefined)
       setChatItems((current) => [...current.filter((item) => item.id !== thinkingID), { ...failureChatItem(messageFrom(error, copy("messageSendFailed")), locale()), at: Date.now() }])
       setNotice(messageFrom(error, copy("messageSendFailed")))
     } finally {
@@ -1535,6 +1677,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
     if (!id || !continueAvailable() || continueBusy()) return
     setContinueBusy(true)
     setStatus("running")
+    setTaskTiming(undefined)
+    taskTimingSequence = eventSequences.get(id) ?? 0
+    setTaskClock(Date.now())
     setCanCancel(true)
     try {
       await adapter.continueRun(id)
@@ -1888,6 +2033,15 @@ export function ChatSurface(props: ChatSurfaceProps) {
       <div class="nexum-chat-composer">
         <div class="nexum-chat-composer-inner">
           <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label={copy("skillSuggestions")}><For each={skillSuggestions()}>{(skill, index) => <button type="button" role="option" classList={{ "is-active": index() === activeSuggestion() % skillSuggestions().length }} aria-selected={index() === activeSuggestion() % skillSuggestions().length} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span class="nexum-chat-suggestion-name">@{skill.id}</span><small class="nexum-chat-suggestion-desc">{skill.description}</small></button>}</For></div></Show>
+          <Show when={taskTiming()}>
+            {(task) => (
+              <div class="nexum-chat-task-timer" data-task-timer="true" data-task-status={task().displayStatus} role="status" aria-live="polite">
+                <span class="nexum-chat-task-timer-label">{copy("taskElapsed")}</span>
+                <strong>{formatTaskElapsed(taskElapsed())}</strong>
+                <span class="nexum-chat-task-timer-status">{taskStatusCopy(task().displayStatus)}</span>
+              </div>
+            )}
+          </Show>
           <div class="nexum-chat-composer-card">
             <Show when={attachment() || fileBusy() || fileError()}>
               <div class="nexum-chat-file-status" aria-live="polite">
