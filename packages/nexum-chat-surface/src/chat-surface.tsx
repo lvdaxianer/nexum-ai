@@ -2713,6 +2713,28 @@ function SubagentTranscriptModal(props: {
   const [following, setFollowing] = createSignal(true)
   const [unread, setUnread] = createSignal(0)
   const turns = () => turnStartIDs(props.items)
+  // 行身份按条目 id 固定：推理流式更新只经行内信号下发，不重挂载 DOM，
+  // 避免推理折叠的 grid-rows 过渡反复重播造成页面抖动。
+  const drawerRowMap = new Map<string, { readonly id: string; readonly item: Accessor<ChatItem>; readonly set: (item: ChatItem) => void }>()
+  const drawerRows = createMemo(() => props.items.map((item) => {
+    const existing = drawerRowMap.get(item.id)
+    if (existing) return existing
+    const [get, set] = createSignal(item)
+    const row = { id: item.id, item: get, set }
+    drawerRowMap.set(item.id, row)
+    return row
+  }))
+  createRenderEffect(() => {
+    const items = props.items
+    const seen = new Set<string>()
+    for (const item of items) {
+      seen.add(item.id)
+      drawerRowMap.get(item.id)?.set(item)
+    }
+    for (const id of [...drawerRowMap.keys()]) {
+      if (!seen.has(id)) drawerRowMap.delete(id)
+    }
+  })
   // 头部实时统计与回合序号：长跑 child 的扫描锚点。
   const drawerStats = createMemo(() => {
     let tools = 0
@@ -2736,24 +2758,22 @@ function SubagentTranscriptModal(props: {
     return { failed: item.status === "failed", summary }
   })
   const tailItem = createMemo(() => liveTailFromItems(props.items))
-  // 跟随滚动：每帧把 scrollTop 钉在底部。推理折叠的 grid-rows 过渡会让 scrollHeight
-  // 在内容到达后仍跨帧变化，事件式跟随（resize/items）都会在中途丢失底部。
-  // 程序化写入打标记，防止 scroll 事件把跟随状态误判成用户上翻。
-  let programmaticScroll = false
+  // 跟随滚动：每帧把 scrollTop 钉在底部（仅跟随态且漂移时写入，目标单调无振荡）。
+  // following 只会被两类信号改变：用户滚轮/触摸/翻页键置 false；
+  // scroll 事件只在确实贴底时置 true。不用 scroll 事件推断上翻，杜绝状态翻转抖动。
   createEffect(() => {
     if (!contentElement()) return
     let frame = 0
     const tick = () => {
       if (following() && body && body.scrollTop !== body.scrollHeight) {
-        programmaticScroll = true
         body.scrollTop = body.scrollHeight
-        requestAnimationFrame(() => { programmaticScroll = false })
       }
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
     onCleanup(() => cancelAnimationFrame(frame))
   })
+  const markUserScrollIntent = () => setFollowing(false)
   const [contentElement, setContentElement] = createSignal<HTMLDivElement | undefined>()
   // 打开抽屉时若 child 已在思考/执行（开始事件早于打开时刻，回放不含运行态条目），
   // 用稳定的合成条目补一条 Thinking 尾行，避免尾部空白；
@@ -2781,12 +2801,13 @@ function SubagentTranscriptModal(props: {
     setUnread((current) => current + 1)
   })
   const handleScroll = (event: Event) => {
-    if (programmaticScroll) return
     const target = event.currentTarget
     if (!(target instanceof HTMLElement)) return
     const atBottom = target.scrollHeight - target.scrollTop - target.clientHeight <= 24
-    setFollowing(atBottom)
-    if (atBottom) setUnread(0)
+    if (atBottom) {
+      setFollowing(true)
+      setUnread(0)
+    }
   }
   const closeOnBackdrop = (event: MouseEvent) => {
     if (event.target === event.currentTarget) props.onClose()
@@ -2806,13 +2827,21 @@ function SubagentTranscriptModal(props: {
             <Show when={receipt()}>
               {(receiptItem) => <div class="nexum-chat-subagent-transcript-receipt" classList={{ "is-failed": receiptItem().failed }} role="status">{receiptItem().summary}</div>}
             </Show>
-            <div class="nexum-chat-subagent-transcript-body" ref={(element) => { body = element }} onScroll={handleScroll}>
+            <div
+              class="nexum-chat-subagent-transcript-body"
+              ref={(element) => { body = element }}
+              onScroll={handleScroll}
+              onWheel={markUserScrollIntent}
+              onTouchMove={markUserScrollIntent}
+              onKeyDown={(event) => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) markUserScrollIntent() }}
+            >
               <div ref={setContentElement}>
               <Show when={!props.loading} fallback={<p class="nexum-chat-subagent-transcript-state">{chatSurfaceText(props.locale, "loadingChat")}</p>}>
                 <Show when={!props.error} fallback={<p class="nexum-chat-subagent-transcript-state" role="alert">{props.error}</p>}>
                   <Show when={props.items.length > 0} fallback={<p class="nexum-chat-subagent-transcript-state">{chatSurfaceText(props.locale, "subagentLiveEmpty")}</p>}>
-                    <For each={props.items}>{(entry, index) => (
-                      <>
+                    <For each={drawerRows()}>{(row, index) => {
+                      const entry = row.item()
+                      return <>
                         <Show when={index() > 0 && entry.runID !== undefined && entry.runID !== props.items[index() - 1]?.runID}>
                           <div class="nexum-chat-subagent-run-sep" aria-hidden="true">
                             <span class="nexum-chat-subagent-run-sep-rule" />
@@ -2823,7 +2852,7 @@ function SubagentTranscriptModal(props: {
                           <ChatItemView item={entry} locale={props.locale} turnStart={turns().has(entry.id)} transcript />
                         </div>
                       </>
-                    )}</For>
+                    }}</For>
                     <Show when={showTail()}>
                       <LiveTailIndicator item={tailItem() ?? genericTail()} locale={props.locale} />
                     </Show>
