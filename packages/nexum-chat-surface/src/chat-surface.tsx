@@ -2622,7 +2622,10 @@ function SubagentRail(props: {
   return (
     <Show when={props.items.length > 0}>
       <aside class="nexum-chat-subagent-rail" data-testid="subagent-rail" aria-label={chatSurfaceText(props.locale, "subagents")}>
-        <div class="nexum-chat-subagent-rail-heading"><strong>{chatSurfaceText(props.locale, "subagents")}</strong><span>{props.items.length}</span></div>
+        <div class="nexum-chat-subagent-rail-heading">
+          <strong>{chatSurfaceText(props.locale, "subagents")}</strong>
+          <span class="nexum-chat-subagent-rail-count">{chatSurfaceText(props.locale, "subagentRunningCount", { count: props.items.filter((item) => item.status === "starting" || item.status === "running").length })}</span>
+        </div>
         <div class="nexum-chat-subagent-rail-list">
           <For each={props.items}>{(item) => (
             <button
@@ -2633,12 +2636,15 @@ function SubagentRail(props: {
               data-subagent-live
               onClick={() => props.onToggleLive(item.childSessionID)}
             >
-              <span class="nexum-chat-subagent-rail-dot" aria-hidden="true" />
+              <span class="nexum-chat-subagent-rail-glyph" aria-hidden="true">{railGlyph(item.status)}</span>
               <span class="nexum-chat-subagent-rail-info">
                 <strong>{item.label || item.name}</strong>
                 <span>{props.results[item.childSessionID]?.summary ? item.taskPreview || item.name : props.activity[item.childSessionID] || item.taskPreview || item.name}</span>
               </span>
-              <span class="nexum-chat-subagent-rail-meta">{item.elapsedMs !== undefined && item.status !== "running" ? formatElapsed(item.elapsedMs) : subagentDisplayLabel(item, props.locale, props.permissions[item.childSessionID])}</span>
+              <span class="nexum-chat-subagent-rail-meta">{item.elapsedMs !== undefined && item.status !== "running" && item.status !== "starting" ? formatElapsed(item.elapsedMs) : subagentDisplayLabel(item, props.locale, props.permissions[item.childSessionID])}</span>
+              <Show when={props.permissions[item.childSessionID]?.length}>
+                <span class="nexum-chat-subagent-rail-perm">✚ {chatSurfaceText(props.locale, "subagentWaitingPermission")}</span>
+              </Show>
             </button>
           )}</For>
         </div>
@@ -2646,6 +2652,14 @@ function SubagentRail(props: {
       </aside>
     </Show>
   )
+}
+
+/** 子代理栏状态字符：starting 视为运行中（转圈），inactive 视为已停止。 */
+function railGlyph(status: ChatSubagentCatalogItem["status"]): string {
+  if (status === "starting" || status === "running") return "◐"
+  if (status === "failed") return "✗"
+  if (status === "cancelled" || status === "inactive") return "✕"
+  return "✓"
 }
 
 /** 选中子代理后的只读 transcript modal：先展示最近 10 条，再继续追加实时事件。 */
