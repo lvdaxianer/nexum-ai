@@ -739,6 +739,23 @@
   }
 }
 
+/* 窄屏（<720px）：字号整体收紧一档，小分辨率下信息量与可读性平衡 */
+@container (max-width: 719.98px) {
+  .nexum-chat-surface {
+    --nexum-chat-fs-copy: 13px;
+    --nexum-chat-fs-transcript: 12px;
+    --nexum-chat-fs-meta: 11px;
+  }
+
+  .nexum-chat-execution {
+    font-size: 11px;
+  }
+
+  .nexum-chat-execution > span:not(.nexum-chat-exec-glyph) {
+    font-size: 10.5px;
+  }
+}
+
 /* 宽屏（≥720px）：右侧栏接管子代理目录，顶部面板隐藏；窄屏相反。 */
 .nexum-chat-subagent-rail {
   display: none;
@@ -2922,7 +2939,7 @@
   .nexum-chat-copy,
   .nexum-chat-turn-main,
   .nexum-chat-user-bubble {
-    font-size: 14px;
+    font-size: 12.5px;
   }
 
   .nexum-chat-execution {
