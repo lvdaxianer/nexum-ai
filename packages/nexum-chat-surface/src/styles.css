@@ -1835,16 +1835,6 @@
   font-size: 11px;
 }
 
-.reasoning-teaser {
-  margin: 2px 0 6px 21px;
-  padding-left: 10px;
-  border-left: 2px solid var(--nexum-chat-border);
-  color: var(--nexum-chat-muted);
-  font-size: 12px;
-  font-style: italic;
-  animation: nexum-chat-fadeup 0.5s ease both;
-}
-
 @keyframes nexum-chat-fadeup {
   from {
     opacity: 0;

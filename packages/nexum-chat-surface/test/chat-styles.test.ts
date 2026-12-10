@@ -45,13 +45,12 @@ describe("ChatSurface execution-row presentation", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-live-tail \.tail-stars\s*\{[^}]*animation:\s*nexum-chat-spin/s)
   })
 
-  test("renders the reasoning teaser with a fade-up entrance", () => {
-    expect(chatSurfaceSource).toContain('class="reasoning-teaser"')
+  test("renders the thinking line without a card and without a teaser", () => {
     expect(chatSurfaceSource).toContain('class="thinking-elapsed"')
     expect(chatSurfaceSource).toContain('class="thinking-card"')
-    expect(chatSurfaceStyles).toMatch(/\.reasoning-teaser\s*\{[^}]*animation:\s*nexum-chat-fadeup/s)
+    expect(chatSurfaceSource).not.toContain('class="reasoning-teaser"')
     expect(chatSurfaceStyles).toMatch(/\.thinking-card\s*\{[^}]*margin:\s*0 0 6px 42px;/s)
-    expect(chatSurfaceStyles).toContain("@keyframes nexum-chat-fadeup")
+    expect(chatSurfaceStyles).not.toContain(".reasoning-teaser")
   })
 
   test("keeps long permission resources on one line with an ellipsis", () => {

@@ -2131,12 +2131,6 @@ function hasActiveChatItem(items: readonly ChatItem[]): boolean {
 function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: string }) {
   const running = () => props.item.status === "streaming" || props.item.status === "running"
   const [elapsed, setElapsed] = createSignal(0)
-  const hasSubstance = () => {
-    const content = (props.item.content ?? "").trim()
-    if (!content || content === (props.item.title ?? "")) return false
-    // 占位文案（如"正在思考"）不作为推理摘要展示。
-    return content !== chatSurfaceText(props.locale, "thinkingNow")
-  }
   createEffect(() => {
     if (!running()) return
     const startedAt = Date.now()
@@ -2155,9 +2149,6 @@ function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: 
         <small>{props.item.thinkingStatus}</small>
       </Show>
     </div>
-    <Show when={running() && hasSubstance()}>
-      <div class="reasoning-teaser">{compactSummary(props.item.content ?? "")}</div>
-    </Show>
   </div>
 }
 
