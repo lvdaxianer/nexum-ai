@@ -825,11 +825,15 @@
 }
 
 .nexum-chat-subagent-rail-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 1.1rem;
+  height: 1.1rem;
+  overflow: hidden;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 1;
-  text-align: center;
   color: var(--nexum-chat-muted);
 }
 
@@ -1597,6 +1601,13 @@
 }
 
 .nexum-chat-reasoning-stars {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  overflow: hidden;
   color: var(--nexum-chat-muted);
   font-size: 12px;
   line-height: 1;
@@ -1706,6 +1717,12 @@
 }
 
 .thinking-stars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  overflow: hidden;
   color: var(--nexum-chat-accent);
   font-size: 13px;
   line-height: 1;
@@ -1758,12 +1775,15 @@
 }
 
 .nexum-chat-exec-glyph {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 1.1rem;
+  height: 1.1rem;
+  overflow: hidden;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 1;
-  text-align: center;
   color: var(--nexum-chat-muted);
 }
 
@@ -1920,12 +1940,16 @@
 
 .nexum-chat-live-tail .tail-glyph,
 .nexum-chat-live-tail .tail-stars {
+  display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
   width: 1.1rem;
+  height: 1.1rem;
+  overflow: hidden;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 1;
-  text-align: center;
   color: var(--nexum-chat-accent);
 }
 
