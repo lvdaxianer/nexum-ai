@@ -1114,7 +1114,22 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       text: promptText,
       messages: modelMessages,
     }
-    const persist = () => messageStore.save(input.sessionID, canonicalHistory)
+    let persistedCanonicalHistory: readonly ModelMessage[] = [...history]
+    const persist = async () => {
+      const append = messageStore.append
+      const canAppend = append &&
+        persistedCanonicalHistory.length <= canonicalHistory.length &&
+        persistedCanonicalHistory.every((message, index) => JSON.stringify(message) === JSON.stringify(canonicalHistory[index]))
+      if (canAppend) {
+        for (const message of canonicalHistory.slice(persistedCanonicalHistory.length)) {
+          await append(input.sessionID, message)
+        }
+        persistedCanonicalHistory = [...canonicalHistory]
+        return
+      }
+      await messageStore.save(input.sessionID, canonicalHistory)
+      persistedCanonicalHistory = [...canonicalHistory]
+    }
     const appendCanonical = (added: readonly ModelMessage[]) => {
       canonicalHistory = [...canonicalHistory, ...added]
       modelMessages = [...modelMessages, ...added]

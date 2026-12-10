@@ -1100,6 +1100,38 @@ test("loads history written by an earlier loop from the same file message store"
   ])
 })
 
+test("preserves a runtime settlement appended while the loop persists canonical history", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-settlement-race-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory })
+  const messageStore = createInMemoryMessageStore()
+  const settlement: ModelMessage = {
+    role: "user",
+    source: "runtime",
+    sourceID: "runtime:subagent-settlement:child-001",
+    content: "子代理已完成：后端测试全部通过",
+  }
+  const loop = createNexumCodingLoop({
+    model: {
+      async *prompt() {
+        yield { type: "text", content: "主代理已完成当前步骤" }
+        await messageStore.append?.(session.sessionID, settlement)
+        yield { type: "completed" }
+      },
+    },
+    tool: { async execute() { return { ok: true, output: "unused" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    messageStore,
+  })
+
+  await loop.run({ sessionID: session.sessionID, text: "等待子代理结算" })
+
+  expect(await messageStore.load(session.sessionID)).toContainEqual(settlement)
+})
+
 test("persists reasoning content together with assistant tool calls", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-loop-reasoning-history-"))
   temporaryDirectories.push(directory)
