@@ -1550,6 +1550,13 @@
 .nexum-chat-status-item.thinking-status {
   justify-content: flex-start;
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  color: var(--nexum-chat-muted);
+}
+
+/* 思考卡外壳：行 + 推理摘要同卡，摘要与正文列对齐 */
+.thinking-card {
   margin: 0 0 8px 42px;
   padding: 9px 12px;
   max-width: 640px;
@@ -1559,8 +1566,8 @@
   box-shadow: 0 1px 4px var(--nexum-chat-shadow-soft);
 }
 
-.nexum-chat-status-item.thinking-status::before,
-.nexum-chat-status-item.thinking-status::after {
+.thinking-card .nexum-chat-status-item.thinking-status::before,
+.thinking-card .nexum-chat-status-item.thinking-status::after {
   content: none;
 }
 
@@ -1792,9 +1799,8 @@
 }
 
 .reasoning-teaser {
-  margin: 2px 0 8px 42px;
+  margin: 4px 0 0 9px;
   padding-left: 10px;
-  max-width: 640px;
   border-left: 2px solid var(--nexum-chat-border);
   color: var(--nexum-chat-muted);
   font-size: 12px;
@@ -2807,7 +2813,7 @@
     margin-left: 0;
   }
 
-  .nexum-chat-status-item.thinking-status {
+  .thinking-card {
     margin-left: 0;
   }
 

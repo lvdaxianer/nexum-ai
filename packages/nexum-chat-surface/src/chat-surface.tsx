@@ -2108,13 +2108,17 @@ function executionGlyph(status: ChatItem["status"]): string {
 function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: string }) {
   const running = () => props.item.status === "streaming" || props.item.status === "running"
   const [elapsed, setElapsed] = createSignal(0)
+  const hasSubstance = () => {
+    const content = (props.item.content ?? "").trim()
+    return content.length > 0 && content !== (props.item.title ?? "")
+  }
   createEffect(() => {
     if (!running()) return
     const startedAt = Date.now()
     const timer = setInterval(() => setElapsed((Date.now() - startedAt) / 1000), 100)
     onCleanup(() => clearInterval(timer))
   })
-  return <>
+  return <div class="thinking-card">
     <div class="nexum-chat-status-item thinking-status">
       <span class="thinking-stars" aria-hidden="true">✻</span>
       <span>{props.item.content || props.item.title}</span>
@@ -2122,14 +2126,14 @@ function ThinkingStatusView(props: { readonly item: ChatItem; readonly locale?: 
         <span class="thinking-elapsed">{elapsed().toFixed(1)}s</span>
         <span class="thinking-dots" aria-hidden="true"><i>·</i><i>·</i><i>·</i></span>
       </Show>
-      <Show when={props.item.thinkingStatus && props.item.thinkingStatus !== props.item.content}>
+      <Show when={!running() && props.item.thinkingStatus && props.item.thinkingStatus !== props.item.content}>
         <small>{props.item.thinkingStatus}</small>
       </Show>
     </div>
-    <Show when={running() && (props.item.content ?? "").trim().length > 0}>
+    <Show when={running() && hasSubstance()}>
       <div class="reasoning-teaser">{compactSummary(props.item.content ?? "")}</div>
     </Show>
-  </>
+  </div>
 }
 
 function ChatItemView(props: { readonly item: ChatItem; readonly isNew?: boolean; readonly locale?: string; readonly turnStart?: boolean; readonly turnLabel?: string; readonly turnStats?: { tools: number; failed: number; waiting: number }; readonly transcript?: boolean; readonly subagentActivity?: string; readonly subagentPermissions?: readonly ChatSubagentPermission[]; readonly onSubagentPermission?: (childSessionID: string, requestID: string, decision: "allow_once" | "allow_always" | "deny") => void; readonly onOpenSubagent?: (childSessionID: string) => void }) {
