@@ -701,6 +701,44 @@
   min-height: 0;
 }
 
+/* 窄屏：子代理面板悬浮在聊天内容上方，不占用布局高度；整体字号收紧 */
+@container (max-width: 719.98px) {
+  .nexum-chat-subagents {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 20;
+    width: min(330px, calc(100% - 16px));
+    max-height: min(45%, 300px);
+    overflow-y: auto;
+    border: 1px solid var(--nexum-chat-border, #e5e7eb);
+    border-radius: 12px;
+    background: var(--nexum-chat-bg, #ffffff);
+    box-shadow: 0 10px 28px var(--nexum-chat-shadow, rgba(20, 42, 68, 0.16));
+    font-size: 11.5px;
+    padding: 8px 12px;
+  }
+
+  .nexum-chat-subagents-heading {
+    margin-bottom: 6px;
+    font-size: 11px;
+  }
+
+  .nexum-chat-subagent {
+    font-size: 11.5px;
+  }
+
+  .nexum-chat-subagent-open strong {
+    font-size: 12px;
+  }
+
+  .nexum-chat-subagent-open span,
+  .nexum-chat-subagent-status,
+  .nexum-chat-subagent-main small {
+    font-size: 11px;
+  }
+}
+
 /* 宽屏（≥720px）：右侧栏接管子代理目录，顶部面板隐藏；窄屏相反。 */
 .nexum-chat-subagent-rail {
   display: none;
