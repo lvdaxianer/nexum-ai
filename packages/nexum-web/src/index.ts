@@ -167,6 +167,7 @@ export interface NexumWebBindingRegistryOptions {
 export interface NexumWebBindingRegistry extends NexumWebToolCatalog {
   readonly bindSession: (sessionID: string, binding: NexumWebBinding) => void
   readonly clearSession: (sessionID: string) => void
+  readonly clearAll: () => void
   readonly setRuntimeBinding: (binding: NexumWebBinding | undefined) => void
   readonly bindingFor: (sessionID: string) => NexumWebBinding | undefined
   readonly definitionsFor: (sessionID: string, catalog?: NexumToolCatalog) => readonly ModelToolDefinition[]
@@ -191,6 +192,9 @@ export function createNexumWebBindingRegistry(options: NexumWebBindingRegistryOp
     },
     clearSession(sessionID) {
       sessions.delete(sessionID)
+    },
+    clearAll() {
+      sessions.clear()
     },
     setRuntimeBinding(binding) {
       runtimeBinding = binding

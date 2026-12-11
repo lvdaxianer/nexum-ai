@@ -11,6 +11,7 @@ import {
   createMcpRegistry,
   McpError,
   NexumRunError,
+  NexumSessionError,
   normalizeMcpServerConfig,
   type EventSink,
   type RuntimeEvent,
@@ -52,6 +53,7 @@ import {
   type NexumSkillToolProvider,
   type NexumToolCatalogResolver,
   type ToolRequest,
+  type ToolPort,
   type NexumRuntime,
   type NexumSubagentCoordinator,
   type NexumSubagentEntry,
@@ -60,6 +62,7 @@ import {
   type ModelMessage,
   type ContextCompactionPort,
   type SessionStore,
+  type NexumSessionCreateInput,
 } from "@nexum/core"
 import { createHash } from "node:crypto"
 import { createNexumQuestionPort } from "./context.ts"
@@ -109,6 +112,13 @@ import {
   createOpenAICompatibleProviderCatalog,
 } from "@nexum/integrations"
 import type { NexumSandboxOptions } from "@nexum/integrations"
+import {
+  createNexumWebBindingRegistry,
+  NexumWebError,
+  type NexumWebBinding,
+  type NexumWebBindingRegistry,
+  type NexumWebBindingRegistryOptions,
+} from "@nexum/web"
 
 export { createNexumQuestionPort } from "./context.ts"
 export type { NexumQuestionPortOptions } from "./context.ts"
@@ -220,6 +230,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly capabilities?: readonly NexumCapability[]
   readonly persistence?: NexumPersistence
   readonly skillRegistrationStore?: NexumSkillRegistrationStore
+  readonly web?: NexumWebBindingRegistry | NexumWebBindingRegistryOptions
 }
 
 export interface NexumDefaultRuntime extends NexumRuntime {
@@ -250,15 +261,25 @@ export interface NexumDefaultRuntime extends NexumRuntime {
   readonly modelSnapshotPort: NexumModelSnapshotPort
   readonly subagentCoordinator: NexumSubagentCoordinator
   readonly subagentRecovery: Promise<readonly NexumSubagentEntry[]>
+  readonly web?: NexumWebBindingRegistry
+  readonly createSession: (input: NexumSessionCreateInput & { readonly web?: NexumWebBinding }) => Promise<Awaited<ReturnType<NexumSessionService["create"]>>>
+  readonly bindWeb: (sessionID: string, binding: NexumWebBinding) => Promise<void>
+  readonly clearWeb: (sessionID: string) => void
 }
 
 const MCP_OAUTH_REDIRECT_URL = "http://127.0.0.1/oauth/callback"
 
 export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumDefaultRuntime {
+  const web = options.web
+    ? isNexumWebBindingRegistry(options.web)
+      ? options.web
+      : createNexumWebBindingRegistry(options.web)
+    : undefined
+  const webCatalogs = new Map<string, ReadonlySet<string>>()
   const persistence = options.persistence ?? createMemoryPersistence({ locale: options.locale })
   const localeStore: NexumLocaleStore = options.localeStore ?? persistence.localeStore
   const executionStore = options.executionStore ?? persistence.executionStore
-  const sessions = options.sessions ?? createNexumSessionService({
+  const rawSessions = options.sessions ?? createNexumSessionService({
     store: options.sessionStore ?? persistence.sessionStore,
     executionStore,
     ...(options.defaultAgentMode ? { defaultAgentMode: options.defaultAgentMode } : {}),
@@ -266,6 +287,16 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     directoryValidator: createLocalDirectoryValidator(),
     ...(persistence.atomicDelete ? { atomicDelete: persistence.atomicDelete } : {}),
   })
+  const sessions: NexumSessionService = web
+    ? {
+        ...rawSessions,
+        delete: async (sessionID, beforeDelete) => {
+          await rawSessions.delete(sessionID, beforeDelete)
+          web.clearSession(sessionID)
+          webCatalogs.delete(sessionID)
+        },
+      }
+    : rawSessions
   const modelConfig = options.modelConfig ?? persistence.modelConfig
   const modelSnapshotPort = options.modelSnapshotPort ?? createNexumModelSnapshotPort(modelConfig)
   const rolePrompt = options.rolePrompt ?? (options.rolePromptFile
@@ -378,15 +409,28 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     globalTool: tools.port,
     events: pluginEvents,
   })
+  const sessionToolPort: ToolPort = web
+    ? {
+        execute: async (request) => webCatalogs.get(request.sessionID)?.has(request.toolName)
+          ? web.port.execute(request)
+          : sessionToolRuntime.port.execute(request),
+      }
+    : sessionToolRuntime.port
   const sessionToolCatalog: NexumToolCatalogResolver = {
-    resolve: async (input) => [
-      ...(await sessionToolRuntime.resolveCatalog(input)).definitions,
-      ...(await pluginRuntime.listTools(input.sessionID)),
-    ],
+    resolve: async (input) => {
+      const sessionCatalog = await sessionToolRuntime.resolveCatalog(input)
+      const webDefinitions = web?.definitionsFor(input.sessionID, input.catalog) ?? []
+      if (web) webCatalogs.set(input.sessionID, new Set(webDefinitions.map((definition) => definition.name)))
+      return [
+        ...sessionCatalog.definitions,
+        ...webDefinitions,
+        ...(await pluginRuntime.listTools(input.sessionID)),
+      ]
+    },
   }
   const memory = options.memory ?? persistence.memory
   const loopOptions = {
-    tool: sessionToolRuntime.port,
+    tool: sessionToolPort,
     permission,
     sessions,
     events: pluginEvents,
@@ -448,9 +492,27 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
   const closeRuntime = baseRuntime.close
   const runtime = Object.assign(baseRuntime, {
     close: async () => {
+      web?.clearAll()
+      webCatalogs.clear()
       await Promise.all([pluginRuntime.close(), closeRuntime()])
     },
   })
+  const createSession = async (input: NexumSessionCreateInput & { readonly web?: NexumWebBinding }) => {
+    if (input.web && !web) throw new NexumWebError("provider_unavailable", "Runtime 未配置 Web 模块")
+    const { web: binding, ...sessionInput } = input
+    const session = await sessions.create(sessionInput)
+    if (binding) web?.bindSession(session.sessionID, binding)
+    return session
+  }
+  const bindWeb = async (sessionID: string, binding: NexumWebBinding): Promise<void> => {
+    if (!web) throw new NexumWebError("provider_unavailable", "Runtime 未配置 Web 模块")
+    if (!(await sessions.get(sessionID))) throw new NexumSessionError("session_not_found", "Session 不存在", sessionID)
+    web.bindSession(sessionID, binding)
+  }
+  const clearWeb = (sessionID: string): void => {
+    web?.clearSession(sessionID)
+    webCatalogs.delete(sessionID)
+  }
   return Object.assign(runtime, {
     modelConfig,
     sessionTitleGenerator,
@@ -477,6 +539,10 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     modelSnapshotPort,
     ...(mcpReady ? { mcpReady } : {}),
     ...(options.mcpConfigStore ? { mcpConfigStore: options.mcpConfigStore } : {}),
+    ...(web ? { web } : {}),
+    createSession,
+    bindWeb,
+    clearWeb,
     subagentCoordinator,
     subagentRecovery,
   })
@@ -556,6 +622,10 @@ function parentTerminalReason(reason: NexumCodingLoopTerminalReason): NexumSubag
   if (reason === "cancelled") return "parent_cancelled"
   if (reason === "timeout") return "parent_timeout"
   return "parent_failed"
+}
+
+function isNexumWebBindingRegistry(input: NexumWebBindingRegistry | NexumWebBindingRegistryOptions): input is NexumWebBindingRegistry {
+  return "bindSession" in input && typeof input.bindSession === "function"
 }
 
 export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefaultRuntime {

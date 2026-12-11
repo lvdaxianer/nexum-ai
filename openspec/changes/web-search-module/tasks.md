@@ -12,8 +12,8 @@
 
 ## 3. Application Runtime 集成
 
-- [ ] 3.1 将 Web 模块注入 Application Runtime 和现有 Session Tool Catalog/ToolPort/Permission 流程；通过 Application 集成测试验证绑定 Session 才能调用、跨 Session 拒绝、`web.search`/`web.fetch` 权限资源和稳定 Tool Result。
-- [ ] 3.2 提供 Runtime 级默认绑定与 Session 级绑定 API，并清理 Session 删除后的内存绑定；通过 Runtime 生命周期测试验证无 Web 配置行为不变、Session 覆盖和 close 清理。
+- [x] 3.1 将 Web 模块注入 Application Runtime 和现有 Session Tool Catalog/ToolPort/Permission 流程；通过 Application 集成测试验证绑定 Session 才能调用、跨 Session 拒绝、`web.search`/`web.fetch` 权限资源和稳定 Tool Result。
+- [x] 3.2 提供 Runtime 级默认绑定与 Session 级绑定 API，并清理 Session 删除后的内存绑定；通过 Runtime 生命周期测试验证无 Web 配置行为不变、Session 覆盖和 close 清理。
 
 ## 4. 公共 subpath 与文档
 
