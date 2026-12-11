@@ -42,6 +42,8 @@ export function ChatPanel(props: { sessionID: string; apiBaseUrl: string }) {
 
 `showHeader` 默认值为 `true`。宿主不需要组件自带的标题栏时传入 `showHeader={false}`；这只隐藏顶部标题栏，不会隐藏消息、输入框或底部操作。
 
+`historyPageSize`（Solid `ChatSurface` 属性）用于配置主 Session 历史消息的分页大小，默认值为 `20`，支持 `1`～`100` 的整数。该值会同时用于首次回显、历史刷新、事件恢复和滚动到顶部加载更早消息；当历史超过当前页时，组件会按同样的大小继续分页加载。需要保持旧的 50 条行为时，可传入 `historyPageSize={50}`。子代理 transcript 的回放上限独立保持为每次 `5` 条。
+
 首条 Prompt 的后台名称生成完成后，组件会通过 `onSessionNameChange`
 通知宿主更新会话列表；Web Component 会派发
 `nexum-chat-session-name-change`，detail 包含 `sessionID`、`name` 和
