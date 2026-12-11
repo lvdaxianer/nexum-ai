@@ -223,6 +223,17 @@
         "vite-plugin-solid": "2.11.10",
       },
     },
+    "packages/nexum-web": {
+      "name": "@nexum/web",
+      "version": "0.0.1",
+      "dependencies": {
+        "@nexum/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+      },
+    },
   },
   "trustedDependencies": [
     "esbuild",
@@ -568,6 +579,8 @@
     "@nexum/surface-adapter": ["@nexum/surface-adapter@workspace:packages/nexum-surface-adapter"],
 
     "@nexum/test": ["@nexum/test@workspace:packages/nexum-test"],
+
+    "@nexum/web": ["@nexum/web@workspace:packages/nexum-web"],
 
     "@oxlint/binding-android-arm-eabi": ["@oxlint/binding-android-arm-eabi@1.93.0", "https://registry.npmmirror.com/@oxlint/binding-android-arm-eabi/-/binding-android-arm-eabi-1.93.0.tgz", { "os": "android", "cpu": "arm" }, "sha512-KKw70pbD5Pvq3G2lJ+WQ71XPMjCmg37rkSe2+mDqCRP3PoTSdDMuEi4UOnE8JBtyNM7bek61EC2s0Jt7S7u+Sg=="],
 
