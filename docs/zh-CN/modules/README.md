@@ -15,6 +15,7 @@
 | `nexum-core`               | `nexum-ai/core`                                          | [`nexum-core.md`](./nexum-core.md)                             |
 | `nexum-protocol`           | `nexum-ai/protocol`                                      | [`nexum-protocol.md`](./nexum-protocol.md)                     |
 | `nexum-application`        | `nexum-ai/application`                                   | [`nexum-application.md`](./nexum-application.md)               |
+| `nexum-web`                | `nexum-ai/web`                                           | [`nexum-web.md`](./nexum-web.md)                               |
 | `nexum-persistence`        | `nexum-ai/persistence`                                   | [`nexum-persistence.md`](./nexum-persistence.md)               |
 | `nexum-persistence-memory` | `nexum-ai/persistence/memory`                            | [`nexum-persistence-memory.md`](./nexum-persistence-memory.md) |
 | `nexum-persistence-file`   | `nexum-ai/persistence/file`                              | [`nexum-persistence-file.md`](./nexum-persistence-file.md)     |

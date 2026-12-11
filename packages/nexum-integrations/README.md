@@ -1,6 +1,8 @@
 # Nexum Integrations
 
-Integrations 是环境能力适配层，发布入口为 `nexum-ai/integrations`。它提供 OpenAI-compatible Model、本地 Host、目录校验、项目上下文、Skill 文件来源和 MCP 连接器。
+Integrations 是环境能力适配层，发布入口为 `nexum-ai/integrations`。它提供 OpenAI-compatible Model、本地 Host、目录校验、项目上下文、Skill 文件来源、MCP 连接器，以及 `nexum-ai/web` 的搜索和 Fetch Provider。
+
+联网 Provider 包括 `DeepSeekSearchProvider`、`TavilySearchProvider`、`ExaSearchProvider`、`SearXNGSearchProvider` 和安全边界保护的 `HttpWebFetchProvider`。它们实现 Web 模块的统一契约，不改变模型看到的 `web_search`/`web_fetch` schema；凭据由 Runtime/Session Web Binding 显式传入。
 
 ```bash
 npm install nexum-ai
