@@ -6,8 +6,8 @@ import { NexumPostgresPersistenceError } from "./errors.ts"
 /**
  * 暴露 PostgreSQL Session Skill binding Store 的契约边界。
  *
- * 当前 PostgreSQL 适配器仍未完成连接池和 migration；调用时返回稳定的 not_ready 错误，
- * 不会退回到 SQLite、File 或 Memory，也不会让上层绕过 Persistence Port。
+ * 未提供 database 时返回稳定的 not_ready 错误，不会退回到 SQLite、File 或
+ * Memory，也不会让上层绕过 Persistence Port。
  */
 export function createPostgresSessionSkillBindingStore(database?: PostgresDatabase): NexumSessionSkillBindingStore {
   if (!database) return notReadyStore()

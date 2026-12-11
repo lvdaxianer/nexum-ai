@@ -17,21 +17,13 @@ separate packages users should install.
 | Memory Persistence | `nexum-ai/persistence/memory` | [Memory](nexum-persistence-memory.md) |
 | File Persistence | `nexum-ai/persistence/file` | [File](nexum-persistence-file.md) |
 | SQLite Persistence | `nexum-ai/persistence/sqlite` | [SQLite](nexum-persistence-sqlite.md) |
+| PostgreSQL Persistence | `nexum-ai/persistence/postgres` | [PostgreSQL](nexum-persistence-postgres.md) |
 | Integrations | `nexum-ai/integrations` | [Integrations](nexum-integrations.md) |
 | Client | `nexum-ai/client` | [Client](nexum-client.md) |
 | Server | `nexum-ai/server` | [Server](nexum-server.md) |
 | Surface Adapter | `nexum-ai/surface-adapter` | [Surface Adapter](nexum-surface-adapter.md) |
 | Chat Surface | `nexum-ai/chat-surface` | [Chat Surface](nexum-chat-surface.md) |
 | CLI | `nexum` binary and `nexum-ai/cli` | [CLI](nexum-cli.md) |
-
-## Implementation-preview modules
-
-These source packages are documented for the implementation in progress and
-are not released public subpaths yet:
-
-| Module | Source import | Guide |
-| --- | --- | --- |
-| PostgreSQL Persistence | `@nexum/persistence-postgres` | [PostgreSQL](nexum-persistence-postgres.md) |
 
 ## Internal test modules
 

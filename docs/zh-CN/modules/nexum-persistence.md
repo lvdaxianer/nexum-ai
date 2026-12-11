@@ -44,7 +44,7 @@ Session Skill 选择由 Core 的抽象 `NexumSessionSkillBindingStore` Port
 
 每个 Persistence 适配器都必须实现这个 Port：Memory 只在进程内有效，File
 使用 `session-skill-bindings.json`，SQLite 在事务中保存并随 Session 删除清理，
-当前 PostgreSQL preview 已公开 schema/契约，但运行时稳定返回 `not_ready`。
+PostgreSQL 在 `nexum_session_skill_binding` 表内以 Session 事务保存和清理。
 因此新增 Port 时必须同步更新每个适配器的组合，Application 只依赖抽象
 Port。
 

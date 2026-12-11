@@ -19,20 +19,13 @@
 | `nexum-persistence-memory` | `nexum-ai/persistence/memory`                            | [`nexum-persistence-memory.md`](./nexum-persistence-memory.md) |
 | `nexum-persistence-file`   | `nexum-ai/persistence/file`                              | [`nexum-persistence-file.md`](./nexum-persistence-file.md)     |
 | `nexum-persistence-sqlite` | `nexum-ai/persistence/sqlite`                            | [`nexum-persistence-sqlite.md`](./nexum-persistence-sqlite.md) |
+| `nexum-persistence-postgres` | `nexum-ai/persistence/postgres`                        | [`nexum-persistence-postgres.md`](./nexum-persistence-postgres.md) |
 | `nexum-integrations`       | `nexum-ai/integrations`                                  | [`nexum-integrations.md`](./nexum-integrations.md)             |
 | `nexum-client`             | `nexum-ai/client`                                        | [`nexum-client.md`](./nexum-client.md)                         |
 | `nexum-server`             | `nexum-ai/server`                                        | [`nexum-server.md`](./nexum-server.md)                       |
 | `nexum-surface-adapter`    | `nexum-ai/surface-adapter`                               | [`nexum-surface-adapter.md`](./nexum-surface-adapter.md)       |
 | `nexum-chat-surface`       | `nexum-ai/chat-surface`、`nexum-ai/chat-surface/styles.css` | [`nexum-chat-surface.md`](./nexum-chat-surface.md)             |
 | `nexum-cli`                | `nexum` binary、`nexum-ai/cli`                           | [`nexum-cli.md`](./nexum-cli.md)                               |
-
-## 实现中的模块
-
-以下源码包正在实现中，尚未作为公共 subpath 发布：
-
-| 源码模块 | 当前源码入口 | 使用文档 |
-| --- | --- | --- |
-| `nexum-persistence-postgres` | `@nexum/persistence-postgres` | [`nexum-persistence-postgres.md`](./nexum-persistence-postgres.md) |
 
 ## 仓库内部测试模块
 

@@ -75,12 +75,12 @@ the adapter at the Application Runtime boundary:
 | [Memory](modules/nexum-persistence-memory.md) | No | Process-local | Nothing | Embedded calls and fast tests |
 | [File](modules/nexum-persistence-file.md) | Yes | Single process / local machine | JSON files on first write | CLI, desktop, and local tools |
 | [SQLite](modules/nexum-persistence-sqlite.md) | Yes | Single Server process with transactional local storage | Database file and schema on startup | Local Web/Server and restart recovery |
-| [PostgreSQL](modules/nexum-persistence-postgres.md) | Planned | Bounded pool for many concurrent Sessions | `nexum_*` tables through startup migrations | Production Server deployments; implementation preview |
+| [PostgreSQL](modules/nexum-persistence-postgres.md) | Yes | Bounded pool for many concurrent Sessions | `nexum_*` tables through startup migrations | Production Server deployments |
 
 For PostgreSQL, the user creates the database, schema, and role; Nexum creates
-and upgrades its own tables during startup. The PostgreSQL adapter is not a
-released public subpath yet, so use the guide as the implementation contract
-until Runtime composition is complete.
+and upgrades its own tables during startup. The adapter is selected with
+`NEXUM_PERSISTENCE=postgres` or `NEXUM_POSTGRES_URL` and composes the full
+persistence set for the Server Runtime.
 
 ## Protocols and UI
 

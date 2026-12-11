@@ -18,8 +18,8 @@ Import its contracts and low-level stores from `nexum-ai/persistence`.
 
 `createLocalRuntime` composes file stores under `.nexum`; `createEmbeddedRuntime`
 uses memory stores. Use `nexum-ai/persistence/sqlite` for transactional SQLite
-recovery. PostgreSQL Persistence is an implementation-preview adapter for
-production Server deployments; see the [PostgreSQL guide](nexum-persistence-postgres.md)
+recovery. PostgreSQL Persistence is the production adapter for Server
+deployments; see the [PostgreSQL guide](nexum-persistence-postgres.md)
 for its connection, migration, and table boundaries. Persistence stores data
 and replay facts; it does not decide Skills, Tools, Permissions, or runtime
 orchestration.
@@ -32,8 +32,8 @@ does not expose a database or a concrete file format to Application.
 
 Every Persistence adapter must provide that Port: Memory is process-local, File
 uses `session-skill-bindings.json`, SQLite stores records transactionally and
-cleans them up with Session deletion, and the current PostgreSQL preview exposes
-the schema/contract but returns a stable `not_ready` error at runtime. Adding a
+cleans them up with Session deletion, and PostgreSQL stores them in
+`nexum_session_skill_binding` within Session-scoped transactions. Adding a
 Port therefore requires updating every adapter composition; Application depends
 only on the Port.
 
@@ -52,8 +52,8 @@ session-skill-bindings.json
 
 `createLocalRuntime` chooses file stores under `.nexum`, while
 `createEmbeddedRuntime` uses memory stores. Use `nexum-ai/persistence/sqlite` for
-transactional SQLite recovery. PostgreSQL is documented as an implementation
-preview until its Runtime composition is complete. The Application layer
+transactional SQLite recovery. PostgreSQL is released as
+`nexum-ai/persistence/postgres` with complete Runtime composition. The Application layer
 decides which stores to compose; Server must not duplicate their read/write
 logic.
 
