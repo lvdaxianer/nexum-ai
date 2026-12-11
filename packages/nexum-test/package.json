@@ -23,6 +23,7 @@
     "@nexum/persistence": "workspace:*",
     "@nexum/persistence-memory": "workspace:*",
     "@nexum/server": "workspace:*",
+    "@nexum/web": "workspace:*",
     "@kobalte/core": "catalog:",
     "dompurify": "catalog:",
     "marked": "catalog:",
