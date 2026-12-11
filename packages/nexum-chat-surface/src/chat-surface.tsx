@@ -150,6 +150,8 @@ export type ChatSurfaceProps = {
   readonly showHeader?: boolean
   /** 强制组件使用指定主题，不设置则使用默认亮色。 */
   readonly theme?: ChatSurfaceTheme
+  /** 主 Session 历史每页加载条数，默认 20，允许范围为 1～100。 */
+  readonly historyPageSize?: number
   /** 当前 UI locale；不改变 Session 已保存的 Prompt Profile。 */
   readonly locale?: string
   /** 宿主注入输入栏的扩展内容（如权限模式入口），渲染在发送键左侧。 */
@@ -212,8 +214,25 @@ export function rebuildChatSnapshot(input: {
   }
 }
 
-const historyPageSize = 50
+const DEFAULT_HISTORY_PAGE_SIZE = 20
+const MIN_HISTORY_PAGE_SIZE = 1
+const MAX_HISTORY_PAGE_SIZE = 100
 const subagentTranscriptPageSize = 5
+
+/**
+ * 解析主 Session 历史分页大小，并在配置缺失或超出协议范围时回退默认值。
+ *
+ * @param value - 宿主传入的历史分页大小
+ * @returns 可发送给历史消息接口的分页大小
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-11
+ */
+export function resolveHistoryPageSize(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_HISTORY_PAGE_SIZE
+  if (!Number.isInteger(value) || value < MIN_HISTORY_PAGE_SIZE || value > MAX_HISTORY_PAGE_SIZE) return DEFAULT_HISTORY_PAGE_SIZE
+  return value
+}
+
 export const CHAT_FILE_MAX_BYTES = ATTACHMENT_LIMITS.textBytes
 export const CHAT_TABLE_MAX_BYTES = ATTACHMENT_LIMITS.tableBytes
 
@@ -433,6 +452,7 @@ function MarkdownView(props: { readonly content: string; readonly class?: string
 export function ChatSurface(props: ChatSurfaceProps) {
   const adapter = props.adapter ?? createChatProtocolAdapter(props.client)
   const locale = () => normalizeChatSurfaceLocale(props.locale)
+  const historyPageSize = createMemo(() => resolveHistoryPageSize(props.historyPageSize))
   const copy = (key: ChatSurfaceCopyKey, values?: Readonly<Record<string, string | number>>) => chatSurfaceText(locale(), key, values)
   const permissionOptions = () => permissionModeOptions.map((option) => ({
     ...option,
@@ -762,7 +782,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     streamController?.abort()
     setHistoryLoading(true)
     try {
-      const [state, history] = await Promise.all([adapter.loadState(id), adapter.loadHistory({ sessionID: id, limit: historyPageSize })])
+      const [state, history] = await Promise.all([adapter.loadState(id), adapter.loadHistory({ sessionID: id, limit: historyPageSize() })])
       if (!isCurrent(id, currentLifecycle)) return
       applyState(state)
       applyHistory(history)
@@ -1088,7 +1108,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         if (isSubagentResultReadyEvent(event)) {
           const childSessionID = stringValue(eventDataOf(event.data).childSessionID)
           if (childSessionID) void loadSubagentResult(childSessionID, currentLifecycle)
-          void adapter.loadHistory({ sessionID: id, limit: historyPageSize }).then((history) => {
+          void adapter.loadHistory({ sessionID: id, limit: historyPageSize() }).then((history) => {
             if (isCurrent(id, currentLifecycle)) applyHistory(history)
           }).catch(() => undefined)
           eventBatch.push({ event, id, currentLifecycle })
@@ -1148,7 +1168,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   async function recoverSessionSnapshot(id: string, currentLifecycle: number, currentRecoveryGeneration: number) {
     const [state, history] = await Promise.all([
       adapter.loadState(id),
-      adapter.loadHistory({ sessionID: id, limit: historyPageSize, snapshotID: historySnapshot() }),
+      adapter.loadHistory({ sessionID: id, limit: historyPageSize(), snapshotID: historySnapshot() }),
     ])
     if (!isCurrent(id, currentLifecycle) || currentRecoveryGeneration !== recoveryGeneration) {
       return { sequence: Math.max(state.lastSequence, eventSequences.get(id) ?? 0), terminal: true as const }
@@ -1563,7 +1583,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     setHistoryLoading(true)
     setHistoryError("")
     try {
-      const history = await adapter.loadHistory({ sessionID: id, before, limit: historyPageSize, snapshotID: historySnapshot() })
+      const history = await adapter.loadHistory({ sessionID: id, before, limit: historyPageSize(), snapshotID: historySnapshot() })
       if (id !== props.sessionID) return
       setHistoryBefore(history.nextBefore)
       setHistoryHasMore(history.hasMore)
