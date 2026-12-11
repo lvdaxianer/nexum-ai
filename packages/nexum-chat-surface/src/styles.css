@@ -2269,7 +2269,8 @@
 
 .nexum-chat-composer-inner {
   position: relative;
-  max-width: 1240px;
+  min-width: var(--nexum-chat-composer-min-width, 0);
+  max-width: var(--nexum-chat-composer-max-width, 1240px);
   margin: 0 auto;
 }
 
@@ -2350,8 +2351,10 @@
 .nexum-chat-composer textarea {
   display: block;
   width: 100%;
-  min-height: 74px;
-  resize: vertical;
+  min-height: var(--nexum-chat-composer-min-height, 74px);
+  max-height: var(--nexum-chat-composer-max-height, 40vh);
+  overflow-y: auto;
+  resize: none;
   padding: 12px 14px 4px;
   border: 0;
   outline: none;
