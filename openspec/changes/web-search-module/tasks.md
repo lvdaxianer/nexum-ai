@@ -22,7 +22,7 @@
 
 ## 5. 集成验证
 
-- [ ] 5.1 运行受影响包的测试、类型检查、Lint、`bun run check`、发布构建和仓库外 subpath consumer smoke test；记录所有验证结果并修复发现的问题。
+- [x] 5.1 运行受影响包的测试、类型检查、Lint、`bun run check`、发布构建和仓库外 subpath consumer smoke test；记录所有验证结果并修复发现的问题。
 
 ## Workflow follow-up
 
