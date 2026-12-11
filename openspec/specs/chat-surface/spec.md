@@ -21,7 +21,7 @@ ChatSurface SHALL require a Session ID and SHALL not create, select, rename or d
 
 ### Requirement: ChatSurface SHALL provide complete chat runtime interactions
 
-ChatSurface SHALL expose the existing Protocol operations needed to load paginated history, send Prompt, continue or cancel a run, subscribe to ordered events, recover after reconnect, and surface stable errors. A submitted user Prompt SHALL remain rendered while asynchronous state, history, or event responses are applied. During streaming, ChatSurface SHALL preserve event order and SHALL coalesce multiple visual updates that occur within one browser frame without dropping or duplicating events.
+ChatSurface SHALL expose the existing Protocol operations needed to load paginated history, send Prompt, continue or cancel a run, subscribe to ordered events, recover after reconnect, and surface stable errors. A submitted user Prompt SHALL remain rendered while asynchronous state, history, or event responses are applied. During streaming, ChatSurface SHALL preserve event order and SHALL coalesce multiple visual updates that occur within one browser frame without dropping or duplicating events. The host SHALL be able to configure the main Session history page size; when omitted, ChatSurface SHALL request 20 messages per page, and configured values SHALL be used consistently for initial loading, refresh, recovery, and loading earlier history.
 
 #### Scenario: Coalesce same-frame streamed events
 
@@ -41,7 +41,7 @@ ChatSurface SHALL expose the existing Protocol operations needed to load paginat
 #### Scenario: Load earlier history
 
 - **WHEN** the user reaches the top of the conversation and an earlier page exists
-- **THEN** ChatSurface requests the bounded earlier page, prepends it without clearing current content, and preserves the visible scroll position
+- **THEN** ChatSurface requests an earlier page bounded by the configured history page size, prepends it without clearing current content, and preserves the visible scroll position
 
 #### Scenario: Apply asynchronous state after a prompt
 
@@ -57,6 +57,16 @@ ChatSurface SHALL expose the existing Protocol operations needed to load paginat
 
 - **WHEN** the host changes the Session ID while visual updates for the previous Session are queued
 - **THEN** ChatSurface cancels or ignores those queued updates and renders only the new Session state
+
+#### Scenario: Use the default history page size
+
+- **WHEN** the host mounts ChatSurface without a history page size
+- **THEN** the initial history request, history refresh, and recovery request each use a page size of 20
+
+#### Scenario: Use a configured history page size
+
+- **WHEN** the host mounts ChatSurface with a valid history page size from 1 through 100
+- **THEN** the initial history request, history refresh, recovery request, and earlier-history requests use that configured value
 
 ### Requirement: ChatSurface SHALL gate run cancellation by the Protocol capability
 
