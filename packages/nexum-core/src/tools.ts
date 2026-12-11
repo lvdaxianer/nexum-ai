@@ -32,6 +32,10 @@ export function normalizeNexumToolRequest(
       ? "write"
       : toolName === "skill_registry"
         ? skillRegistryPermissionAction(input.operation)
+        : toolName === "web_search"
+          ? "web.search"
+          : toolName === "web_fetch"
+            ? "web.fetch"
         : toolName.startsWith("local__")
           ? "local.call"
         : toolName
@@ -46,6 +50,14 @@ export function normalizeNexumToolRequest(
           : typeof input.id === "string"
             ? input.id
             : "skills"
+      : toolName === "web_search"
+        ? typeof input.query === "string"
+          ? input.query
+          : "web.search"
+        : toolName === "web_fetch"
+          ? typeof input.url === "string"
+            ? input.url
+            : "web.fetch"
       : typeof input.path === "string"
         ? input.path
         : toolName
