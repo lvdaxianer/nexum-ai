@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { createEmbeddedRuntime } from "@nexum/application"
 import { createNexumWebBindingRegistry } from "@nexum/web"
 import { createNexumTestWebOptions } from "../src/web-config.ts"
 
@@ -22,5 +23,13 @@ describe("Test Workbench Web 配置", () => {
     expect(registry.metadataFor("test-session")).toEqual({
       search: { providerID: "deepseek", credentialSource: "env" },
     })
+  })
+
+  test("配置接入 Runtime 后让新 Session 获得 web_search", async () => {
+    const runtime = createEmbeddedRuntime({ web: createNexumTestWebOptions("placeholder-key") })
+    const session = await runtime.createSession({ directory: process.cwd() })
+
+    expect(runtime.web?.definitionsFor(session.sessionID).map((definition) => definition.name)).toEqual(["web_search"])
+    await runtime.close()
   })
 })

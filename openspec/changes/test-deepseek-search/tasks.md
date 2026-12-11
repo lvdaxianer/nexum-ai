@@ -7,8 +7,8 @@
 
 ## 2. 使用说明与集成验证
 
-- [ ] 2.1 更新 `packages/nexum-test/README.md` 和 `.env.example`，说明 `NEXUM_AI_USE` 是 DeepSeek Search API Key，并验证示例命令与实现一致。
-- [ ] 2.2 执行 `packages/nexum-test` 相关测试、类型检查、`bun run check` 和 OpenSpec 严格校验；记录缺少 Playwright 浏览器等与本变更无关的基线环境限制。
+- [x] 2.1 更新 `packages/nexum-test/README.md` 和 `.env.example`，说明 `NEXUM_AI_USE` 是 DeepSeek Search API Key，并验证示例命令与实现一致。
+- [x] 2.2 执行 `packages/nexum-test` 相关测试、类型检查、`bun run check` 和 OpenSpec 严格校验；配置测试与发布构建测试通过，仓库检查 16/16 包通过；全量 Test Workbench 测试的 34 个 UI smoke 因本机缺少 Playwright Chromium，25 个非 UI 测试通过。
 
 ## Workflow follow-up
 
