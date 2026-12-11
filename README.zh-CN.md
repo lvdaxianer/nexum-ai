@@ -101,6 +101,33 @@ import { createFilePersistence } from "nexum-ai/persistence/file"
 
 完整入口和每个模块的使用说明见[模块文档索引](docs/zh-CN/modules/README.md)。
 
+### 可选联网能力
+
+联网搜索和网页读取通过独立的 `nexum-ai/web` subpath 提供。宿主从
+`nexum-ai/integrations` 注册具体 Provider，再按 Runtime 或 Session 显式绑定：
+
+```ts
+import { createEmbeddedRuntime } from "nexum-ai/application"
+import { createNexumWebBindingRegistry } from "nexum-ai/web"
+import { HttpWebFetchProvider, TavilySearchProvider } from "nexum-ai/integrations"
+
+const web = createNexumWebBindingRegistry({
+  searchProviders: [new TavilySearchProvider()],
+  fetchProviders: [new HttpWebFetchProvider()],
+  runtimeBinding: {
+    search: { providerID: "tavily", credential: { source: "env", name: "TAVILY_API_KEY" } },
+    fetch: { providerID: "http-fetch" },
+  },
+})
+const runtime = createEmbeddedRuntime({ model, web })
+const session = await runtime.createSession({ directory: process.cwd() })
+```
+
+没有 Web binding 时，`web_search` 和 `web_fetch` 默认不会进入模型工具目录。
+凭据来源必须显式选择 `value`、`env` 或 `credential`；Nexum 不会扫描环境变量，
+也不会在 Provider 之间静默 fallback。原始凭据只存在进程内绑定，不进入 Session
+持久化、Prompt、事件或 Tool Result。
+
 ## 兼容性与适配性
 
 发布产物是 ESM 包，每个公共 subpath 都会提供编译后的 JavaScript 和

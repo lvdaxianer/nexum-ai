@@ -17,8 +17,8 @@
 
 ## 4. 公共 subpath 与文档
 
-- [ ] 4.1 将内部 `@nexum/web` 映射为 `nexum-ai/web`，同步构建、打包、类型、发布验证和模块文档索引；通过 `bun run verify:nexum`、`bun run verify:docs` 和发布产物检查验证无 workspace 源码泄漏。
-- [ ] 4.2 更新根 README、`packages/README.md`、Web 模块 README、中文模块文档和最小示例，说明显式绑定、`value`/`env`/`credential` 来源、默认关闭与四种 Provider；通过文档代码块和文档审计验证入口一致。
+- [x] 4.1 将内部 `@nexum/web` 映射为 `nexum-ai/web`，同步构建、打包、类型、发布验证和模块文档索引；通过 `bun run verify:nexum`、`bun run verify:docs` 和发布产物检查验证无 workspace 源码泄漏。
+- [x] 4.2 更新根 README、`packages/README.md`、Web 模块 README、中文模块文档和最小示例，说明显式绑定、`value`/`env`/`credential` 来源、默认关闭与四种 Provider；通过文档代码块和文档审计验证入口一致。
 
 ## 5. 集成验证
 

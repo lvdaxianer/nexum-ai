@@ -125,6 +125,7 @@ async function verifyConsumer(tarball: string) {
       await import("${releasePackageName}/core")
       await import("${releasePackageName}/protocol")
       await import("${releasePackageName}/application")
+      await import("${releasePackageName}/web")
       await import("${releasePackageName}/persistence")
       await import("${releasePackageName}/persistence/memory")
       await import("${releasePackageName}/persistence/file")

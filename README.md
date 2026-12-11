@@ -133,6 +133,34 @@ import { createFilePersistence } from "nexum-ai/persistence/file"
 See the [module documentation index](docs/modules/README.md) for every public
 entry point and its parameters.
 
+### Optional Web access
+
+Web search and page fetching are exposed through the optional `nexum-ai/web`
+subpath. Register concrete Providers from `nexum-ai/integrations`, then bind
+them at Runtime or Session scope:
+
+```ts
+import { createEmbeddedRuntime } from "nexum-ai/application"
+import { createNexumWebBindingRegistry } from "nexum-ai/web"
+import { HttpWebFetchProvider, TavilySearchProvider } from "nexum-ai/integrations"
+
+const web = createNexumWebBindingRegistry({
+  searchProviders: [new TavilySearchProvider()],
+  fetchProviders: [new HttpWebFetchProvider()],
+  runtimeBinding: {
+    search: { providerID: "tavily", credential: { source: "env", name: "TAVILY_API_KEY" } },
+    fetch: { providerID: "http-fetch" },
+  },
+})
+const runtime = createEmbeddedRuntime({ model, web })
+const session = await runtime.createSession({ directory: process.cwd() })
+```
+
+Web is disabled by default. Credential sources are explicit (`value`, `env`,
+or `credential`); Nexum never scans environment variables or silently falls
+back to another Provider. Raw credentials stay in process-local bindings and
+are excluded from Session persistence, prompts, events, and tool results.
+
 ## Compatibility and integration
 
 The published artifact is an ESM package with JavaScript and TypeScript

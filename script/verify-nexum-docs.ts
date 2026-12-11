@@ -6,6 +6,7 @@ const modules = [
   { package: "nexum-core", subpath: `${releasePackageName}/core`, public: true },
   { package: "nexum-protocol", subpath: `${releasePackageName}/protocol`, public: true },
   { package: "nexum-application", subpath: `${releasePackageName}/application`, public: true },
+  { package: "nexum-web", subpath: `${releasePackageName}/web`, public: true },
   { package: "nexum-persistence", subpath: `${releasePackageName}/persistence`, public: true },
   { package: "nexum-persistence-memory", subpath: `${releasePackageName}/persistence/memory`, public: true },
   { package: "nexum-persistence-file", subpath: `${releasePackageName}/persistence/file`, public: true },
