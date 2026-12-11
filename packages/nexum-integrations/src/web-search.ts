@@ -28,16 +28,15 @@ export class DeepSeekSearchProvider implements NexumWebSearchProvider {
 
   constructor(options: NexumWebSearchProviderOptions = {}) {
     this.#fetch = options.fetch ?? fetch
-    this.#endpoint = options.endpoint ?? "https://api.deepseek.com/v1/search"
+    this.#endpoint = options.endpoint ?? "https://api.deepseek.com/v1/tools/search"
     this.#credential = options.credential
   }
 
   search(input: NexumWebSearchInput, context: NexumWebProviderRequestContext) {
     return executeJsonSearch(this.id, this.#fetch, this.#endpoint, this.#credential, input, context, {
       query: input.query,
-      max_results: input.maxResults ?? DEFAULT_LIMIT,
-      domains: input.domains,
-      recency_days: input.recencyDays,
+      count: input.maxResults ?? DEFAULT_LIMIT,
+      need_content: false,
     })
   }
 }
@@ -174,7 +173,7 @@ function normalizeSource(providerID: string, item: unknown): readonly NexumWebSo
       url: url.toString(),
       title: typeof item.title === "string" ? item.title : undefined,
       snippet: typeof item.snippet === "string" ? item.snippet : typeof item.content === "string" ? item.content : typeof item.text === "string" ? item.text : undefined,
-      publishedAt: typeof item.published_at === "string" ? item.published_at : typeof item.publishedDate === "string" ? item.publishedDate : undefined,
+      publishedAt: typeof item.date === "string" ? item.date : typeof item.published_at === "string" ? item.published_at : typeof item.publishedDate === "string" ? item.publishedDate : undefined,
     }]
   } catch {
     return []
