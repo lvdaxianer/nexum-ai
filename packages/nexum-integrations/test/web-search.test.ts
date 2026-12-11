@@ -22,7 +22,7 @@ const context = { sessionID: "session-1", credential: "secret" }
 
 describe("Web search Providers", () => {
   test("normalizes DeepSeek search results and sends explicit credential", async () => {
-    const fetcher = fakeFetch({ results: [{ url: "https://example.com/a", title: "A", snippet: "summary" }] })
+    const fetcher = fakeFetch({ results: [{ url: "https://example.com/a", title: "A", snippet: "summary", date: "2026-12-12T00:00:00Z" }] })
     const provider = new DeepSeekSearchProvider({ fetch: fetcher })
 
     const result = await provider.search({ query: "nexum", maxResults: 3 }, context)
@@ -31,8 +31,10 @@ describe("Web search Providers", () => {
       providerID: "deepseek",
       query: "nexum",
       truncated: false,
-      sources: [{ providerID: "deepseek", url: "https://example.com/a", title: "A", snippet: "summary" }],
+      sources: [{ providerID: "deepseek", url: "https://example.com/a", title: "A", snippet: "summary", publishedAt: "2026-12-12T00:00:00Z" }],
     })
+    expect(String(fetcher.calls[0]?.input)).toBe("https://api.deepseek.com/v1/tools/search")
+    expect(JSON.parse(String(fetcher.calls[0]?.init?.body))).toEqual({ query: "nexum", count: 3, need_content: false })
     expect(new Headers(fetcher.calls[0]?.init?.headers).get("authorization")).toBe("Bearer secret")
   })
 
