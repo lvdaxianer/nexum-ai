@@ -8,12 +8,17 @@
 
 仓库内运行：`bun run dev`；自动化验证：在该包目录执行 `bun test` 和 `bun run typecheck:tsc`。用户不应从 `@nexum/test` 导入运行时能力。
 
-## DeepSeek Web Search 联调
+## DeepSeek Web Search / Web Fetch 联调
 
-测试工作台默认不注入 Web Search。需要真实联网搜索时，将 `NEXUM_AI_USE` 设置为 DeepSeek Search API Key 后重新启动：
+测试工作台默认不注入 Web 能力。需要联网搜索和网页读取时，将 `NEXUM_AI_USE` 设置为 DeepSeek Search API Key 后重新启动：
 
 ```bash
 NEXUM_AI_USE=sk-... bun run dev
 ```
 
-该变量只在测试工作台启动时启用 Runtime 级 `web_search`，凭据通过显式 `env` 来源在请求时解析，不会写入 Session 持久化数据或 Web metadata。未设置或为空时，DeepSeek Provider 和 `web_search` 都不会注册。
+该变量只在测试工作台启动时启用 Runtime 级 `web_search` 和 `web_fetch`：
+
+- `web_search` 使用 DeepSeek Search Provider，并通过显式 `env` 来源读取 API Key。
+- `web_fetch` 使用本地安全 HTTP Provider，不会把 DeepSeek API Key 发送给网页。
+
+凭据不会写入 Session 持久化数据或 Web metadata。未设置或为空时，两个 Web Tool 都不会注册。

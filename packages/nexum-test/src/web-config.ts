@@ -1,4 +1,4 @@
-import { DeepSeekSearchProvider } from "@nexum/integrations"
+import { DeepSeekSearchProvider, HttpWebFetchProvider } from "@nexum/integrations"
 import type { NexumWebBindingRegistryOptions } from "@nexum/web"
 
 const DEEPSEEK_SEARCH_ENVIRONMENT_VARIABLE = "NEXUM_AI_USE"
@@ -15,12 +15,13 @@ export function createNexumTestWebOptions(apiKey: string | undefined): NexumWebB
   if (!apiKey?.trim()) return undefined
   return {
     searchProviders: [new DeepSeekSearchProvider()],
-    fetchProviders: [],
+    fetchProviders: [new HttpWebFetchProvider()],
     runtimeBinding: {
       search: {
         providerID: "deepseek",
         credential: { source: "env", name: DEEPSEEK_SEARCH_ENVIRONMENT_VARIABLE },
       },
+      fetch: { providerID: "http-fetch" },
     },
   }
 }
