@@ -7,7 +7,7 @@
 
 ## 2. Web Provider 与安全 Fetch
 
-- [ ] 2.1 在 Integrations 实现 DeepSeek、Tavily、Exa、SearXNG 搜索 Provider，并将各家响应转换为统一来源结果；用注入 Fetch 的 Provider 测试覆盖认证、空结果、限流、malformed response 和 Provider 不可用。
+- [x] 2.1 在 Integrations 实现 DeepSeek、Tavily、Exa、SearXNG 搜索 Provider，并将各家响应转换为统一来源结果；用注入 Fetch 的 Provider 测试覆盖认证、空结果、限流、malformed response 和 Provider 不可用。
 - [ ] 2.2 实现通用 HTTP Web Fetch Provider，增加 HTTP(S) 目标、DNS/私网、重定向、超时、响应大小、文本长度、content-type 和 AbortSignal 边界；用安全边界测试验证拒绝 SSRF、截断和取消。
 
 ## 3. Application Runtime 集成
