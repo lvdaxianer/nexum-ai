@@ -3,7 +3,7 @@
 ## 1. Web 契约与模块骨架
 
 - [x] 1.1 新增 `@nexum/web` 内部 workspace 模块，定义 Web Port、Provider、Binding、Credential Source、规范化结果和稳定错误；通过 Core/Web 单元测试验证类型边界、凭据来源和默认不启用语义。
-- [ ] 1.2 实现 Runtime/Session Web Binding Registry 和按 Session 解析的 `web_search`/`web_fetch` Tool 定义；通过测试验证 Runtime 默认关闭、Session 隔离、覆盖优先级、显式 Catalog 过滤和凭据不进入持久化数据。
+- [x] 1.2 实现 Runtime/Session Web Binding Registry 和按 Session 解析的 `web_search`/`web_fetch` Tool 定义；通过测试验证 Runtime 默认关闭、Session 隔离、覆盖优先级、显式 Catalog 过滤和凭据不进入持久化数据。
 
 ## 2. Web Provider 与安全 Fetch
 
