@@ -1,4 +1,4 @@
-import type { McpConnection, McpPrompt, McpResource, McpTool, McpToolCall, ToolResult } from "@nexum/core"
+import { McpError, type McpConnection, type McpConnector, type McpPrompt, type McpResource, type McpTool, type McpToolCall, type ToolResult } from "@nexum/core"
 
 const TEST_MCP_ID = "test-mcp"
 const DEFAULT_LIMIT = 10
@@ -21,6 +21,7 @@ export interface TestMcpController {
 
 export interface TestMcpFixture {
   readonly connection: McpConnection
+  readonly connector: McpConnector
   readonly controller: TestMcpController
 }
 
@@ -151,8 +152,9 @@ export function createTestMcpFixture(options: TestMcpFixtureOptions = {}): TestM
     nextRecordNumber: 1,
   }
   const connection = createConnection(state)
+  const connector = createConnector(connection)
   const controller = createController(state)
-  return { connection, controller }
+  return { connection, connector, controller }
 }
 
 function createConnection(state: FixtureState): McpConnection {
@@ -162,6 +164,16 @@ function createConnection(state: FixtureState): McpConnection {
     listPrompts: async () => TEST_PROMPTS,
     callTool: (input) => callTool(state, input),
     close: async () => undefined,
+  }
+}
+
+function createConnector(connection: McpConnection): McpConnector {
+  return {
+    async connect(config, signal) {
+      if (config.id !== TEST_MCP_ID) throw new McpError("server_not_found", `测试 MCP 不支持 Server: ${config.id}`)
+      if (signal.aborted) throw new McpError("connection_failed", "测试 MCP 连接已取消")
+      return connection
+    },
   }
 }
 

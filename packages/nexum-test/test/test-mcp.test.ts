@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { createMcpRegistry } from "@nexum/core"
 import { createTestMcpFixture } from "../src/test-mcp/index.ts"
 
 test("returns parameterized search results with structured content", async () => {
@@ -96,4 +97,16 @@ test("exposes rich tools, resources and prompts with argument schemas", async ()
     "test://records/{id}",
   ])
   expect(prompts.find((prompt) => prompt.name === "summarize_document")?.arguments).toEqual(["documentID", "style"])
+})
+
+test("exposes the fixture as a network-free connector for Registry injection", async () => {
+  const fixture = createTestMcpFixture()
+  const registry = createMcpRegistry({ connector: fixture.connector, autoConnect: false })
+
+  await registry.register({ id: "test-mcp", name: "Test MCP", url: "http://test-mcp.local/mcp" })
+  await registry.connect("test-mcp")
+  const tools = await registry.listTools("test-mcp")
+
+  expect(tools.map((tool) => tool.name)).toContain("search_documents")
+  await registry.close()
 })
