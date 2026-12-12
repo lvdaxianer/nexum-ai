@@ -63,7 +63,7 @@ registration metadata.
 ### Requirement: MCP status snapshots SHALL expose unified safe state
 
 Runtime SHALL expose the same status vocabulary for HTTP and stdio MCP servers, including
-scope, transport, connection state, retry information and safe error summaries.
+scope, transport, connection state, retry information, credential state and safe error summaries.
 
 #### Scenario: Snapshot distinguishes transport and scope
 
@@ -73,8 +73,34 @@ scope, transport, connection state, retry information and safe error summaries.
 
 #### Scenario: Snapshot reports connection progress
 
-- **WHEN** an MCP connection is pending, retrying, connected, awaiting authorization or failed
+- **WHEN** an MCP connection is pending, retrying, connected, disabled, awaiting authorization, missing a credential, authentication-failed or failed
 - **THEN** the snapshot reports the corresponding state and any safe retry or error details
+
+### Requirement: Runtime SHALL retry only transient connection failures
+
+Runtime SHALL apply a bounded backoff retry policy only to errors classified as transient connection failures.
+
+#### Scenario: Authentication and configuration failures do not retry
+
+- **WHEN** an enabled MCP connection fails because authorization is required, a credential is missing or rejected, or configuration is invalid
+- **THEN** Runtime publishes the corresponding safe state
+- **AND** Runtime does not schedule automatic connection retries
+
+### Requirement: Disabled MCP Servers SHALL never reconnect automatically
+
+Runtime SHALL treat a persisted disabled state as stronger than any pending connection or retry state.
+
+#### Scenario: Disabled Server ignores manual retry
+
+- **WHEN** a caller requests `connect` or `retry` for a disabled MCP Server
+- **THEN** Runtime keeps the Server disabled
+- **AND** Runtime does not invoke the Connector until the Server is explicitly enabled
+
+#### Scenario: Disable cancels active connection work
+
+- **WHEN** an operator disables an MCP Server while it is connected, connecting or retrying
+- **THEN** Runtime closes or aborts active transport work, cancels pending retry work and publishes `disabled`
+- **AND** no late connection result can change the Server back to `connected`
 
 ### Requirement: MCP registration SHALL be idempotent by scoped identity
 
@@ -125,7 +151,7 @@ changing its scoped identity or connection configuration.
 #### Scenario: Disabling a Global MCP stops and persists the registration state
 
 - **WHEN** an operator disables a Global MCP Server
-- **THEN** Runtime closes its active transport, publishes `disabled`, and persists the disabled state
+- **THEN** Runtime closes its active transport, cancels retry work, publishes `disabled`, and persists the disabled state
 - **AND** the disabled server remains visible to every Session
 
 #### Scenario: Enabling a Global MCP reconnects and persists the registration state

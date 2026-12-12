@@ -227,6 +227,9 @@ test("lets the Agent register Context7 through the Runtime MCP Registry", async 
       servers.splice(servers.indexOf(server), 1, next)
       return next
     },
+    async credentialStatus() {
+      return { status: "missing" as const, kind: "oauth" as const, needsAuthorization: false }
+    },
     async remove(serverID, scope) {
       const server = requireTestServer(servers, serverID, scope)
       servers.splice(servers.indexOf(server), 1)
@@ -252,6 +255,9 @@ test("lets the Agent register Context7 through the Runtime MCP Registry", async 
   const pendingList = JSON.parse((await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "list" }))).output) as { total: number; connected: number }
   expect(pendingList).toMatchObject({ total: 1, connected: 0 })
 
+  const credentialStatus = await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "credential_status", serverID: "context7" }))
+  expect(JSON.parse(credentialStatus.output)).toMatchObject({ credential: { status: "missing", kind: "oauth" } })
+
   const confirmation = await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "disable", serverID: "context-7" }))
   expect(JSON.parse(confirmation.output)).toMatchObject({ requiresConfirmation: true, serverID: "context7" })
   expect(servers[0]?.status).toBe("pending")
@@ -259,6 +265,8 @@ test("lets the Agent register Context7 through the Runtime MCP Registry", async 
   await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "disable", serverID: "context7", confirm: true }))
   expect(servers[0]?.status).toBe("disabled")
   await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "retry", serverID: "context7" }))
+  expect(servers[0]?.status).toBe("disabled")
+  await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "enable", serverID: "context7" }))
   expect(servers[0]?.status).toBe("connected")
 })
 

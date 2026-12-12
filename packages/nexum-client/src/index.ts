@@ -51,6 +51,7 @@ import {
   type NexumMcpServerScope,
   type NexumMcpServerInput,
   type NexumMcpServerUpdateInput,
+  type NexumMcpCredentialStatus,
   type NexumMcpTool,
   type NexumMcpResource,
   type NexumMcpPrompt,
@@ -135,6 +136,7 @@ export type {
   NexumMcpServerScope,
   NexumMcpServerInput,
   NexumMcpServerUpdateInput,
+  NexumMcpCredentialStatus,
   NexumMcpTool,
   NexumMcpResource,
   NexumMcpPrompt,
@@ -549,6 +551,8 @@ export const Nexum = {
               experimentalRequest<{ readonly id: string; readonly deleted: true }>(`/mcp/${encodeURIComponent(input.id)}${mcpScopeQuery(input.scope)}`, { method: "DELETE" }),
             tools: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
               experimentalRequest<readonly NexumMcpTool[]>(`/mcp/${encodeURIComponent(input.id)}/tools${mcpScopeQuery(input.scope)}`),
+            credentialStatus: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<NexumMcpCredentialStatus>(`/mcp/${encodeURIComponent(input.id)}/credential-status${mcpScopeQuery(input.scope)}`),
             resources: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
               experimentalRequest<readonly NexumMcpResource[]>(`/mcp/${encodeURIComponent(input.id)}/resources${mcpScopeQuery(input.scope)}`),
             prompts: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>

@@ -7,6 +7,7 @@ import {
   normalizeMcpServerConfig,
   normalizeMcpServerScope,
   type McpCredentialStore,
+  type McpCredentialStatus,
   type McpOAuthCredential,
   type McpServerScope,
   type McpServerConfig,
@@ -76,6 +77,9 @@ export function createInMemoryMcpCredentialStore(): McpCredentialStore {
     },
     async remove(serverID, serverScope) {
       credentials.delete(mcpCredentialKey(serverID, serverScope))
+    },
+    async status(serverID, serverScope) {
+      return credentialStatus(credentials.get(mcpCredentialKey(serverID, serverScope)))
     },
   }
 }
@@ -191,6 +195,10 @@ export function createFileMcpCredentialStore(options: FileMcpCredentialStoreOpti
       )
       await operation
     },
+    async status(serverID, serverScope) {
+      await load()
+      return credentialStatus(credentials.get(mcpCredentialKey(serverID, serverScope)))
+    },
   }
 }
 
@@ -263,6 +271,18 @@ function cloneConfig(config: McpServerConfig): McpServerConfig {
 
 function cloneCredential(credential: McpOAuthCredential): McpOAuthCredential {
   return { ...credential }
+}
+
+function credentialStatus(credential: McpOAuthCredential | undefined): McpCredentialStatus {
+  if (!credential?.accessToken) return { status: credential?.clientId ? "needs_authorization" : "missing", kind: "oauth", needsAuthorization: Boolean(credential?.clientId) }
+  if (credential.expiresAt !== undefined && credential.expiresAt <= Date.now()) {
+    return { status: "expired", kind: "oauth", expiresAt: credential.expiresAt }
+  }
+  return {
+    status: "configured",
+    kind: "oauth",
+    ...(credential.expiresAt !== undefined ? { expiresAt: credential.expiresAt } : {}),
+  }
 }
 
 function parseJson(text: string): unknown {

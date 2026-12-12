@@ -647,7 +647,7 @@ async function handleRequest(
   }
 
   const mcpMatch = url.pathname.match(
-    new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/mcp/([^/]+)(?:/(tools|resources|prompts|connect|disconnect))?$`),
+    new RegExp(`^${NEXUM_EXPERIMENTAL_API_PREFIX}/mcp/([^/]+)(?:/(tools|resources|prompts|connect|disconnect|credential-status))?$`),
   )
   if (mcpMatch) {
     const serverID = decodeURIComponent(mcpMatch[1]!)
@@ -658,6 +658,7 @@ async function handleRequest(
     if (operation === "tools" && request.method === "GET") return listMcpTools(serverID, scope, mcp, traceId)
     if (operation === "resources" && request.method === "GET") return listMcpResources(serverID, scope, mcp, traceId)
     if (operation === "prompts" && request.method === "GET") return listMcpPrompts(serverID, scope, mcp, traceId)
+    if (operation === "credential-status" && request.method === "GET") return getMcpCredentialStatus(serverID, scope, mcpRuntime, traceId)
     if (operation === "connect" && request.method === "POST") return connectMcpServer(serverID, scope, mcp, traceId)
     if (operation === "disconnect" && request.method === "POST") return disconnectMcpServer(serverID, scope, mcp, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "MCP 操作方法不匹配", traceId)
@@ -1783,6 +1784,20 @@ async function listMcpPrompts(serverID: string, scope: McpServerScope | undefine
   }
 }
 
+async function getMcpCredentialStatus(
+  serverID: string,
+  scope: McpServerScope | undefined,
+  mcpRuntime: NexumMcpRuntime | undefined,
+  traceId: string,
+): Promise<Response> {
+  if (!mcpRuntime?.credentialStatus) return mcpControlUnavailable(traceId)
+  try {
+    return jsonResponse({ data: await mcpRuntime.credentialStatus(serverID, scope) }, traceId)
+  } catch (error) {
+    return mcpErrorResponse(error, traceId)
+  }
+}
+
 async function startMcpOAuth(
   request: Request,
   serverID: string,
@@ -1874,6 +1889,7 @@ function parseMcpServerConfig(payload: Record<string, unknown>): McpServerConfig
     typeof payload.id !== "string" ||
     typeof payload.name !== "string" ||
     (payload.disabled !== undefined && typeof payload.disabled !== "boolean") ||
+    (payload.credentialRef !== undefined && typeof payload.credentialRef !== "string") ||
     (payload.timeoutMs !== undefined &&
       (typeof payload.timeoutMs !== "number" || !Number.isFinite(payload.timeoutMs))) ||
     (payload.protocol !== undefined &&
@@ -1906,6 +1922,7 @@ function parseMcpServerConfig(payload: Record<string, unknown>): McpServerConfig
       ...(payload.cwd !== undefined ? { cwd: payload.cwd } : {}),
       ...(payload.env !== undefined ? { env: payload.env } : {}),
       ...(payload.disabled !== undefined ? { disabled: payload.disabled } : {}),
+      ...(payload.credentialRef !== undefined ? { credentialRef: payload.credentialRef } : {}),
       ...(payload.timeoutMs !== undefined ? { timeoutMs: payload.timeoutMs } : {}),
     }
   }
@@ -1920,6 +1937,7 @@ function parseMcpServerConfig(payload: Record<string, unknown>): McpServerConfig
     ...(scope ? { scope } : {}),
     ...(payload.headers !== undefined ? { headers: payload.headers } : {}),
     ...(payload.disabled !== undefined ? { disabled: payload.disabled } : {}),
+    ...(payload.credentialRef !== undefined ? { credentialRef: payload.credentialRef } : {}),
     ...(payload.timeoutMs !== undefined ? { timeoutMs: payload.timeoutMs } : {}),
     ...(payload.protocol !== undefined ? { protocol: payload.protocol } : {}),
   }
@@ -1962,6 +1980,8 @@ function mcpErrorResponse(error: unknown, traceId: string): Response {
     runtime_closed: 409,
     connection_failed: 502,
     needs_auth: 401,
+    credential_missing: 428,
+    auth_failed: 401,
   } as const
   const codes = {
     invalid_config: "NEXUM_MCP_INVALID_CONFIG",
@@ -1972,6 +1992,8 @@ function mcpErrorResponse(error: unknown, traceId: string): Response {
     runtime_closed: "NEXUM_RUNTIME_CLOSED",
     connection_failed: "NEXUM_MCP_CONNECTION_FAILED",
     needs_auth: "NEXUM_MCP_NEEDS_AUTH",
+    credential_missing: "NEXUM_MCP_CREDENTIAL_MISSING",
+    auth_failed: "NEXUM_MCP_AUTH_FAILED",
   } as const
   const messages = {
     invalid_config: "MCP 配置无效",
@@ -1982,6 +2004,8 @@ function mcpErrorResponse(error: unknown, traceId: string): Response {
     runtime_closed: "Nexum Runtime 已关闭",
     connection_failed: "MCP Server 连接失败",
     needs_auth: "MCP Server 需要认证",
+    credential_missing: "MCP Server 缺少凭证",
+    auth_failed: "MCP Server 认证失败",
   } as const
   return errorResponse(statuses[error.code], codes[error.code], messages[error.code], traceId)
 }

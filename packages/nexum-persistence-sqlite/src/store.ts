@@ -9,6 +9,7 @@ import {
   type MemoryItem,
   type MemoryPort,
   type McpCredentialStore,
+  type McpCredentialStatus,
   type McpOAuthCredential,
   type McpServerScope,
   normalizeMcpServerScope,
@@ -547,12 +548,22 @@ export function createSqliteMcpCredentialStore(database: Database): McpCredentia
       await deleteRecord(database, "mcp-credential", mcpCredentialKey(serverID, serverScope))
       if (serverScope?.kind === "global" || serverScope === undefined) await deleteRecord(database, "mcp-credential", serverID)
     },
+    async status(serverID, serverScope) {
+      const credential = await this.get(serverID, serverScope)
+      return sqliteCredentialStatus(credential)
+    },
   }
 }
 
 function mcpCredentialKey(serverID: string, serverScope?: McpServerScope): string {
   const scope = normalizeMcpServerScope(serverScope)
   return JSON.stringify([scope.kind, scope.kind === "session" ? scope.sessionID : "", serverID])
+}
+
+function sqliteCredentialStatus(credential: McpOAuthCredential | undefined): McpCredentialStatus {
+  if (!credential?.accessToken) return { status: credential?.clientId ? "needs_authorization" : "missing", kind: "oauth", needsAuthorization: Boolean(credential?.clientId) }
+  if (credential.expiresAt !== undefined && credential.expiresAt <= Date.now()) return { status: "expired", kind: "oauth", expiresAt: credential.expiresAt }
+  return { status: "configured", kind: "oauth", ...(credential.expiresAt !== undefined ? { expiresAt: credential.expiresAt } : {}) }
 }
 
 function normalizePolicyInput(input: NexumPermissionPolicyRuleInput) {
