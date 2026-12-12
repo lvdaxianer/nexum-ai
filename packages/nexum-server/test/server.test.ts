@@ -179,6 +179,7 @@ test("allows the local nexum UI origin and answers CORS preflight", async () => 
   expect(preflight.status).toBe(204)
   expect(preflight.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:5173")
   expect(preflight.headers.get("access-control-allow-methods")).toContain("POST")
+  expect(preflight.headers.get("access-control-allow-methods")).toContain("PATCH")
   expect(response.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:5173")
 })
 

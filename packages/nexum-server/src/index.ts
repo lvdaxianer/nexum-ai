@@ -461,7 +461,7 @@ function withCorsHeaders(response: Response, request: Request, origins: readonly
   if (requestId) headers.set(REQUEST_ID_HEADER, requestId)
   if (origin && isAllowedOrigin(origin, origins)) {
     headers.set("access-control-allow-origin", origin)
-    headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS")
+    headers.set("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
     headers.set("access-control-allow-headers", "authorization, content-type, x-trace-id, x-request-id, idempotency-key, last-event-id")
     headers.set("access-control-max-age", "300")
   }
