@@ -148,6 +148,11 @@ export type ChatSurfaceProps = {
    * 是否显示组件自带的标题栏，默认显示。
    */
   readonly showHeader?: boolean
+  /**
+   * 是否显示标题栏中的 Session Skills 启用/禁用行，默认显示。
+   * 宿主若自行提供 Skill 管理入口（如右侧抽屉），可设为 false。
+   */
+  readonly showSessionSkills?: boolean
   /** 强制组件使用指定主题，不设置则使用默认亮色。 */
   readonly theme?: ChatSurfaceTheme
   /** 主 Session 历史每页加载条数，默认 20，允许范围为 1～100。 */
@@ -1568,10 +1573,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
       void refreshPending(id)
     }
     if (event.type === "context.project.loaded") setContextSources(sourcesFromEvent(data))
-    if (event.type === "skill.activated") {
-      const skillID = stringValue(data.skillID)
-      if (skillID) setActiveSkillIDs((current) => (current.includes(skillID) ? current : [...current, skillID]))
-    }
     if (event.type === "skill.updated") {
       void loadSkills(id, currentLifecycle)
       props.onSkillUpdated?.()
@@ -1610,6 +1611,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     const selectedSkills = rebaseSkillReferences(rawText, text, selectedSkillReferences())
     const message = buildChatMessageInput({ text, attachment: attachment() })
     const attachmentName = attachment()?.name
+    const previousAttachment = attachment()
     if (!id || !text || busy() || fileBusy() || historyLoading() || inputLocked() || props.composerDisabledHint) return
     setBusy(true)
     setFollowTail(true)
@@ -1620,19 +1622,25 @@ export function ChatSurface(props: ChatSurfaceProps) {
       { ...userChatItem(message.text, `user:${Date.now()}:${promptSequence++}`, formatLocalTime(), selectedSkills, attachmentName), at: sentAt },
       { ...thinkingChatItem(thinkingID, locale()), at: sentAt },
     ])
-    setActiveSkillIDs(selectedSkills.map((skill) => skill.id))
     setStatus("running")
     setTaskTiming(undefined)
     taskTimingSequence = eventSequences.get(id) ?? 0
     setTaskClock(Date.now())
     setContinueAvailable(false)
     setCanCancel(true)
+    // 消息发出即清空输入区：草稿、Skill chip 与附件都不保留到本轮运行期。
+    setPrompt("")
+    setSelectedSkillReferences([])
+    setActiveSkillIDs([])
+    clearFileContext()
     try {
       await adapter.sendMessage({ sessionID: id, skills: selectedSkills, ...message })
-      setPrompt("")
-      setSelectedSkillReferences([])
-      setActiveSkillIDs([])
-      clearFileContext()
+      // @ 引用的 Skill 自动启用为当前 Session 的绑定，之后各轮无需重复 @。
+      if (adapter.enableSessionSkill) {
+        for (const skill of selectedSkills) {
+          void adapter.enableSessionSkill({ sessionID: id, skillID: skill.id }).catch(() => undefined)
+        }
+      }
       setNotice(copy("messageSubmitted"))
       // Prompt admission can race the initial SSE subscription; replay from the last known sequence.
       void connectEvents(id)
@@ -1641,6 +1649,11 @@ export function ChatSurface(props: ChatSurfaceProps) {
         if (id === props.sessionID) void refreshPending(id)
       }, 50)
     } catch (error) {
+      // 发送失败时恢复草稿，避免已输入内容和引用丢失。
+      setPrompt(rawText)
+      setSelectedSkillReferences(selectedSkills)
+      setActiveSkillIDs(selectedSkills.map((skill) => skill.id))
+      if (previousAttachment) setAttachment(previousAttachment)
       setStatus("failed")
       setCanCancel(false)
       setTaskTiming(undefined)
@@ -1970,7 +1983,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               </div>
             </Show>
           </div>
-          <Show when={props.sessionID && (adapter.loadSessionSkills || skills().length > 0)}>
+          <Show when={props.showSessionSkills !== false && props.sessionID && (adapter.loadSessionSkills || skills().length > 0)}>
             <div class="nexum-chat-session-skills" data-testid="session-skills" aria-label={copy("sessionSkills")}>
               <span class="nexum-chat-session-skills-label">{copy("sessionSkills")}</span>
               <div class="nexum-chat-session-skills-list">
@@ -2084,7 +2097,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
 
       <div class="nexum-chat-composer">
         <div class="nexum-chat-composer-inner">
-          <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label={copy("skillSuggestions")}><For each={skillSuggestions()}>{(skill, index) => <button type="button" role="option" classList={{ "is-active": index() === activeSuggestion() % skillSuggestions().length }} aria-selected={index() === activeSuggestion() % skillSuggestions().length} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span class="nexum-chat-suggestion-name">@{skill.id}</span><small class="nexum-chat-suggestion-desc">{skill.description}</small></button>}</For></div></Show>
           <Show when={taskTiming()}>
             {(task) => (
               <div class="nexum-chat-task-timer" data-task-timer="true" data-task-status={task().displayStatus} role="status" aria-live="polite">
@@ -2206,6 +2218,8 @@ export function ChatSurface(props: ChatSurfaceProps) {
                 </div>
               </Show>
             </div>
+            <div class="nexum-chat-composer-entry">
+            <Show when={skillSuggestions().length > 0}><div class="nexum-chat-suggestions" role="listbox" aria-label={copy("skillSuggestions")}><For each={skillSuggestions()}>{(skill, index) => <button type="button" role="option" classList={{ "is-active": index() === activeSuggestion() % skillSuggestions().length }} aria-selected={index() === activeSuggestion() % skillSuggestions().length} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSkill(skill)}><span class="nexum-chat-suggestion-name">@{skill.id}</span><small class="nexum-chat-suggestion-desc">{skill.description}</small></button>}</For></div></Show>
             <textarea aria-label={copy("codingPrompt")} ref={(element) => { composerTextarea = element; resizeComposerToContent(element) }} rows={3} value={prompt()} onPaste={(event) => void handleComposerPaste(event)} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setActiveSuggestion(0); setSuggestionsDismissed(false); setPrompt(nextValue) }} onKeyDown={(event) => {
               const suggestions = skillSuggestions()
               if (suggestions.length > 0 && !event.isComposing) {
@@ -2216,6 +2230,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               }
               if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendPrompt() }
             }} placeholder={props.composerDisabledHint ?? (inputLocked() ? copy("replyingPlaceholder") : copy("promptPlaceholder"))} disabled={!props.sessionID || busy() || inputLocked() || Boolean(props.composerDisabledHint)} />
+            </div>
             <div class="nexum-chat-composer-bar prompt-bar">
               <input ref={(element) => (fileInput = element)} class="nexum-chat-file-input" type="file" accept={ATTACHMENT_ACCEPT} aria-label={copy("chooseAttachment")} tabindex="-1" onChange={(event) => void handleFileSelection(event)} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} />
               <button type="button" class="nexum-chat-button nexum-chat-file-button" onClick={() => fileInput?.click()} disabled={!props.sessionID || busy() || fileBusy() || inputLocked() || Boolean(props.composerDisabledHint)} aria-label={copy("uploadAttachment")}>
