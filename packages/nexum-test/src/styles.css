@@ -1197,6 +1197,34 @@ input[aria-invalid="true"]:focus {
   margin: 0;
 }
 
+.mcp-footer-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid #c6e4e0;
+  border-radius: 999px;
+  background: #f2fbf9;
+  color: #167d70;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.mcp-footer-trigger:hover,
+.mcp-footer-trigger[aria-expanded="true"] {
+  border-color: #7dc8c0;
+  background: #e5f6f2;
+}
+
+.mcp-footer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1c8a73;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -2882,6 +2910,22 @@ footer {
 :root[data-theme="dark"] .mcp-action-button:hover:not(:disabled) {
   border-color: var(--d-accent);
   color: var(--d-accent);
+}
+
+:root[data-theme="dark"] .mcp-footer-trigger {
+  border-color: var(--d-border);
+  background: var(--d-panel);
+  color: var(--d-accent);
+}
+
+:root[data-theme="dark"] .mcp-footer-trigger:hover,
+:root[data-theme="dark"] .mcp-footer-trigger[aria-expanded="true"] {
+  border-color: var(--d-accent);
+  background: var(--d-accent-soft);
+}
+
+:root[data-theme="dark"] .mcp-footer-dot {
+  background: var(--d-success);
 }
 
 /* --- Skill 列表 --- */

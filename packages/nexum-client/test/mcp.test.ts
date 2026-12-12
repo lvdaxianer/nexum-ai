@@ -83,3 +83,26 @@ test("serializes session MCP scope and local transport through the shared client
     scope,
   })
 })
+
+test("serializes Scope-aware MCP enable and disable updates", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({ data: { id: "shared", status: "disabled" }, meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_update" } })
+    },
+  })
+  const scope = { kind: "session" as const, sessionID: "session-a" }
+
+  await client.experimental.nexum.mcp.update({ id: "shared", disabled: true })
+  await client.experimental.nexum.mcp.update({ id: "shared", disabled: false, scope })
+
+  expect(requests.map((request) => [request.method, request.url])).toEqual([
+    ["PATCH", "http://nexum.test/api/experimental/nexum/mcp/shared"],
+    ["PATCH", "http://nexum.test/api/experimental/nexum/mcp/shared?sessionID=session-a"],
+  ])
+  expect(await requests[0]?.json()).toEqual({ disabled: true })
+  expect(await requests[1]?.json()).toEqual({ disabled: false })
+})

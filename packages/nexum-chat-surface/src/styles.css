@@ -2957,6 +2957,12 @@
   gap: 8px;
 }
 
+.nexum-chat-footer-extras {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
 .nexum-chat-context-source {
   color: var(--nexum-chat-muted);
 }

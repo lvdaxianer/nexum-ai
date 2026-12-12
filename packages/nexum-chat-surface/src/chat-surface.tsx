@@ -156,6 +156,8 @@ export type ChatSurfaceProps = {
   readonly locale?: string
   /** 宿主注入输入栏的扩展内容（如权限模式入口），渲染在发送键左侧。 */
   readonly composerExtras?: JSX.Element
+  /** 宿主注入底栏右侧状态区的扩展内容（如 Runtime 连接入口）。 */
+  readonly footerExtras?: JSX.Element
   /**
    * 组件内置 Agent 模式开关：默认由 adapter 自管理（读取会话状态、经
    * adapter.setMode 切换），无需传递任何 props；提供 onModeChange 后
@@ -2243,7 +2245,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
         </div>
       </div>
 
-      <div class="nexum-chat-footer"><span>{notice()}</span><Show when={contextSources().length > 0}><span>{copy("contextSources", { count: contextSources().length })}</span><For each={contextSources()}>{(source) => <span class="nexum-chat-context-source">{source.path}</span>}</For></Show><Show when={tokenUsage().calls > 0}><span class="nexum-chat-usage">Token {formatTokenCount(tokenUsage().prompt + tokenUsage().completion)} · {copy("inputTokens", { value: formatTokenCount(tokenUsage().prompt) })} · {copy("outputTokens", { value: formatTokenCount(tokenUsage().completion) })}{contextTokens() !== undefined ? ` · ${copy("contextTokens", { value: formatTokenCount(contextTokens() ?? 0) })}` : ""}</span></Show><div><span class={`nexum-chat-status-pill pill-${statusPillClass(status())}`}>{statusLabel(status(), locale())}</span><Show when={continueAvailable()}><button type="button" class="nexum-chat-button" disabled={continueBusy()} onClick={() => void continueRun()}>{copy("continueRun")}</button></Show></div></div>
+      <div class="nexum-chat-footer"><span>{notice()}</span><Show when={contextSources().length > 0}><span>{copy("contextSources", { count: contextSources().length })}</span><For each={contextSources()}>{(source) => <span class="nexum-chat-context-source">{source.path}</span>}</For></Show><Show when={tokenUsage().calls > 0}><span class="nexum-chat-usage">Token {formatTokenCount(tokenUsage().prompt + tokenUsage().completion)} · {copy("inputTokens", { value: formatTokenCount(tokenUsage().prompt) })} · {copy("outputTokens", { value: formatTokenCount(tokenUsage().completion) })}{contextTokens() !== undefined ? ` · ${copy("contextTokens", { value: formatTokenCount(contextTokens() ?? 0) })}` : ""}</span></Show><div><Show when={props.footerExtras}><span class="nexum-chat-footer-extras">{props.footerExtras}</span></Show><span class={`nexum-chat-status-pill pill-${statusPillClass(status())}`}>{statusLabel(status(), locale())}</span><Show when={continueAvailable()}><button type="button" class="nexum-chat-button" disabled={continueBusy()} onClick={() => void continueRun()}>{copy("continueRun")}</button></Show></div></div>
       </div>
       <SubagentRail
         items={subagents()}

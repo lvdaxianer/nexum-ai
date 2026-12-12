@@ -4,6 +4,12 @@ const chatSurfaceSource = await Bun.file(new URL("../src/chat-surface.tsx", impo
 const chatSurfaceStyles = await Bun.file(new URL("../src/styles.css", import.meta.url)).text()
 
 describe("ChatSurface execution-row presentation", () => {
+  test("exposes host footer extras in the bottom-right status row", () => {
+    expect(chatSurfaceSource).toContain("readonly footerExtras?: JSX.Element")
+    expect(chatSurfaceSource).toContain("props.footerExtras")
+    expect(chatSurfaceStyles).toMatch(/\.nexum-chat-footer-extras\s*\{[^}]*display:\s*inline-flex;/s)
+  })
+
   test("renders subagent receipts as full-width status cards", () => {
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-card\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;/s)
     expect(chatSurfaceStyles).toMatch(/\.nexum-chat-subagent-card\s*\{[^}]*background:\s*var\(--nexum-chat-panel\);/s)

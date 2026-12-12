@@ -193,6 +193,65 @@ test("keeps global and session MCP registrations in one scoped runtime registry"
   await expect(configs.get("shared")).resolves.toMatchObject({ scope: { kind: "global" } })
 })
 
+test("updates Global and Session MCP disabled state through the HTTP API", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-mcp-disable-"))
+  directories.push(directory)
+  const configs = createInMemoryMcpServerConfigStore()
+  const runtime = createLocalRuntime({
+    dataDirectory: join(directory, ".nexum"),
+    mcpConfigStore: configs,
+    mcpConnector: { connect: async () => createConnection() },
+  })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+
+  await fetch(new URL("/api/experimental/nexum/mcp", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "shared", name: "Global MCP", url: "https://global.example.test/mcp", disabled: true }),
+  })
+  await fetch(new URL("/api/experimental/nexum/mcp", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id: "shared",
+      name: "Session MCP",
+      transport: "stdio",
+      command: "bun",
+      args: ["session-server.ts"],
+      disabled: true,
+      scope: { kind: "session", sessionID: "session-a" },
+    }),
+  })
+
+  const globalResponse = await fetch(new URL("/api/experimental/nexum/mcp/shared", server.url), {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ disabled: false }),
+  })
+  const sessionResponse = await fetch(new URL("/api/experimental/nexum/mcp/shared?sessionID=session-a", server.url), {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ disabled: false }),
+  })
+  const globalDisabledResponse = await fetch(new URL("/api/experimental/nexum/mcp/shared", server.url), {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ disabled: true }),
+  })
+
+  expect(globalResponse.status).toBe(200)
+  expect(sessionResponse.status).toBe(200)
+  expect(globalDisabledResponse.status).toBe(200)
+  expect(await globalDisabledResponse.json()).toMatchObject({ data: { id: "shared", status: "disabled", scope: { kind: "global" } } })
+  await expect(configs.get("shared")).resolves.toMatchObject({ disabled: true, scope: { kind: "global" } })
+  await expect(runtime.mcp?.listServers({ sessionID: "session-a" })).resolves.toMatchObject([
+    { id: "shared", scope: { kind: "global" }, status: "disabled" },
+    { id: "shared", scope: { kind: "session", sessionID: "session-a" }, status: "connected" },
+  ])
+  await runtime.close()
+})
+
 test("rejects malformed local stdio MCP registrations", async () => {
   const mcp = createMcpRegistry({ autoConnect: false, connector: { connect: async () => createConnection() } })
   const server = await startNexumServer({ port: 0, mcp })

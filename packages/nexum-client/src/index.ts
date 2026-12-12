@@ -50,6 +50,7 @@ import {
   type NexumMcpServer,
   type NexumMcpServerScope,
   type NexumMcpServerInput,
+  type NexumMcpServerUpdateInput,
   type NexumMcpTool,
   type NexumMcpResource,
   type NexumMcpPrompt,
@@ -133,6 +134,7 @@ export type {
   NexumMcpServer,
   NexumMcpServerScope,
   NexumMcpServerInput,
+  NexumMcpServerUpdateInput,
   NexumMcpTool,
   NexumMcpResource,
   NexumMcpPrompt,
@@ -534,6 +536,11 @@ export const Nexum = {
             list: (input?: { readonly scope?: NexumMcpServerScope }) => experimentalRequest<readonly NexumMcpServer[]>(`/mcp${mcpScopeQuery(input?.scope)}`),
             add: (input: NexumMcpServerInput) =>
               experimentalRequest<NexumMcpServer>("/mcp", { method: "POST", body: JSON.stringify(input) }),
+            update: (input: { readonly id: string; readonly disabled: boolean; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<NexumMcpServer>(`/mcp/${encodeURIComponent(input.id)}${mcpScopeQuery(input.scope)}`, {
+                method: "PATCH",
+                body: JSON.stringify({ disabled: input.disabled } satisfies NexumMcpServerUpdateInput),
+              }),
             connect: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
               experimentalRequest<NexumMcpServer>(`/mcp/${encodeURIComponent(input.id)}/connect${mcpScopeQuery(input.scope)}`, { method: "POST", body: "{}" }),
             disconnect: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>

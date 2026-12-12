@@ -974,6 +974,10 @@ export type NexumMcpServerInput =
       readonly env?: Readonly<Record<string, string>>
     })
 
+export type NexumMcpServerUpdateInput = {
+  readonly disabled: boolean
+}
+
 export type NexumSkillRegistryUpdateEventData = {
   readonly change: "registered" | "refreshed" | "validated" | "unregistered" | "removed"
   readonly skillID: string

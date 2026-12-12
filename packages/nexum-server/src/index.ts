@@ -653,6 +653,7 @@ async function handleRequest(
     const serverID = decodeURIComponent(mcpMatch[1]!)
     const operation = mcpMatch[2]
     const scope = sessionScopeFromUrl(url)
+    if (!operation && request.method === "PATCH") return updateMcpServer(request, serverID, scope, mcp, mcpConfigStore, mcpRuntime, traceId)
     if (!operation && request.method === "DELETE") return removeMcpServer(serverID, scope, mcp, mcpConfigStore, traceId)
     if (operation === "tools" && request.method === "GET") return listMcpTools(serverID, scope, mcp, traceId)
     if (operation === "resources" && request.method === "GET") return listMcpResources(serverID, scope, mcp, traceId)
@@ -1682,6 +1683,42 @@ async function connectMcpServer(serverID: string, scope: McpServerScope | undefi
   }
 }
 
+async function updateMcpServer(
+  request: Request,
+  serverID: string,
+  scope: McpServerScope | undefined,
+  mcp: McpPort | undefined,
+  configStore: McpServerConfigStore | undefined,
+  mcpRuntime: NexumMcpRuntime | undefined,
+  traceId: string,
+): Promise<Response> {
+  const registry = requireMcpRegistry(mcp)
+  if (!registry) return mcpControlUnavailable(traceId)
+  const payload = await readJsonRequest(request)
+  if (!isRecord(payload) || typeof payload.disabled !== "boolean" || Object.keys(payload).some((key) => key !== "disabled")) {
+    return errorResponse(400, "NEXUM_INVALID_REQUEST", "disabled 必须是布尔值，且请求体只能包含 disabled", traceId)
+  }
+  try {
+    const server = mcpRuntime
+      ? await mcpRuntime.setDisabled(serverID, scope, payload.disabled)
+      : await registry.setDisabled(serverID, scope, payload.disabled)
+    if (!mcpRuntime && scope?.kind !== "session") {
+      const config = await configStore?.get(serverID)
+      if (config) {
+        try {
+          await configStore?.save({ ...config, disabled: payload.disabled })
+        } catch {
+          await registry.setDisabled(serverID, scope, !payload.disabled)
+          return errorResponse(500, "NEXUM_MCP_CONFIG_SAVE_FAILED", "MCP Server 配置保存失败", traceId)
+        }
+      }
+    }
+    return jsonResponse({ data: server }, traceId)
+  } catch (error) {
+    return mcpErrorResponse(error, traceId)
+  }
+}
+
 async function disconnectMcpServer(serverID: string, scope: McpServerScope | undefined, mcp: McpPort | undefined, traceId: string): Promise<Response> {
   const registry = requireMcpRegistry(mcp)
   if (!registry) return mcpControlUnavailable(traceId)
@@ -1824,7 +1861,8 @@ function requireMcpRegistry(mcp: McpPort | undefined): McpRegistry | undefined {
     typeof (mcp as Partial<McpRegistry>).register !== "function" ||
     typeof (mcp as Partial<McpRegistry>).connect !== "function" ||
     typeof (mcp as Partial<McpRegistry>).disconnect !== "function" ||
-    typeof (mcp as Partial<McpRegistry>).remove !== "function"
+    typeof (mcp as Partial<McpRegistry>).remove !== "function" ||
+    typeof (mcp as Partial<McpRegistry>).setDisabled !== "function"
   ) {
     return undefined
   }

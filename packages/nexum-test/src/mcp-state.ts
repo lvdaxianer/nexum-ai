@@ -48,7 +48,7 @@ export function mcpTransportLabel(server: NexumMcpServer): string {
 
 export function mcpStatusLabel(status: NexumMcpServer["status"]) {
   return {
-    disabled: "已断开",
+    disabled: "已禁用",
     pending: "初始化中",
     retrying: "重试中",
     connected: "已连接",

@@ -108,7 +108,12 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [mcpLoading, setMcpLoading] = createSignal(false)
   const [mcpError, setMcpError] = createSignal("")
   const [mcpActionID, setMcpActionID] = createSignal("")
+  const [mcpDrawerOpen, setMcpDrawerOpen] = createSignal(false)
+  const [mcpDisableConfirmOpen, setMcpDisableConfirmOpen] = createSignal(false)
+  const [mcpDisableConfirmID, setMcpDisableConfirmID] = createSignal("")
+  const [mcpToolCounts, setMcpToolCounts] = createSignal<Record<string, number>>({})
   const mcpSummary = createMemo(() => summarizeMcpServers(mcpServers()))
+  const mcpDisableTarget = createMemo(() => mcpServers().find((server) => mcpServerActionKey(server) === mcpDisableConfirmID()))
   const [rolePrompt, setRolePrompt] = createSignal<NexumRolePrompt | undefined>()
   const [rolePromptDraft, setRolePromptDraft] = createSignal("")
   const [rolePromptDirty, setRolePromptDirty] = createSignal(false)
@@ -535,13 +540,32 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     setMcpLoading(true)
     try {
       const result = await client.experimental.nexum.mcp.list()
-      setMcpServers((current) => mergeMcpServers(current, result.data))
+      const nextServers = mergeMcpServers(mcpServers(), result.data)
+      setMcpServers(nextServers)
+      void loadMcpToolCounts(nextServers)
       setMcpError("")
     } catch (error) {
       setMcpError(messageFrom(error, "MCP 状态暂时不可用"))
     } finally {
       setMcpLoading(false)
     }
+  }
+
+  async function loadMcpToolCounts(servers: readonly NexumMcpServer[]) {
+    const candidates = servers.filter((server) => server.status === "connected" && mcpToolCounts()[mcpServerActionKey(server)] === undefined)
+    if (candidates.length === 0) return
+    const counts = await Promise.all(candidates.map(async (server) => {
+      try {
+        const result = await client.experimental.nexum.mcp.tools({ id: server.id, ...(server.scope ? { scope: server.scope } : {}) })
+        return [mcpServerActionKey(server), result.data.length] as const
+      } catch {
+        return undefined
+      }
+    }))
+    setMcpToolCounts((current) => Object.fromEntries([
+      ...Object.entries(current),
+      ...counts.filter((entry): entry is readonly [string, number] => entry !== undefined),
+    ]))
   }
 
   async function refreshMcpServers() {
@@ -564,6 +588,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     try {
       const result = await client.experimental.nexum.mcp.connect({ id: server.id, ...(server.scope ? { scope: server.scope } : {}) })
       setMcpServers((current) => mergeMcpServers(current, [result.data]))
+      void loadMcpToolCounts([result.data])
       setMcpError("")
       setNotice(`MCP ${server.id} 已重新发起连接`)
       if (result.data.status === "pending" || result.data.status === "retrying") scheduleMcpRefresh()
@@ -592,6 +617,47 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     } finally {
       setMcpActionID("")
     }
+  }
+
+  async function setMcpDisabled(server: NexumMcpServer, disabled: boolean) {
+    const actionID = mcpServerActionKey(server)
+    if (mcpActionID()) return
+    setMcpActionID(actionID)
+    try {
+      const result = await client.experimental.nexum.mcp.update({ id: server.id, disabled, ...(server.scope ? { scope: server.scope } : {}) })
+      setMcpServers((current) => mergeMcpServers(current, [result.data]))
+      if (!disabled) void loadMcpToolCounts([result.data])
+      setMcpError("")
+      setNotice(`MCP ${server.id} 已${disabled ? "禁用" : "启用"}`)
+      if (!disabled && (result.data.status === "pending" || result.data.status === "retrying")) scheduleMcpRefresh()
+    } catch (error) {
+      const message = messageFrom(error, `MCP ${disabled ? "禁用" : "启用"}失败，请稍后再试`)
+      setMcpError(message)
+      setNotice(message)
+    } finally {
+      setMcpActionID("")
+    }
+  }
+
+  function toggleMcpDisabled(server: NexumMcpServer) {
+    if (mcpActionID()) return
+    const disabled = server.status !== "disabled"
+    if (disabled && server.scope?.kind !== "session") {
+      setMcpDisableConfirmID(mcpServerActionKey(server))
+      setMcpDisableConfirmOpen(true)
+      return
+    }
+    void setMcpDisabled(server, disabled)
+  }
+
+  async function confirmMcpGlobalDisable() {
+    const server = mcpDisableTarget()
+    if (!server) {
+      setMcpDisableConfirmOpen(false)
+      return
+    }
+    await setMcpDisabled(server, true)
+    if (!mcpActionID()) setMcpDisableConfirmOpen(false)
   }
 
   async function loadRolePrompt() {
@@ -1951,93 +2017,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
           </Show>
         </section>
 
-        <section class="sidebar-card" id="mcp">
-          <div class="card-heading">
-            <div>
-              <span class="section-kicker">Runtime 管理</span>
-              <h2>MCP Servers</h2>
-            </div>
-            <span class="status-badge">{mcpSummary().total} 个</span>
-          </div>
-          <div class="mcp-summary" aria-label="MCP Runtime 统计">
-            <div class="mcp-summary-primary">
-              <strong>{mcpSummary().connected}</strong>
-              <span>已连接</span>
-              <small>/ {mcpSummary().total} Server</small>
-            </div>
-            <div class="mcp-summary-secondary">
-              <span>{mcpSummary().global} Global</span>
-              <span>{mcpSummary().session} Session</span>
-            </div>
-          </div>
-          <div class="mcp-summary-line">
-            <span>pending {mcpSummary().pending}</span>
-            <span>retrying {mcpSummary().retrying}</span>
-            <span>needs_auth {mcpSummary().needsAuth}</span>
-            <span>failed {mcpSummary().failed}</span>
-            <span>disabled {mcpSummary().disabled}</span>
-          </div>
-          <Show when={mcpError()}>
-            <p class="field-error" role="alert">
-              {mcpError()}
-            </p>
-          </Show>
-          <Show
-            when={mcpServers().length > 0}
-            fallback={<p class="empty-copy mcp-empty">{mcpLoading() ? "正在读取 MCP 状态…" : "暂无已注册 MCP Server"}</p>}
-          >
-            <div class="mcp-list" aria-live="polite" aria-label="MCP Server 状态">
-              <For each={mcpServers()}>
-                {(server) => (
-                  <article class={`mcp-row mcp-row-${server.status}`}>
-                    <div class="mcp-row-head">
-                      <strong>{server.name}</strong>
-                      <span class="mcp-status">{mcpStatusLabel(server.status)}</span>
-                    </div>
-                    <div class="mcp-row-meta">
-                      <span>{mcpScopeLabel(server)}</span>
-                      <span>{mcpTransportLabel(server)}</span>
-                    </div>
-                    <Show when={server.url}>
-                      <small class="mcp-row-url" title={server.url}>
-                        {server.url}
-                      </small>
-                    </Show>
-                    <Show when={server.status === "retrying"}>
-                      <small class="mcp-row-detail">第 {server.retryAttempt ?? 0} 次重试，Runtime 将自动恢复</small>
-                    </Show>
-                    <Show when={server.status === "failed"}>
-                      <div class="mcp-row-action">
-                        <Show when={server.error?.message}>
-                          <small class="mcp-row-detail">{server.error?.message}</small>
-                        </Show>
-                        <button
-                          class="mcp-action-button"
-                          type="button"
-                          disabled={Boolean(mcpActionID())}
-                          onClick={() => void retryMcp(server)}
-                        >
-                          {mcpActionID() === mcpServerActionKey(server) ? "重试中…" : "重试"}
-                        </button>
-                      </div>
-                    </Show>
-                    <Show when={server.status === "needs_auth"}>
-                      <button
-                        class="mcp-action-button"
-                        type="button"
-                        disabled={Boolean(mcpActionID())}
-                        onClick={() => void authorizeMcp(server)}
-                      >
-                        {mcpActionID() === mcpServerActionKey(server) ? "打开授权…" : "授权"}
-                      </button>
-                    </Show>
-                  </article>
-                )}
-              </For>
-            </div>
-          </Show>
-        </section>
-
         <div class="notice" aria-live="polite">
           <span class="notice-light" />
           {notice()}
@@ -2076,6 +2055,79 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
             onSessionStatusChange={(id, status) => setSessions((current) => mergeSessionStatus(current, id, status))}
             onSessionNameChange={(id, name, updatedAt) => setSessions((current) => current.map((session) => session.id === id ? { ...session, name, updatedAt } : session))}
             onSkillUpdated={scheduleSkillReload}
+            footerExtras={
+              <Drawer
+                title="MCP Servers"
+                description="Runtime 统一管理当前可用的 MCP 连接；禁用 Global MCP 会影响全部 Session。"
+                open={mcpDrawerOpen()}
+                onOpenChange={(open) => {
+                  setMcpDrawerOpen(open)
+                  if (open) void refreshMcpServers()
+                }}
+                triggerClass="mcp-footer-trigger"
+                trigger={<><span class="mcp-footer-dot" aria-hidden="true" />MCP {mcpSummary().connected}/{mcpSummary().total}</>}
+              >
+                <div class="drawer-toolbar">
+                  <span class="helper-text">{mcpSummary().connected} 已连接 / {mcpSummary().total} 个 Server</span>
+                  <button class="button button-secondary" type="button" disabled={mcpLoading()} onClick={() => void refreshMcpServers()}>
+                    {mcpLoading() ? "刷新中…" : "刷新"}
+                  </button>
+                </div>
+                <Show when={mcpError()}>
+                  <p class="field-error" role="alert">{mcpError()}</p>
+                </Show>
+                <Show
+                  when={mcpServers().length > 0}
+                  fallback={<p class="empty-copy mcp-empty">{mcpLoading() ? "正在读取 MCP 状态…" : "暂无已注册 MCP Server"}</p>}
+                >
+                  <div class="mcp-list" aria-live="polite" aria-label="MCP Server 状态">
+                    <For each={mcpServers()}>
+                      {(server) => (
+                        <article class={`mcp-row mcp-row-${server.status}`}>
+                          <div class="mcp-row-head">
+                            <strong>{server.name}</strong>
+                            <span class="mcp-status">{mcpStatusLabel(server.status)}</span>
+                          </div>
+                          <div class="mcp-row-meta">
+                            <span>{mcpScopeLabel(server)}</span>
+                            <span>{mcpTransportLabel(server)}</span>
+                            <Show when={server.status === "connected"}>
+                              <span>工具 {mcpToolCounts()[mcpServerActionKey(server)] ?? "…"}</span>
+                            </Show>
+                          </div>
+                          <Show when={server.url}>
+                            <small class="mcp-row-url" title={server.url}>{server.url}</small>
+                          </Show>
+                          <Show when={server.status === "retrying"}>
+                            <small class="mcp-row-detail">第 {server.retryAttempt ?? 0} 次重试，Runtime 将自动恢复</small>
+                          </Show>
+                          <Show when={server.status === "failed"}>
+                            <div class="mcp-row-action">
+                              <Show when={server.error?.message}>
+                                <small class="mcp-row-detail">{server.error?.message}</small>
+                              </Show>
+                              <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void retryMcp(server)}>
+                                {mcpActionID() === mcpServerActionKey(server) ? "重试中…" : "重试"}
+                              </button>
+                            </div>
+                          </Show>
+                          <Show when={server.status === "needs_auth"}>
+                            <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void authorizeMcp(server)}>
+                              {mcpActionID() === mcpServerActionKey(server) ? "打开授权…" : "授权"}
+                            </button>
+                          </Show>
+                          <div class="mcp-row-action">
+                            <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => toggleMcpDisabled(server)}>
+                              {mcpActionID() === mcpServerActionKey(server) ? "处理中…" : server.status === "disabled" ? "启用" : "禁用"}
+                            </button>
+                          </div>
+                        </article>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </Drawer>
+            }
           />
         </section>
 
@@ -2092,6 +2144,15 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
           onOpenChange={setDeleteConfirmOpen}
           busy={deleteBusy()}
           onConfirm={confirmDeleteSession}
+        />
+        <ConfirmDialog
+          title="禁用全局 MCP？"
+          description={`禁用 ${mcpDisableTarget()?.name ?? "这个 MCP Server"} 会关闭 Runtime 连接，并影响所有 Session。之后可以在此处重新启用。确认继续吗？`}
+          confirmLabel="确认禁用 Global MCP"
+          open={mcpDisableConfirmOpen()}
+          onOpenChange={setMcpDisableConfirmOpen}
+          busy={Boolean(mcpActionID())}
+          onConfirm={() => void confirmMcpGlobalDisable()}
         />
         <ConfirmDialog
           title="停止父子 Session 并删除全部？"

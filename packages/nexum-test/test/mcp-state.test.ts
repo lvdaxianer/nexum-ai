@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import type { NexumMcpServer } from "@nexum/client"
 import { mergeMcpServers, mcpScopeLabel, mcpStatusLabel, mcpTransportLabel, summarizeMcpServers } from "../src/mcp-state"
 
+const workbenchSource = await Bun.file(new URL("../src/main.tsx", import.meta.url)).text()
+
 const connected: NexumMcpServer = {
   id: "remote",
   name: "Remote MCP",
@@ -56,5 +58,13 @@ describe("MCP state", () => {
     ])
 
     expect(summary).toEqual({ total: 6, connected: 1, pending: 1, retrying: 1, needsAuth: 1, failed: 1, disabled: 1, global: 4, session: 2 })
+  })
+
+  test("keeps the MCP control surface in the ChatSurface bottom-right footer", () => {
+    expect(workbenchSource).not.toContain('id="mcp"')
+    expect(workbenchSource).toContain('footerExtras={')
+    expect(workbenchSource).toContain('triggerClass="mcp-footer-trigger"')
+    expect(workbenchSource).toContain("client.experimental.nexum.mcp.update")
+    expect(workbenchSource).toContain("影响全部 Session")
   })
 })

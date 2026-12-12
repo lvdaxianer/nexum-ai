@@ -7,15 +7,15 @@
 
 ## 2. Protocol、Server 与 Client 契约
 
-- [ ] 2.1 增加 `PATCH /api/experimental/nexum/mcp/:id` 的 disabled 输入和 Scope-aware Client 方法；运行 Client/Protocol 契约测试验证请求方法、路径、query 和 body。
-- [ ] 2.2 实现 Server PATCH handler，校验布尔值、复用 Application Runtime 持久化边界，并覆盖 Global/Session 启用禁用 HTTP 集成测试。
+- [x] 2.1 增加 `PATCH /api/experimental/nexum/mcp/:id` 的 disabled 输入和 Scope-aware Client 方法；运行 Client/Protocol 契约测试验证请求方法、路径、query 和 body。
+- [x] 2.2 实现 Server PATCH handler，校验布尔值、复用 Application Runtime 持久化边界，并覆盖 Global/Session 启用禁用 HTTP 集成测试。
 
 ## 3. Web 底部入口与 MCP 抽屉
 
-- [ ] 3.1 删除左侧 MCP 管理卡片，在主内容底部右下角显示统一 `connected/total` MCP 入口，不展示 Global/Session 拆分；运行 Web state 测试验证摘要。
-- [ ] 3.2 复用现有 Drawer 展示 MCP 列表、状态、transport、Scope、工具数量和安全错误摘要；支持空、加载、失败、重试和授权状态，运行 Web typecheck/build 验证。
-- [ ] 3.3 支持逐行 Retry、Authorize、Enable/Disable；Global Disable 使用 ConfirmDialog 提示会影响所有 Session，Session Disable 不显示全局影响提示；运行交互状态测试验证 busy key、确认和稳定行更新。
-- [ ] 3.4 补充 Drawer 遮罩点击关闭、Escape 关闭、键盘焦点和深色/窄屏样式，保持 pending/retrying 轮询与背景刷新不闪烁；运行 Web 定向测试验证。
+- [x] 3.1 删除左侧 MCP 管理卡片，在主内容底部右下角显示统一 `connected/total` MCP 入口，不展示 Global/Session 拆分；运行 Web state 测试验证摘要。
+- [x] 3.2 复用现有 Drawer 展示 MCP 列表、状态、transport、Scope、工具数量和安全错误摘要；支持空、加载、失败、重试和授权状态，运行 Web typecheck/build 验证。
+- [x] 3.3 支持逐行 Retry、Authorize、Enable/Disable；Global Disable 使用 ConfirmDialog 提示会影响所有 Session，Session Disable 不显示全局影响提示；运行交互状态测试验证 busy key、确认和稳定行更新。
+- [x] 3.4 补充 Drawer 遮罩点击关闭、Escape 关闭、键盘焦点和深色/窄屏样式，保持 pending/retrying 轮询与背景刷新不闪烁；运行 Web 定向测试验证。
 
 ## 4. 集成验证与交付
 
