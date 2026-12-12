@@ -21,9 +21,9 @@
 
 ## 4. Application Tool Catalog 与 Function Calling 桥接
 
-- [ ] 4.1 更新 `packages/nexum-application/src/local-tools.ts` 让 MCP Tool Catalog 以当前 `sessionID` 查询可见 Server，分别合并 Global MCP Tool、Session MCP Tool、本地 Function Tool、内置 Tool 和 Plugin Tool；在 `packages/nexum-application/test/mcp-tools.test.ts` 验证目录合并和来源隔离。
-- [ ] 4.2 为 Tool binding 保留 MCP、local Function、builtin、plugin 来源元数据，但不把来源字段泄漏到模型 Function Calling schema；测试 MCP Tool 使用 `tools/list`/`tools/call`，本地函数直接执行，且本地函数不增加 MCP Server 计数。
-- [ ] 4.3 增加越权 Tool 调用测试：Session B 伪造 Session A 的 MCP Tool 名称时必须在 Connector 前失败；运行 `bun test packages/nexum-application/test/mcp-tools.test.ts` 和 `bun typecheck` 验证。
+- [x] 4.1 更新 `packages/nexum-application/src/local-tools.ts` 让 MCP Tool Catalog 以当前 `sessionID` 查询可见 Server，分别合并 Global MCP Tool、Session MCP Tool、本地 Function Tool、内置 Tool 和 Plugin Tool；在 `packages/nexum-application/test/mcp-tools.test.ts` 验证目录合并和来源隔离。
+- [x] 4.2 为 Tool binding 保留 MCP、local Function、builtin、plugin 来源元数据，但不把来源字段泄漏到模型 Function Calling schema；测试 MCP Tool 使用 `tools/list`/`tools/call`，本地函数直接执行，且本地函数不增加 MCP Server 计数。
+- [x] 4.3 增加越权 Tool 调用测试：Session B 伪造 Session A 的 MCP Tool 名称时必须在 Connector 前失败；运行 `bun test packages/nexum-application/test/mcp-tools.test.ts` 和 `bun typecheck` 验证。
 
 ## 5. CLI 与 Web Runtime 状态展示
 

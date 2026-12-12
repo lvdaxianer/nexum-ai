@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createNexumToolRegistry } from "../src/index.ts"
 import { createNexumLocalFunctionRegistry } from "../src/local-functions.ts"
-import { type McpPort } from "@nexum/core"
+import { type McpPort, type McpServer } from "@nexum/core"
 import { createNexumSessionService } from "../../nexum-core/test/test-ports.ts"
 import { normalizeNexumToolRequest } from "@nexum/core"
 
@@ -122,4 +122,75 @@ test("adds local JS functions to the same model tool catalog and executes them",
     }],
   })
   expect(registry.names).toContain("local__local_tools__lookup")
+})
+
+test("resolves MCP tools for the current Session and blocks cross-Session spoofing", async () => {
+  const sessions = createNexumSessionService()
+  const sessionA = await sessions.create({ directory: process.cwd() })
+  const sessionB = await sessions.create({ directory: process.cwd() })
+  const calls: Array<{ serverID: string; scope?: unknown; sessionID?: string }> = []
+  const listed: Array<{ serverID: string; scope?: unknown }> = []
+  const mcp: McpPort = {
+    async listServers(input): Promise<readonly McpServer[]> {
+      const servers: readonly McpServer[] = [
+        { id: "global", name: "Global", transport: "http", scope: { kind: "global" }, status: "connected" },
+        { id: "session-a", name: "Session A", transport: "stdio", scope: { kind: "session", sessionID: sessionA.sessionID }, status: "connected" },
+        { id: "session-b", name: "Session B", transport: "stdio", scope: { kind: "session", sessionID: sessionB.sessionID }, status: "connected" },
+      ]
+      return servers.filter((server) => !input?.sessionID || server.scope?.kind === "global" || server.scope?.sessionID === input.sessionID)
+    },
+    async listTools(serverID, scope) {
+      listed.push({ serverID, scope })
+      return [{ name: `${serverID}-search`, inputSchema: { type: "object" } }]
+    },
+    async listResources() { return [] },
+    async listPrompts() { return [] },
+    async callTool(input) {
+      calls.push({ serverID: input.serverID, scope: input.scope, sessionID: input.sessionID })
+      return { ok: true, output: "ok" }
+    },
+  }
+  const registry = createNexumToolRegistry({ sessions, mcp })
+  await registry.ready
+
+  const definitionsA = await registry.definitionsFor(sessionA.sessionID)
+  const namesA = definitionsA.map((definition) => definition.name)
+  const sessionATool = "mcp__session_a__session-a-search"
+  const sessionBTool = "mcp__session_b__session-b-search"
+
+  expect(namesA).toContain("mcp__global__global-search")
+  expect(namesA).toContain(sessionATool)
+  expect(namesA).not.toContain(sessionBTool)
+  expect((await registry.sourcesFor(sessionA.sessionID)).get(sessionATool!)).toMatchObject({ kind: "mcp", serverID: "session-a", transport: "stdio" })
+  expect(listed).toContainEqual({ serverID: "session-a", scope: { kind: "session", sessionID: sessionA.sessionID } })
+
+  await expect(registry.port.execute(normalizeNexumToolRequest(sessionA.sessionID, sessionATool!, {}))).resolves.toEqual({ ok: true, output: "ok" })
+  await expect(registry.port.execute(normalizeNexumToolRequest(sessionB.sessionID, sessionATool!, {}))).resolves.toMatchObject({ ok: false, status: "failed" })
+  expect(calls).toEqual([{ serverID: "session-a", scope: { kind: "session", sessionID: sessionA.sessionID }, sessionID: sessionA.sessionID }])
+})
+
+test("keeps local Function sources separate from MCP server sources", async () => {
+  const localFunctions = createNexumLocalFunctionRegistry([{
+    providerID: "local-tools",
+    providerName: "Local Tools",
+    functions: [{
+      name: "echo",
+      description: "Echo input",
+      parameters: { type: "object" },
+      execute: async () => "ok",
+    }],
+  }])
+  const mcp: McpPort = {
+    async listServers() { return [] },
+    async listTools() { return [] },
+    async listResources() { return [] },
+    async listPrompts() { return [] },
+    async callTool() { return { ok: true, output: "unused" } },
+  }
+  const registry = createNexumToolRegistry({ sessions: createNexumSessionService(), mcp, localFunctions })
+  await registry.ready
+
+  const sources = await registry.sourcesFor("session-a")
+  expect(sources.get("local__local_tools__echo")).toEqual({ kind: "local_function", providerID: "local-tools" })
+  expect([...sources.values()].filter((source) => source.kind === "mcp")).toHaveLength(0)
 })

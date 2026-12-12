@@ -13,10 +13,16 @@ import type {
 export interface NexumLocalFunctionRegistry {
   readonly names: readonly string[]
   readonly definitions: readonly ModelToolDefinition[]
+  readonly sources: ReadonlyMap<string, NexumLocalFunctionSource>
   readonly register: (provider: NexumLocalFunctionProvider) => void
   readonly unregister: (providerID: string) => void
   readonly execute: ToolPort["execute"]
   readonly subscribe: (listener: () => void) => () => void
+}
+
+export type NexumLocalFunctionSource = {
+  readonly kind: "local_function"
+  readonly providerID: string
 }
 
 interface LocalFunctionBinding {
@@ -40,12 +46,14 @@ export function createNexumLocalFunctionRegistry(
   const bindings = new Map<string, LocalFunctionBinding>()
   const names: string[] = []
   const definitions: ModelToolDefinition[] = []
+  const sources = new Map<string, NexumLocalFunctionSource>()
   const listeners = new Set<() => void>()
   initialProviders.forEach(registerProvider)
 
   return {
     names,
     definitions,
+    sources,
     register: registerProvider,
     unregister: unregisterProvider,
     execute: executeFunction,
@@ -103,6 +111,8 @@ export function createNexumLocalFunctionRegistry(
     const current = [...bindings.values()]
     names.splice(0, names.length, ...current.map((binding) => binding.toolName))
     definitions.splice(0, definitions.length, ...current.map((binding) => binding.definition))
+    sources.clear()
+    current.forEach((binding) => sources.set(binding.toolName, { kind: "local_function", providerID: binding.providerID }))
     listeners.forEach((listener) => listener())
   }
 }
