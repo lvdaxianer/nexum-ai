@@ -25,6 +25,64 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 })
 
+test("injects the one-product context into every model call without naming a concrete provider", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-product-context-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory })
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const model: ModelPort = {
+    async *prompt(input) {
+      prompts.push(input)
+      yield { type: "completed" }
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+  })
+
+  await loop.run({ sessionID: session.sessionID, text: "介绍当前产品" })
+
+  const productContext = prompts[0]?.messages?.find((message) => message.role === "system" && message.sourceID === "runtime:product-context")
+  expect(productContext).toBeDefined()
+  expect(productContext?.content).toEqual(expect.stringContaining("nexum-ai"))
+  expect(productContext?.content).not.toEqual(expect.stringMatching(/context7|MCP Server|Provider/i))
+  expect(await sessions.get(session.sessionID)).toBeDefined()
+})
+
+test("re-injects product context after a later run without persisting it in Session history", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-loop-product-context-history-"))
+  temporaryDirectories.push(directory)
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory })
+  const messageStore = createInMemoryMessageStore()
+  const prompts: Array<Parameters<ModelPort["prompt"]>[0]> = []
+  const model: ModelPort = {
+    async *prompt(input) {
+      prompts.push(input)
+      yield { type: "completed" }
+    },
+  }
+  const loop = createNexumCodingLoop({
+    model,
+    tool: { async execute() { return { ok: true, output: "" } } },
+    permission: { async evaluate() { return "allow" } },
+    sessions,
+    events: { async publish() {} },
+    messageStore,
+  })
+
+  await loop.run({ sessionID: session.sessionID, text: "第一轮" })
+  await loop.run({ sessionID: session.sessionID, text: "第二轮" })
+
+  expect(prompts.map((input) => input.messages?.filter((message) => message.role === "system" && message.sourceID === "runtime:product-context"))).toHaveLength(2)
+  expect(await messageStore.load(session.sessionID)).not.toContainEqual(expect.objectContaining({ sourceID: "runtime:product-context" }))
+})
+
 test("injects the Session language Prompt without persisting a duplicate history message", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-loop-language-"))
   temporaryDirectories.push(directory)
@@ -55,7 +113,7 @@ test("injects the Session language Prompt without persisting a duplicate history
     content: createNexumPromptProfile("en-US").systemPrompt,
     sourceID: "runtime:language-profile",
   })
-  expect(prompts[0]?.messages?.findIndex((message) => message.role === "system" && message.sourceID === "runtime:language-profile")).toBe(0)
+  expect(prompts[0]?.messages?.findIndex((message) => message.role === "system" && message.sourceID === "runtime:language-profile")).toBe(1)
   expect(await messageStore.load(session.sessionID)).not.toContainEqual(languageMessage)
 })
 
@@ -595,7 +653,7 @@ test("re-reads the latest role prompt for a later Session run", async () => {
   currentPrompt = "第二版角色提示词"
   await loop.run({ sessionID: session.sessionID, text: "第二轮" })
 
-  expect(prompts.map((input) => input.messages?.find((message) => message.role === "system")?.content)).toEqual([
+  expect(prompts.map((input) => input.messages?.find((message) => message.role === "system" && message.sourceID === "runtime:default-role")?.content)).toEqual([
     "第一版角色提示词",
     "第二版角色提示词",
   ])
@@ -1042,7 +1100,7 @@ test("deduplicates skill and project context system messages across runs and per
     prompts[1]?.messages?.flatMap((message) =>
       message.role === "system" && message.sourceID ? [message.sourceID] : [],
     ) ?? []
-  expect(systemSourceIDs.filter((sourceID) => sourceID !== "runtime:language-profile")).toEqual(["skill:known-skill", "instruction:project"])
+  expect(systemSourceIDs.filter((sourceID) => !["runtime:language-profile", "runtime:product-context"].includes(sourceID))).toEqual(["skill:known-skill", "instruction:project"])
   expect(new Set(systemSourceIDs).size).toBe(systemSourceIDs.length)
   expect(await messageStore.load(session.sessionID)).toEqual([
     { role: "user", content: "执行 @known-skill 第一轮" },
