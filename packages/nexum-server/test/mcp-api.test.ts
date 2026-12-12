@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { createMcpRegistry, type McpConnection, type McpOAuthAttempt, type McpOAuthControlPort, type McpServerConfigStore } from "@nexum/core"
-import { createInMemoryMcpServerConfigStore } from "@nexum/persistence-memory"
+import { createInMemoryMcpCredentialStore, createInMemoryMcpServerConfigStore } from "@nexum/persistence-memory"
 import { createLocalRuntime } from "@nexum/application"
 import { startNexumServer, type NexumServer } from "../src/index.ts"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -69,6 +69,29 @@ test("persists MCP registration and removal through the runtime config store", a
   const removeResponse = await fetch(new URL("/api/experimental/nexum/mcp/persisted", server.url), { method: "DELETE" })
   expect(removeResponse.status).toBe(200)
   await expect(configs.get("persisted")).resolves.toBeUndefined()
+  await runtime.close()
+})
+
+test("exposes only safe MCP credential status through the Runtime API", async () => {
+  const credentials = createInMemoryMcpCredentialStore()
+  const runtime = createLocalRuntime({
+    mcpCredentialStore: credentials,
+    mcpConnector: { connect: async () => createConnection() },
+  })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+  await fetch(new URL("/api/experimental/nexum/mcp", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "credential-status", name: "Credential Status", url: "https://example.test/mcp", disabled: true }),
+  })
+
+  const response = await fetch(new URL("/api/experimental/nexum/mcp/credential-status/credential-status", server.url))
+  const body = await response.text()
+  expect(response.status).toBe(200)
+  expect(body).toContain('"status":"missing"')
+  expect(body).not.toContain("accessToken")
+  expect(body).not.toContain("refreshToken")
   await runtime.close()
 })
 

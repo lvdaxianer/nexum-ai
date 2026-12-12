@@ -10,9 +10,9 @@ import type { NexumClient } from "./commands"
 
 function statusPaint(io: CliIO, status: string): string {
   if (status === "connected" || status === "available" || status === "ready") return paint(io.caps, "green", status)
-  if (status === "needs_auth" || status === "invalid") return paint(io.caps, "yellow", status)
+  if (status === "needs_auth" || status === "credential_missing" || status === "invalid") return paint(io.caps, "yellow", status)
   if (status === "retrying") return paint(io.caps, "cyan", status)
-  if (status === "failed" || status === "unavailable" || status === "conflict") return paint(io.caps, "red", status)
+  if (status === "failed" || status === "auth_failed" || status === "unavailable" || status === "conflict") return paint(io.caps, "red", status)
   return paint(io.caps, "dim", status)
 }
 
@@ -120,7 +120,7 @@ export async function cmdSkillRemove(client: NexumClient, io: CliIO, id: string)
 export async function cmdMcpList(client: NexumClient, io: CliIO): Promise<void> {
   const servers = (await client.experimental.nexum.mcp.list()).data
   const summary = summarizeMcpServers(servers)
-  io.line(`${paint(io.caps, "dim", "MCP Server ")}${summary.total} total · ${summary.connected} connected · ${summary.pending} pending · ${summary.retrying} retrying · ${summary.needsAuth} needs_auth · ${summary.failed} failed`)
+  io.line(`${paint(io.caps, "dim", "MCP Server ")}${summary.total} total · ${summary.connected} connected · ${summary.pending} pending · ${summary.retrying} retrying · ${summary.needsAuth} needs_auth · ${summary.credentialMissing} credential_missing · ${summary.authFailed} auth_failed · ${summary.failed} failed`)
   io.line(paint(io.caps, "dim", "ID          Scope                 Transport  状态         端点 / 错误"))
   for (const server of servers) {
     const detail = server.error ? `${server.error.code}: ${server.error.message}` : (server.url ?? "")
@@ -262,7 +262,7 @@ export async function cmdStatus(client: NexumClient, io: CliIO, options: { baseU
   const mcpSummary = summarizeMcpServers(mcp.data)
   const httpCount = mcp.data.filter((server) => mcpTransportText(server) === "http").length
   const stdioCount = mcp.data.filter((server) => mcpTransportText(server) === "stdio").length
-  io.line(`${paint(io.caps, "dim", "Skill    ")}${paint(io.caps, "green", `${skillCount("ready")} ready`)}${skillCount("invalid") ? ` · ${paint(io.caps, "yellow", `${skillCount("invalid")} invalid`)}` : ""}    ${paint(io.caps, "dim", "MCP")} ${paint(io.caps, "green", `${mcpSummary.total} total / ${mcpSummary.connected} connected`)} · ${mcpSummary.global} Global · ${mcpSummary.session} Session · ${httpCount} http · ${stdioCount} stdio${mcpCount("pending") ? ` · ${paint(io.caps, "yellow", `${mcpCount("pending")} pending`)}` : ""}${mcpCount("retrying") ? ` · ${paint(io.caps, "cyan", `${mcpCount("retrying")} retrying`)}` : ""}${mcpCount("needs_auth") ? ` · ${paint(io.caps, "yellow", `${mcpCount("needs_auth")} needs_auth`)}` : ""}${mcpCount("failed") ? ` · ${paint(io.caps, "red", `${mcpCount("failed")} failed`)}` : ""}`)
+  io.line(`${paint(io.caps, "dim", "Skill    ")}${paint(io.caps, "green", `${skillCount("ready")} ready`)}${skillCount("invalid") ? ` · ${paint(io.caps, "yellow", `${skillCount("invalid")} invalid`)}` : ""}    ${paint(io.caps, "dim", "MCP")} ${paint(io.caps, "green", `${mcpSummary.total} total / ${mcpSummary.connected} connected`)} · ${mcpSummary.global} Global · ${mcpSummary.session} Session · ${httpCount} http · ${stdioCount} stdio${mcpCount("pending") ? ` · ${paint(io.caps, "yellow", `${mcpCount("pending")} pending`)}` : ""}${mcpCount("retrying") ? ` · ${paint(io.caps, "cyan", `${mcpCount("retrying")} retrying`)}` : ""}${mcpCount("needs_auth") ? ` · ${paint(io.caps, "yellow", `${mcpCount("needs_auth")} needs_auth`)}` : ""}${mcpCount("credential_missing") ? ` · ${paint(io.caps, "yellow", `${mcpCount("credential_missing")} credential_missing`)}` : ""}${mcpCount("auth_failed") ? ` · ${paint(io.caps, "red", `${mcpCount("auth_failed")} auth_failed`)}` : ""}${mcpCount("failed") ? ` · ${paint(io.caps, "red", `${mcpCount("failed")} failed`)}` : ""}`)
 }
 
 function summarizeMcpServers(servers: readonly NexumMcpServer[]) {
@@ -272,6 +272,8 @@ function summarizeMcpServers(servers: readonly NexumMcpServer[]) {
     pending: servers.filter((server) => server.status === "pending").length,
     retrying: servers.filter((server) => server.status === "retrying").length,
     needsAuth: servers.filter((server) => server.status === "needs_auth").length,
+    credentialMissing: servers.filter((server) => server.status === "credential_missing").length,
+    authFailed: servers.filter((server) => server.status === "auth_failed").length,
     failed: servers.filter((server) => server.status === "failed").length,
     global: servers.filter((server) => server.scope?.kind !== "session").length,
     session: servers.filter((server) => server.scope?.kind === "session").length,
@@ -308,6 +310,8 @@ export async function cmdDoctor(client: NexumClient, io: CliIO): Promise<number>
   }
   for (const server of (await client.experimental.nexum.mcp.list()).data) {
     if (server.status === "needs_auth") warn(`MCP ${server.id} 需要授权(needs_auth) → nexum mcp connect ${server.id}`)
+    if (server.status === "credential_missing") warn(`MCP ${server.id} 缺少凭证(credential_missing) → 通过 Runtime 凭证流程配置`)
+    if (server.status === "auth_failed") bad(`MCP ${server.id} 认证失败(auth_failed)`)
     if (server.status === "failed") bad(`MCP ${server.id} 连接失败:${server.error?.code ?? "unknown"}`)
   }
   for (const skill of (await client.experimental.nexum.skill.list()).data) {

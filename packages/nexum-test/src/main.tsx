@@ -5,7 +5,7 @@ import { ChatSurface, chatSurfaceText } from "@nexum/chat-surface"
 import { Drawer } from "./drawer"
 import { ConfirmDialog } from "./confirm-dialog"
 import { mergeSessionSnapshot, mergeSessionStatus } from "./session-state"
-import { mergeMcpServers, mcpScopeLabel, mcpStatusLabel, mcpTransportLabel, summarizeMcpServers } from "./mcp-state"
+import { applyMcpRuntimeList, markMcpRuntimeUnavailable, mergeMcpServers, mcpScopeLabel, mcpStatusLabel, mcpTransportLabel, summarizeMcpServers } from "./mcp-state"
 import { WORKBENCH_THEME } from "./theme"
 import type {
   NexumMcpServer,
@@ -107,6 +107,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [mcpServers, setMcpServers] = createSignal<NexumMcpServer[]>([])
   const [mcpLoading, setMcpLoading] = createSignal(false)
   const [mcpError, setMcpError] = createSignal("")
+  const [mcpRuntimeUnavailable, setMcpRuntimeUnavailable] = createSignal(false)
   const [mcpActionID, setMcpActionID] = createSignal("")
   const [mcpDrawerOpen, setMcpDrawerOpen] = createSignal(false)
   const [mcpDisableConfirmOpen, setMcpDisableConfirmOpen] = createSignal(false)
@@ -118,8 +119,8 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     if (mcpError()) return "error"
     const summary = mcpSummary()
     if (summary.total === 0) return "empty"
-    if (summary.failed > 0) return "failed"
-    if (summary.pending > 0 || summary.retrying > 0 || summary.needsAuth > 0) return "attention"
+    if (summary.failed > 0 || summary.authFailed > 0) return "failed"
+    if (summary.pending > 0 || summary.retrying > 0 || summary.needsAuth > 0 || summary.credentialMissing > 0) return "attention"
     return "ok"
   })
   const mcpTriggerLabel = createMemo(() => {
@@ -127,7 +128,6 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     switch (mcpHealth()) {
       case "error": return "MCP 不可用"
       case "empty": return "MCP 未配置"
-      case "ok": return "MCP 正常"
       default: return `MCP ${summary.connected}/${summary.total}`
     }
   })
@@ -569,12 +569,16 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     setMcpLoading(true)
     try {
       const result = await client.experimental.nexum.mcp.list()
-      const nextServers = mergeMcpServers(mcpServers(), result.data)
-      setMcpServers(nextServers)
-      void loadMcpToolCounts(nextServers)
+      const nextSnapshot = applyMcpRuntimeList({ servers: mcpServers(), available: !mcpRuntimeUnavailable() }, result.data)
+      setMcpServers(nextSnapshot.servers)
+      void loadMcpToolCounts(nextSnapshot.servers)
       setMcpError("")
+      setMcpRuntimeUnavailable(!nextSnapshot.available)
     } catch (error) {
+      const nextSnapshot = markMcpRuntimeUnavailable({ servers: mcpServers(), available: !mcpRuntimeUnavailable() })
+      setMcpServers(nextSnapshot.servers)
       setMcpError(messageFrom(error, "MCP 状态暂时不可用"))
+      setMcpRuntimeUnavailable(!nextSnapshot.available)
     } finally {
       setMcpLoading(false)
     }
@@ -2098,7 +2102,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                 trigger={<><span class="mcp-footer-dot" aria-hidden="true" />{mcpTriggerLabel()}</>}
               >
                 <div class="drawer-toolbar">
-                  <span class="helper-text">{mcpSummary().connected} 已连接 / {mcpSummary().total} 个 Server</span>
+                  <span class="helper-text">{mcpRuntimeUnavailable() ? "Runtime 当前不可用" : `${mcpSummary().connected} 已连接 / ${mcpSummary().total} 个 Server`}</span>
                   <button class="button button-secondary" type="button" disabled={mcpLoading()} onClick={() => void refreshMcpServers()}>
                     {mcpLoading() ? "刷新中…" : "刷新"}
                   </button>
@@ -2110,6 +2114,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                       {mcpLoading() ? "重试中…" : "重试"}
                     </button>
                   </div>
+                </Show>
+                <Show when={mcpRuntimeUnavailable() && mcpServers().length > 0}>
+                  <div class="mcp-stale-banner" role="status">以下是上次成功读取的快照，不代表 Runtime 当前连接事实；请先恢复 Runtime 后刷新。</div>
                 </Show>
                 <Show
                   when={mcpServers().length > 0}
@@ -2127,22 +2134,22 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                         <article class={`mcp-row mcp-row-${server.status}`}>
                           <div class="mcp-row-head">
                             <strong>{server.name}</strong>
-                            <span class="mcp-status">{mcpStatusLabel(server.status)}</span>
+                            <span class="mcp-status">{mcpRuntimeUnavailable() ? "Runtime 不可用" : mcpStatusLabel(server.status)}</span>
                           </div>
                           <div class="mcp-row-meta">
                             <span>{mcpScopeLabel(server)}</span>
                             <span>{mcpTransportLabel(server)}</span>
-                            <Show when={server.status === "connected"}>
+                              <Show when={!mcpRuntimeUnavailable() && server.status === "connected"}>
                               <span>工具 {mcpToolCounts()[mcpServerActionKey(server)] ?? "…"}</span>
                             </Show>
                           </div>
                           <Show when={server.url}>
                             <small class="mcp-row-url" title={server.url}>{server.url}</small>
                           </Show>
-                          <Show when={server.status === "retrying"}>
+                          <Show when={!mcpRuntimeUnavailable() && server.status === "retrying"}>
                             <small class="mcp-row-detail">第 {server.retryAttempt ?? 0} 次重试，Runtime 将自动恢复</small>
                           </Show>
-                          <Show when={server.status === "failed"}>
+                          <Show when={!mcpRuntimeUnavailable() && server.status === "failed"}>
                             <div class="mcp-row-action">
                               <Show when={server.error?.message}>
                                 <small class="mcp-row-detail">{server.error?.message}</small>
@@ -2152,16 +2159,18 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                               </button>
                             </div>
                           </Show>
-                          <Show when={server.status === "needs_auth"}>
+                          <Show when={!mcpRuntimeUnavailable() && server.status === "needs_auth"}>
                             <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void authorizeMcp(server)}>
                               {mcpActionID() === mcpServerActionKey(server) ? "打开授权…" : "授权"}
                             </button>
                           </Show>
-                          <div class="mcp-row-action">
-                            <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => toggleMcpDisabled(server)}>
-                              {mcpActionID() === mcpServerActionKey(server) ? "处理中…" : server.status === "disabled" ? "启用" : "禁用"}
-                            </button>
-                          </div>
+                          <Show when={!mcpRuntimeUnavailable()}>
+                            <div class="mcp-row-action">
+                              <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => toggleMcpDisabled(server)}>
+                                {mcpActionID() === mcpServerActionKey(server) ? "处理中…" : server.status === "disabled" ? "启用" : "禁用"}
+                              </button>
+                            </div>
+                          </Show>
                         </article>
                       )}
                     </For>

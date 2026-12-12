@@ -151,6 +151,7 @@ test("updates disabled state by scoped identity and reconnects only when enabled
 
   await expect(registry.setDisabled("shared", undefined, true)).resolves.toMatchObject({ status: "disabled" })
   await expect(registry.get("shared", sessionScope)).resolves.toMatchObject({ status: "connected" })
+  await expect(registry.get("shared")).resolves.toMatchObject({ status: "disabled" })
   expect(closed).toBe(1)
 
   await expect(registry.setDisabled("shared", undefined, false)).resolves.toMatchObject({ status: "connected" })
@@ -252,6 +253,36 @@ test("does not let a stale connection win after disconnect", async () => {
   expect(closed).toBe(1)
 })
 
+test("does not reconnect a server after it is disabled during an in-flight connection", async () => {
+  let calls = 0
+  let closed = 0
+  let resolveConnection: (value: McpConnection) => void = () => {}
+  const pending = new Promise<McpConnection>((resolve) => {
+    resolveConnection = resolve
+  })
+  const registry = createMcpRegistry({
+    connector: {
+      connect: async () => {
+        calls += 1
+        return pending
+      },
+    },
+    autoConnect: false,
+  })
+  await registry.register(config)
+
+  const connecting = registry.connect(config.id)
+  await expect(registry.setDisabled(config.id, undefined, true)).resolves.toMatchObject({ status: "disabled" })
+  resolveConnection(connection({ close: async () => { closed += 1 } }))
+  await connecting
+  await Bun.sleep(400)
+
+  await expect(registry.connect(config.id)).resolves.toMatchObject({ status: "disabled" })
+  expect(calls).toBe(1)
+  expect(closed).toBe(1)
+  await registry.close()
+})
+
 test("stores a safe failure summary and closes owned connections idempotently", async () => {
   let closed = 0
   const registry = createMcpRegistry({
@@ -345,6 +376,46 @@ test("does not retry an OAuth-required connection", async () => {
   await registry.register(config)
 
   await expect(registry.connect(config.id)).resolves.toMatchObject({ status: "needs_auth" })
+  await Bun.sleep(350)
+
+  expect(calls).toBe(1)
+  await registry.close()
+})
+
+test("does not retry a missing credential and exposes a safe credential state", async () => {
+  let calls = 0
+  const registry = createMcpRegistry({
+    connector: {
+      connect: async () => {
+        calls += 1
+        throw new McpError("credential_missing", "MCP 缺少凭证")
+      },
+    },
+    autoConnect: false,
+  })
+  await registry.register(config)
+
+  await expect(registry.connect(config.id)).resolves.toMatchObject({ status: "credential_missing", error: { code: "credential_missing" } })
+  await Bun.sleep(350)
+
+  expect(calls).toBe(1)
+  await registry.close()
+})
+
+test("does not retry an authentication failure", async () => {
+  let calls = 0
+  const registry = createMcpRegistry({
+    connector: {
+      connect: async () => {
+        calls += 1
+        throw new McpError("auth_failed", "MCP 认证失败")
+      },
+    },
+    autoConnect: false,
+  })
+  await registry.register(config)
+
+  await expect(registry.connect(config.id)).resolves.toMatchObject({ status: "auth_failed", error: { code: "auth_failed" } })
   await Bun.sleep(350)
 
   expect(calls).toBe(1)

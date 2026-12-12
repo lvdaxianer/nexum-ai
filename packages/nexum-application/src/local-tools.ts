@@ -372,7 +372,7 @@ const mcpRegistryDefinition: ModelToolDefinition = {
     properties: {
       operation: {
         type: "string",
-        enum: ["list", "status", "register", "connect", "retry", "disable", "enable", "remove"],
+        enum: ["list", "status", "credential_status", "register", "connect", "retry", "disable", "enable", "remove"],
         description: "要执行的 Runtime Registry 操作",
       },
       provider: { type: "string", description: "MCP Provider 名称，例如 context7" },
@@ -396,7 +396,7 @@ async function executeMcpRegistryTool(
   request: ToolRequest,
 ): Promise<ToolResult> {
   const operation = request.input.operation
-  if (operation !== "list" && operation !== "status" && operation !== "register" && operation !== "connect" && operation !== "retry" && operation !== "disable" && operation !== "enable" && operation !== "remove") {
+  if (operation !== "list" && operation !== "status" && operation !== "credential_status" && operation !== "register" && operation !== "connect" && operation !== "retry" && operation !== "disable" && operation !== "enable" && operation !== "remove") {
     return { ok: false, output: "mcp_registry 工具参数无效", errorCode: "invalid_input", status: "failed" }
   }
   if (operation === "list" || operation === "status") return { ok: true, output: JSON.stringify(await mcpRegistryState(mcp, request.sessionID)) }
@@ -409,6 +409,17 @@ async function executeMcpRegistryTool(
   const requestedIdentity = canonicalizeMcpServerIdentity(request.input.serverID)
   const target = (await mcp.listServers({ sessionID: request.sessionID })).find((server) => canonicalizeMcpServerIdentity(server.id) === requestedIdentity && sameMcpScope(server.scope, scope))
   const serverID = target?.id ?? request.input.serverID.trim()
+  if (operation === "credential_status") {
+    if (!runtime.credentialStatus) return { ok: false, output: "MCP Runtime 未配置凭证状态接口", errorCode: "tool_failed", status: "failed" }
+    try {
+      return { ok: true, output: JSON.stringify({ operation, serverID, scope, credential: await runtime.credentialStatus(serverID, scope) }) }
+    } catch (error) {
+      return mcpRegistryErrorResult(error)
+    }
+  }
+  if ((operation === "connect" || operation === "retry") && target?.status === "disabled") {
+    return { ok: false, output: "MCP Server 已禁用，请先执行 enable，再执行 retry。", errorCode: "tool_failed", status: "failed" }
+  }
   if (operation === "disable" && scope.kind === "global" && request.input.confirm !== true) {
     return {
       ok: true,

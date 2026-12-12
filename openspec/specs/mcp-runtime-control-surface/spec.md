@@ -30,11 +30,11 @@ The MCP indicator SHALL open a right-side drawer that lists every visible MCP Se
 
 - **WHEN** the operator activates the MCP indicator
 - **THEN** the right-side drawer shows one stable row per visible MCP Server
-- **AND** each row exposes status, HTTP/stdio transport, Scope detail, and discovered tool count when available
+- **AND** each row exposes status, HTTP/stdio transport, Scope detail, safe credential state, and discovered tool count when available
 
 #### Scenario: Failed and disabled servers provide recovery actions
 
-- **WHEN** a listed MCP Server is failed, retrying, needs authorization, or disabled
+- **WHEN** a listed MCP Server is failed, retrying, needs authorization, missing a credential, authentication-failed, or disabled
 - **THEN** the row exposes only the actions valid for that state, such as Retry, Authorize, or Enable
 - **AND** the initiating action remains busy and prevents repeated activation until the response completes
 
@@ -67,3 +67,9 @@ The MCP drawer SHALL support explicit close, Escape, click-outside, loading, emp
 - **WHEN** pending or retrying MCP status is polled while the drawer is open
 - **THEN** existing rows remain mounted while the refresh is pending
 - **AND** only changed Server rows receive new data
+
+#### Scenario: Runtime unavailability does not masquerade as a connected Server
+
+- **WHEN** a list or control request cannot reach Runtime
+- **THEN** the drawer marks Runtime unavailable and does not present a cached connected row as current truth
+- **AND** the operator can retry the Runtime request without sending a duplicate MCP action

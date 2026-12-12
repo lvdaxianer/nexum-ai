@@ -904,11 +904,18 @@ export type NexumMcpServer = {
   readonly name: string
   readonly transport?: NexumMcpTransport
   readonly scope?: NexumMcpServerScope
-  readonly status: "disabled" | "pending" | "retrying" | "connected" | "failed" | "needs_auth" | "available" | "unavailable"
+  readonly status: "disabled" | "pending" | "retrying" | "connected" | "failed" | "needs_auth" | "credential_missing" | "auth_failed" | "available" | "unavailable"
   readonly url?: string
   readonly retryAttempt?: number
   readonly nextRetryAt?: number
   readonly error?: NexumMcpErrorSummary
+}
+
+export type NexumMcpCredentialStatus = {
+  readonly status: "missing" | "configured" | "expired" | "needs_authorization"
+  readonly kind?: "oauth" | "api_key" | "bearer"
+  readonly expiresAt?: number
+  readonly needsAuthorization?: boolean
 }
 
 export type NexumMcpTool = {
@@ -957,6 +964,7 @@ type NexumMcpServerInputBase = {
   readonly scope?: NexumMcpServerScope
   readonly disabled?: boolean
   readonly timeoutMs?: number
+  readonly credentialRef?: string
 }
 
 export type NexumMcpServerInput =

@@ -8,6 +8,7 @@ import {
   redactNexumSensitiveText,
   requireNexumLocale,
   type McpCredentialStore,
+  type McpCredentialStatus,
   type McpOAuthCredential,
   normalizeMcpServerScope,
   type McpServerConfig,
@@ -108,12 +109,22 @@ export function createPostgresMcpCredentialStore(database: PostgresDatabase): Mc
       await deleteRecord(database, "mcp-credential", mcpCredentialKey(serverID, serverScope))
       if (serverScope?.kind === "global" || serverScope === undefined) await deleteRecord(database, "mcp-credential", serverID)
     },
+    async status(serverID, serverScope) {
+      const credential = await this.get(serverID, serverScope)
+      return postgresCredentialStatus(credential)
+    },
   }
 }
 
 function mcpCredentialKey(serverID: string, serverScope?: McpServerScope): string {
   const scope = normalizeMcpServerScope(serverScope)
   return JSON.stringify([scope.kind, scope.kind === "session" ? scope.sessionID : "", serverID])
+}
+
+function postgresCredentialStatus(credential: McpOAuthCredential | undefined): McpCredentialStatus {
+  if (!credential?.accessToken) return { status: credential?.clientId ? "needs_authorization" : "missing", kind: "oauth", needsAuthorization: Boolean(credential?.clientId) }
+  if (credential.expiresAt !== undefined && credential.expiresAt <= Date.now()) return { status: "expired", kind: "oauth", expiresAt: credential.expiresAt }
+  return { status: "configured", kind: "oauth", ...(credential.expiresAt !== undefined ? { expiresAt: credential.expiresAt } : {}) }
 }
 
 export function createPostgresPermissionPolicyStore(database: PostgresDatabase): NexumPermissionPolicyStore {

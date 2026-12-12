@@ -77,6 +77,33 @@ test("uses the official MCP client for initialize, catalog discovery, calls, and
   expect(requests).toContain("tools/call")
 })
 
+test("injects adapter credentials only into the transport request", async () => {
+  let authorization = ""
+  const connector = createMcpSdkConnector({
+    lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+    auth: {
+      resolve: async () => ({ headers: { Authorization: "Bearer adapter-secret" } }),
+    },
+    fetch: async (_input, init) => {
+      authorization = new Headers(init?.headers).get("authorization") ?? ""
+      const body = JSON.parse(String(init?.body)) as { method: string; id?: number }
+      const result = body.method === "initialize"
+        ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
+        : undefined
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 })
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+        status: 200,
+        headers: { "content-type": "application/json", "mcp-session-id": "fixture-session" },
+      })
+    },
+  })
+
+  const connection = await connector.connect(config, new AbortController().signal)
+  expect(authorization).toBe("Bearer adapter-secret")
+  expect(config).not.toHaveProperty("headers")
+  await connection.close()
+})
+
 test("rejects an MCP connection when DNS resolves to a local address", async () => {
   const connector = createMcpSdkConnector({
     lookup: async () => [{ address: "127.0.0.1", family: 4 }],

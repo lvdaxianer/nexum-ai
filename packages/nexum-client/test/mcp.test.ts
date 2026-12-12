@@ -19,6 +19,7 @@ test("exposes MCP lifecycle and catalog controls under the experimental client n
   await client.experimental.nexum.mcp.add({ id: "remote", name: "Remote", url: "https://mcp.example.test" })
   await client.experimental.nexum.mcp.connect({ id: "remote" })
   await client.experimental.nexum.mcp.tools({ id: "remote" })
+  await client.experimental.nexum.mcp.credentialStatus({ id: "remote" })
   await client.experimental.nexum.mcp.disconnect({ id: "remote" })
   await client.experimental.nexum.mcp.remove({ id: "remote" })
   await client.experimental.nexum.mcp.authorize({ id: "remote" })
@@ -33,6 +34,7 @@ test("exposes MCP lifecycle and catalog controls under the experimental client n
     ["POST", "http://nexum.test/api/experimental/nexum/mcp"],
     ["POST", "http://nexum.test/api/experimental/nexum/mcp/remote/connect"],
     ["GET", "http://nexum.test/api/experimental/nexum/mcp/remote/tools"],
+    ["GET", "http://nexum.test/api/experimental/nexum/mcp/remote/credential-status"],
     ["POST", "http://nexum.test/api/experimental/nexum/mcp/remote/disconnect"],
     ["DELETE", "http://nexum.test/api/experimental/nexum/mcp/remote"],
     ["POST", "http://nexum.test/api/experimental/nexum/mcp/remote/oauth/authorize"],
@@ -41,7 +43,9 @@ test("exposes MCP lifecycle and catalog controls under the experimental client n
     ["POST", "http://nexum.test/api/experimental/nexum/mcp/oauth/attempt-1/cancel"],
   ])
   expect(await requests[1]?.json()).toEqual({ id: "remote", name: "Remote", url: "https://mcp.example.test" })
-  expect(await requests[8]?.json()).toEqual({ redirectUrl: "http://127.0.0.1/callback?code=one" })
+  expect(requests[4]?.url).toBe("http://nexum.test/api/experimental/nexum/mcp/remote/credential-status")
+  expect(requests[4]?.method).toBe("GET")
+  expect(await requests[9]?.json()).toEqual({ redirectUrl: "http://127.0.0.1/callback?code=one" })
 })
 
 test("serializes session MCP scope and local transport through the shared client namespace", async () => {

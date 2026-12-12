@@ -86,3 +86,13 @@ test("isolates OAuth credentials by MCP server scope", async () => {
   await expect(credentials.get(config.id, { kind: "session", sessionID: "session-a" })).resolves.toBeUndefined()
   await expect(credentials.get(config.id)).resolves.toEqual(credential)
 })
+
+test("returns a safe credential status without exposing credential values", async () => {
+  const credentials = createInMemoryMcpCredentialStore()
+
+  await expect(credentials.status?.(config.id)).resolves.toEqual({ status: "missing", kind: "oauth", needsAuthorization: false })
+  await credentials.save(credential)
+  await expect(credentials.status?.(config.id)).resolves.toMatchObject({ status: "configured", kind: "oauth" })
+  expect(await credentials.status?.(config.id)).not.toHaveProperty("accessToken")
+  expect(await credentials.status?.(config.id)).not.toHaveProperty("refreshToken")
+})

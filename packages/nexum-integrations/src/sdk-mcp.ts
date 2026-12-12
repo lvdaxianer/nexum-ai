@@ -7,6 +7,7 @@ import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js"
 import { isUnsafeMcpHostname, McpError, type McpConnection, type McpConnector, type McpServerConfig, type McpToolCall, type ToolResult } from "@nexum/core"
+import type { McpAuthAdapter } from "./mcp-auth.ts"
 
 export interface McpSdkConnectorOptions {
   readonly clientName?: string
@@ -14,6 +15,7 @@ export interface McpSdkConnectorOptions {
   readonly fetch?: FetchLike
   readonly lookup?: McpLookup
   readonly oauth?: (config: McpServerConfig) => OAuthClientProvider | undefined
+  readonly auth?: McpAuthAdapter
   readonly onAuthorizationRequired?: (config: McpServerConfig) => void | Promise<void>
 }
 
@@ -63,10 +65,14 @@ async function connectHttp(
 ): Promise<McpConnection> {
   const resolveHost: McpLookup = options.lookup ?? ((hostname, lookupOptions) => lookup(hostname, lookupOptions))
   await assertSafeMcpTarget(config, resolveHost)
+  const auth = await options.auth?.resolve(config)
   const transport = new StreamableHTTPClientTransport(new URL(config.url), {
     authProvider: options.oauth?.(config),
     fetch: options.fetch,
-    requestInit: { signal, ...(config.headers ? { headers: config.headers } : {}) },
+    requestInit: {
+      signal,
+      ...(config.headers || auth?.headers ? { headers: { ...config.headers, ...auth?.headers } } : {}),
+    },
     reconnectionOptions: { maxReconnectionDelay: 10_000, initialReconnectionDelay: 500, reconnectionDelayGrowFactor: 1.5, maxRetries: 2 },
   })
   try {
@@ -75,6 +81,12 @@ async function connectHttp(
     if (error instanceof UnauthorizedError) {
       await options.onAuthorizationRequired?.(config)
       throw new McpError("needs_auth", "MCP OAuth 需要用户授权")
+    }
+    if (error instanceof McpError) throw error
+    const message = error instanceof Error ? error.message : ""
+    if (/401|403|unauthorized|forbidden/i.test(message)) throw new McpError("auth_failed", "MCP 认证失败")
+    if (/credential|api[-_ ]?key|access token|refresh token/i.test(message) && /missing|required|not found|absent/i.test(message)) {
+      throw new McpError("credential_missing", "MCP 连接缺少凭证")
     }
     throw error
   }

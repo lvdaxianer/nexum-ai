@@ -10,7 +10,7 @@ import type { ToolResult } from "./index.js"
 const MCP_RETRY_DELAYS_MS = [250, 1000, 3000] as const
 const MCP_MAX_RETRY_ATTEMPTS = MCP_RETRY_DELAYS_MS.length
 
-export type McpServerStatus = "disabled" | "pending" | "retrying" | "connected" | "failed" | "needs_auth"
+export type McpServerStatus = "disabled" | "pending" | "retrying" | "connected" | "failed" | "needs_auth" | "credential_missing" | "auth_failed"
 export type McpLegacyServerStatus = "available" | "unavailable"
 export type McpServerScope =
   | { readonly kind: "global" }
@@ -29,6 +29,8 @@ export type McpConnectionErrorCode =
   | "runtime_closed"
   | "connection_failed"
   | "needs_auth"
+  | "credential_missing"
+  | "auth_failed"
 
 export interface McpErrorSummary {
   readonly code: McpConnectionErrorCode
@@ -47,6 +49,7 @@ interface McpServerConfigBase {
   readonly name: string
   readonly scope?: McpServerScope
   readonly disabled?: boolean
+  readonly credentialRef?: string
   readonly timeoutMs?: number
 }
 
@@ -92,6 +95,17 @@ export interface McpCredentialStore {
   readonly get: (serverID: string, serverScope?: McpServerScope) => Promise<McpOAuthCredential | undefined>
   readonly save: (credential: McpOAuthCredential) => Promise<void>
   readonly remove: (serverID: string, serverScope?: McpServerScope) => Promise<void>
+  readonly status?: (serverID: string, serverScope?: McpServerScope) => Promise<McpCredentialStatus>
+}
+
+export type McpCredentialKind = "oauth" | "api_key" | "bearer"
+export type McpCredentialStatusCode = "missing" | "configured" | "expired" | "needs_authorization"
+
+export interface McpCredentialStatus {
+  readonly status: McpCredentialStatusCode
+  readonly kind?: McpCredentialKind
+  readonly expiresAt?: number
+  readonly needsAuthorization?: boolean
 }
 
 export type McpOAuthAttemptStatus = "starting" | "awaiting_user" | "authorized" | "failed" | "cancelled" | "expired"
@@ -372,8 +386,12 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
     const promise = options.connector
       .connect(entry.config, controller.signal)
       .then(async (connection) => {
-        if (closed || entry.generation !== generation || controller.signal.aborted) {
+        if (closed || entry.config.disabled || entry.generation !== generation || controller.signal.aborted) {
           await closeQuietly(connection)
+          if (entry.config.disabled && entry.generation === generation) {
+            entry.server = snapshot(entry.config, "disabled")
+            publish(entry.server)
+          }
           return entry.server
         }
         entry.connection = connection
@@ -386,8 +404,13 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
       })
       .catch((error: unknown) => {
         if (closed || entry.generation !== generation || controller.signal.aborted) return entry.server
+        if (entry.config.disabled) {
+          entry.server = snapshot(entry.config, "disabled")
+          publish(entry.server)
+          return entry.server
+        }
         entry.connection = undefined
-        const status = error instanceof McpError && error.code === "needs_auth" ? "needs_auth" : "failed"
+        const status = connectionFailureStatus(error)
         entry.server = {
           ...snapshot(entry.config, status),
           error: summarizeMcpError(error),
@@ -421,6 +444,11 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
         entry.cleanup?.()
         entry.cleanup = undefined
         entry.connection = undefined
+        if (entry.config.disabled) {
+          entry.server = snapshot(entry.config, "disabled")
+          publish(entry.server)
+          return
+        }
         entry.server = {
           ...snapshot(entry.config, "failed"),
           error: { code: "connection_failed", message: "MCP 连接已关闭，等待恢复" },
@@ -476,6 +504,7 @@ export function validateMcpServerConfig(config: McpServerConfig): void {
 
 export function normalizeMcpServerConfig(config: McpServerConfig): McpServerConfig {
   if (!config.id.trim() || !config.name.trim()) throw new McpError("invalid_config", "MCP Server id/name 不能为空")
+  if (config.credentialRef !== undefined && !config.credentialRef.trim()) throw new McpError("invalid_config", "MCP credentialRef 不能为空")
   const scope = normalizeMcpServerScope(config.scope)
   if (config.transport === "stdio") return { ...normalizeStdioServerConfig(config), scope }
   return { ...normalizeHttpServerConfig(config), scope }
@@ -729,5 +758,19 @@ function isRecoverableConnectionError(error: unknown): boolean {
 
 function isRetryableConnectionError(error: unknown): boolean {
   if (error instanceof McpError) return error.code === "connection_failed"
+  const message = error instanceof Error ? error.message : ""
+  if (/401|403|unauthorized|forbidden|credential|api[-_ ]?key|access token|refresh token|oauth|invalid config|invalid url/i.test(message)) return false
   return true
+}
+
+function connectionFailureStatus(error: unknown): Extract<McpServerStatus, "failed" | "needs_auth" | "credential_missing" | "auth_failed"> {
+  if (error instanceof McpError) {
+    if (error.code === "needs_auth") return "needs_auth"
+    if (error.code === "credential_missing") return "credential_missing"
+    if (error.code === "auth_failed") return "auth_failed"
+  }
+  const message = error instanceof Error ? error.message : ""
+  if (/credential|api[-_ ]?key|access token|refresh token/i.test(message) && /missing|required|not found|absent/i.test(message)) return "credential_missing"
+  if (/401|403|unauthorized|forbidden|oauth/i.test(message)) return "auth_failed"
+  return "failed"
 }

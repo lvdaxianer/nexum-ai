@@ -29,6 +29,7 @@ import {
   type McpPort,
   type McpConnector,
   type McpCredentialStore,
+  type McpCredentialStatus,
   type McpOAuthControlPort,
   type McpRegistry,
   type McpServer,
@@ -249,6 +250,7 @@ export interface NexumMcpRuntime {
   readonly registerSession: (sessionID: string, config: McpServerConfig) => Promise<McpServer>
   readonly connect?: (serverID: string, scope: McpServerScope | undefined) => Promise<McpServer>
   readonly setDisabled: (serverID: string, scope: McpServerScope | undefined, disabled: boolean) => Promise<McpServer>
+  readonly credentialStatus?: (serverID: string, scope: McpServerScope | undefined) => Promise<McpCredentialStatus>
   readonly remove?: (serverID: string, scope: McpServerScope | undefined) => Promise<void>
   readonly removeSession: (sessionID: string) => Promise<void>
 }
@@ -832,6 +834,10 @@ function createLocalMcpRuntime(options: NexumRuntimeOptions): {
         throw error
       }
       return server
+    },
+    async credentialStatus(serverID, scope) {
+      if (!credentialStore.status) return { status: "missing" }
+      return credentialStore.status(serverID, scope)
     },
     async remove(serverID, scope) {
       const normalizedScope = scope ?? { kind: "global" as const }
