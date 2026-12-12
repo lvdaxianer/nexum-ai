@@ -1,11 +1,11 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { DropdownMenu } from "@kobalte/core/dropdown-menu"
 import { Nexum, NexumClientError } from "@nexum/client"
 import { ChatSurface, chatSurfaceText } from "@nexum/chat-surface"
 import { Drawer } from "./drawer"
 import { ConfirmDialog } from "./confirm-dialog"
 import { mergeSessionSnapshot, mergeSessionStatus } from "./session-state"
-import { mergeMcpServers, mcpStatusLabel } from "./mcp-state"
+import { mergeMcpServers, mcpScopeLabel, mcpStatusLabel, mcpTransportLabel, summarizeMcpServers } from "./mcp-state"
 import { WORKBENCH_THEME } from "./theme"
 import type {
   NexumMcpServer,
@@ -108,6 +108,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [mcpLoading, setMcpLoading] = createSignal(false)
   const [mcpError, setMcpError] = createSignal("")
   const [mcpActionID, setMcpActionID] = createSignal("")
+  const mcpSummary = createMemo(() => summarizeMcpServers(mcpServers()))
   const [rolePrompt, setRolePrompt] = createSignal<NexumRolePrompt | undefined>()
   const [rolePromptDraft, setRolePromptDraft] = createSignal("")
   const [rolePromptDirty, setRolePromptDirty] = createSignal(false)
@@ -556,14 +557,15 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     mcpRefreshTimer = setTimeout(() => void refreshMcpServers(), 1000)
   }
 
-  async function retryMcp(serverID: string) {
+  async function retryMcp(server: NexumMcpServer) {
+    const actionID = mcpServerActionKey(server)
     if (mcpActionID()) return
-    setMcpActionID(serverID)
+    setMcpActionID(actionID)
     try {
-      const result = await client.experimental.nexum.mcp.connect({ id: serverID })
+      const result = await client.experimental.nexum.mcp.connect({ id: server.id, ...(server.scope ? { scope: server.scope } : {}) })
       setMcpServers((current) => mergeMcpServers(current, [result.data]))
       setMcpError("")
-      setNotice(`MCP ${serverID} 已重新发起连接`)
+      setNotice(`MCP ${server.id} 已重新发起连接`)
       if (result.data.status === "pending" || result.data.status === "retrying") scheduleMcpRefresh()
     } catch (error) {
       const message = messageFrom(error, "MCP 重试失败，请稍后再试")
@@ -574,13 +576,14 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
     }
   }
 
-  async function authorizeMcp(serverID: string) {
+  async function authorizeMcp(server: NexumMcpServer) {
+    const actionID = mcpServerActionKey(server)
     if (mcpActionID()) return
-    setMcpActionID(serverID)
+    setMcpActionID(actionID)
     try {
-      const attempt = await client.experimental.nexum.mcp.authorize({ id: serverID })
+      const attempt = await client.experimental.nexum.mcp.authorize({ id: server.id, ...(server.scope ? { scope: server.scope } : {}) })
       if (attempt.data.authorizationUrl) window.open(attempt.data.authorizationUrl, "_blank", "noopener,noreferrer")
-      setNotice(`MCP ${serverID} 等待 OAuth 授权`)
+      setNotice(`MCP ${server.id} 等待 OAuth 授权`)
       await loadMcpServers()
     } catch (error) {
       const message = messageFrom(error, "MCP 授权失败，请稍后再试")
@@ -1954,7 +1957,25 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
               <span class="section-kicker">Runtime 管理</span>
               <h2>MCP Servers</h2>
             </div>
-            <span class="status-badge">{mcpServers().length} 个</span>
+            <span class="status-badge">{mcpSummary().total} 个</span>
+          </div>
+          <div class="mcp-summary" aria-label="MCP Runtime 统计">
+            <div class="mcp-summary-primary">
+              <strong>{mcpSummary().connected}</strong>
+              <span>已连接</span>
+              <small>/ {mcpSummary().total} Server</small>
+            </div>
+            <div class="mcp-summary-secondary">
+              <span>{mcpSummary().global} Global</span>
+              <span>{mcpSummary().session} Session</span>
+            </div>
+          </div>
+          <div class="mcp-summary-line">
+            <span>pending {mcpSummary().pending}</span>
+            <span>retrying {mcpSummary().retrying}</span>
+            <span>needs_auth {mcpSummary().needsAuth}</span>
+            <span>failed {mcpSummary().failed}</span>
+            <span>disabled {mcpSummary().disabled}</span>
           </div>
           <Show when={mcpError()}>
             <p class="field-error" role="alert">
@@ -1973,6 +1994,10 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                       <strong>{server.name}</strong>
                       <span class="mcp-status">{mcpStatusLabel(server.status)}</span>
                     </div>
+                    <div class="mcp-row-meta">
+                      <span>{mcpScopeLabel(server)}</span>
+                      <span>{mcpTransportLabel(server)}</span>
+                    </div>
                     <Show when={server.url}>
                       <small class="mcp-row-url" title={server.url}>
                         {server.url}
@@ -1990,9 +2015,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                           class="mcp-action-button"
                           type="button"
                           disabled={Boolean(mcpActionID())}
-                          onClick={() => void retryMcp(server.id)}
+                          onClick={() => void retryMcp(server)}
                         >
-                          {mcpActionID() === server.id ? "重试中…" : "重试"}
+                          {mcpActionID() === mcpServerActionKey(server) ? "重试中…" : "重试"}
                         </button>
                       </div>
                     </Show>
@@ -2001,9 +2026,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                         class="mcp-action-button"
                         type="button"
                         disabled={Boolean(mcpActionID())}
-                        onClick={() => void authorizeMcp(server.id)}
+                        onClick={() => void authorizeMcp(server)}
                       >
-                        {mcpActionID() === server.id ? "打开授权…" : "授权"}
+                        {mcpActionID() === mcpServerActionKey(server) ? "打开授权…" : "授权"}
                       </button>
                     </Show>
                   </article>
@@ -2122,4 +2147,8 @@ function defaultApiBaseUrl() {
   if (configured) return configured
   if (typeof window === "undefined") return "http://127.0.0.1:4097"
   return `${window.location.protocol}//${window.location.hostname}:4097`
+}
+
+function mcpServerActionKey(server: NexumMcpServer): string {
+  return server.scope?.kind === "session" ? `session:${server.scope.sessionID}:${server.id}` : `global:${server.id}`
 }

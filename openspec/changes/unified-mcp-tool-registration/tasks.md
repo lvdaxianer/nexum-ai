@@ -27,9 +27,11 @@
 
 ## 5. CLI 与 Web Runtime 状态展示
 
-- [ ] 5.1 更新 `packages/nexum-cli/src/admin.ts` 的 `mcp list`、`status` 和注册命令，显示 MCP Server 总数、已连接数、Scope、HTTP/stdio transport 和错误摘要；在 `packages/nexum-cli/test/admin.test.ts` 验证 Global/Session 两类输出且不显示凭据。
-- [ ] 5.2 更新 `packages/nexum-test/src/mcp-state.ts`、`main.tsx` 和 `styles.css`，显示 `total/connected`、pending/retrying/needs_auth/failed 统计、Scope、transport 和当前 Session 摘要；在 `packages/nexum-test/test/mcp-state.test.ts` 覆盖统计和稳定列表更新。
-- [ ] 5.3 保持 Web 页面可见时对 pending/retrying 轮询、隐藏时停止、恢复时刷新，并保证 MCP Server 数量与 MCP Tool 数量分开展示；运行 `bun test packages/nexum-test/test/mcp-state.test.ts` 和 `bun run --cwd packages/nexum-test typecheck`。
+- [x] 5.1 更新 `packages/nexum-cli/src/admin.ts` 的 `mcp list`、`status` 和注册命令，显示 MCP Server 总数、已连接数、Scope、HTTP/stdio transport 和错误摘要；在 `packages/nexum-cli/test/admin.test.ts` 验证 Global/Session 两类输出且不显示凭据。
+- [x] 5.2 更新 `packages/nexum-test/src/mcp-state.ts`、`main.tsx` 和 `styles.css`，显示 `total/connected`、pending/retrying/needs_auth/failed 统计、Scope、transport 和当前 Session 摘要；在 `packages/nexum-test/test/mcp-state.test.ts` 覆盖统计和稳定列表更新。
+- [x] 5.3 保持 Web 页面可见时对 pending/retrying 轮询、隐藏时停止、恢复时刷新，并保证 MCP Server 数量与 MCP Tool 数量分开展示；运行 `bun test packages/nexum-test/test/mcp-state.test.ts` 和 `bun run --cwd packages/nexum-test typecheck`。
+
+> T5 回归备注：CLI/Web 定向测试、包级 typecheck、Web 构建和 lint 已通过；完整 `packages/nexum-test` 测试仍受本机缺少 Playwright Chromium 以及既有 package-release 构建测试超时影响。
 
 ## 6. 文档、端到端验证与交付
 

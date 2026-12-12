@@ -1,6 +1,7 @@
 /** 管理面一次性命令:model / role-prompt / skill / mcp,直接消费 @nexum/client。 */
 
 import { spawn } from "node:child_process"
+import type { NexumMcpServer } from "@nexum/client"
 import type { Prompter } from "./interact"
 import { loadCliConfig, saveCliConfig } from "./config"
 import { paint, style } from "./term"
@@ -118,11 +119,13 @@ export async function cmdSkillRemove(client: NexumClient, io: CliIO, id: string)
 
 export async function cmdMcpList(client: NexumClient, io: CliIO): Promise<void> {
   const servers = (await client.experimental.nexum.mcp.list()).data
-  io.line(paint(io.caps, "dim", "ID          状态         端点 / 错误"))
+  const summary = summarizeMcpServers(servers)
+  io.line(`${paint(io.caps, "dim", "MCP Server ")}${summary.total} total · ${summary.connected} connected · ${summary.pending} pending · ${summary.retrying} retrying · ${summary.needsAuth} needs_auth · ${summary.failed} failed`)
+  io.line(paint(io.caps, "dim", "ID          Scope                 Transport  状态         端点 / 错误"))
   for (const server of servers) {
     const detail = server.error ? `${server.error.code}: ${server.error.message}` : (server.url ?? "")
     const retry = server.status === "retrying" && server.retryAttempt !== undefined ? `第 ${server.retryAttempt} 次重试` : detail
-    io.line(`${server.id.padEnd(10)}  ${statusPaint(io, server.status).padEnd(12)}  ${retry}`)
+    io.line(`${server.id.padEnd(10)}  ${mcpScopeText(server).padEnd(21)}  ${mcpTransportText(server).padEnd(9)}  ${statusPaint(io, server.status).padEnd(12)}  ${retry}`)
   }
   if (servers.length === 0) io.line(paint(io.caps, "dim", "暂无 MCP Server,nexum mcp add 添加"))
 }
@@ -130,13 +133,29 @@ export async function cmdMcpList(client: NexumClient, io: CliIO): Promise<void> 
 export async function cmdMcpAdd(client: NexumClient, io: CliIO, prompter: Prompter): Promise<void> {
   const id = (await prompter("id › ")).trim()
   const name = (await prompter("name › ")).trim() || id
+  const transport = (await prompter("transport [http/stdio] › ")).trim() || "http"
+  if (transport !== "http" && transport !== "stdio") {
+    io.line(paint(io.caps, "red", "transport 只能是 http 或 stdio"))
+    return
+  }
+  if (transport === "stdio") {
+    const command = (await prompter("command › ")).trim()
+    const args = (await prompter("args(空格分隔) › ")).trim().split(/\s+/).filter(Boolean)
+    if (!id || !command) {
+      io.line(paint(io.caps, "red", "id 与 command 不能为空"))
+      return
+    }
+    const server = (await client.experimental.nexum.mcp.add({ id, name, transport: "stdio", command, args })).data
+    io.line(`${paint(io.caps, "green", "✓")} 已添加 ${server.id}(${mcpTransportText(server)} · ${mcpScopeText(server)} · ${statusPaint(io, server.status)})`)
+    return
+  }
   const url = (await prompter("url › ")).trim()
   if (!id || !url) {
     io.line(paint(io.caps, "red", "id 与 url 不能为空"))
     return
   }
   const server = (await client.experimental.nexum.mcp.add({ id, name, url })).data
-  io.line(`${paint(io.caps, "green", "✓")} 已添加 ${server.id}(${statusPaint(io, server.status)})`)
+  io.line(`${paint(io.caps, "green", "✓")} 已添加 ${server.id}(${mcpTransportText(server)} · ${mcpScopeText(server)} · ${statusPaint(io, server.status)})`)
 }
 
 export async function cmdMcpConnect(client: NexumClient, io: CliIO, prompter: Prompter, id: string): Promise<number> {
@@ -240,7 +259,31 @@ export async function cmdStatus(client: NexumClient, io: CliIO, options: { baseU
   io.line(`${paint(io.caps, "dim", "会话     ")}${sessions.data.length} 个${sorted[0] ? paint(io.caps, "dim", ` · 最近 ${sorted[0].id.slice(0, 8)}(${sorted[0].updatedAt.slice(0, 16).replace("T", " ")})`) : ""}`)
   const skillCount = (status: string) => skills.data.filter((skill) => skill.status === status).length
   const mcpCount = (status: string) => mcp.data.filter((server) => server.status === status).length
-  io.line(`${paint(io.caps, "dim", "Skill    ")}${paint(io.caps, "green", `${skillCount("ready")} ready`)}${skillCount("invalid") ? ` · ${paint(io.caps, "yellow", `${skillCount("invalid")} invalid`)}` : ""}    ${paint(io.caps, "dim", "MCP")} ${paint(io.caps, "green", `${mcpCount("connected")} connected`)}${mcpCount("needs_auth") ? ` · ${paint(io.caps, "yellow", `${mcpCount("needs_auth")} needs_auth`)}` : ""}${mcpCount("failed") ? ` · ${paint(io.caps, "red", `${mcpCount("failed")} failed`)}` : ""}`)
+  const mcpSummary = summarizeMcpServers(mcp.data)
+  const httpCount = mcp.data.filter((server) => mcpTransportText(server) === "http").length
+  const stdioCount = mcp.data.filter((server) => mcpTransportText(server) === "stdio").length
+  io.line(`${paint(io.caps, "dim", "Skill    ")}${paint(io.caps, "green", `${skillCount("ready")} ready`)}${skillCount("invalid") ? ` · ${paint(io.caps, "yellow", `${skillCount("invalid")} invalid`)}` : ""}    ${paint(io.caps, "dim", "MCP")} ${paint(io.caps, "green", `${mcpSummary.total} total / ${mcpSummary.connected} connected`)} · ${mcpSummary.global} Global · ${mcpSummary.session} Session · ${httpCount} http · ${stdioCount} stdio${mcpCount("pending") ? ` · ${paint(io.caps, "yellow", `${mcpCount("pending")} pending`)}` : ""}${mcpCount("retrying") ? ` · ${paint(io.caps, "cyan", `${mcpCount("retrying")} retrying`)}` : ""}${mcpCount("needs_auth") ? ` · ${paint(io.caps, "yellow", `${mcpCount("needs_auth")} needs_auth`)}` : ""}${mcpCount("failed") ? ` · ${paint(io.caps, "red", `${mcpCount("failed")} failed`)}` : ""}`)
+}
+
+function summarizeMcpServers(servers: readonly NexumMcpServer[]) {
+  return {
+    total: servers.length,
+    connected: servers.filter((server) => server.status === "connected").length,
+    pending: servers.filter((server) => server.status === "pending").length,
+    retrying: servers.filter((server) => server.status === "retrying").length,
+    needsAuth: servers.filter((server) => server.status === "needs_auth").length,
+    failed: servers.filter((server) => server.status === "failed").length,
+    global: servers.filter((server) => server.scope?.kind !== "session").length,
+    session: servers.filter((server) => server.scope?.kind === "session").length,
+  }
+}
+
+function mcpScopeText(server: NexumMcpServer): string {
+  return server.scope?.kind === "session" ? `Session:${server.scope.sessionID.slice(0, 8)}` : "Global"
+}
+
+function mcpTransportText(server: NexumMcpServer): string {
+  return server.transport ?? "http"
 }
 
 export async function cmdDoctor(client: NexumClient, io: CliIO): Promise<number> {

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Nexum } from "@nexum/client"
-import { cmdDoctor, cmdMcpList, cmdModelGet, cmdModelProbe, cmdModelSet, cmdRolePromptGet, cmdSkillList, cmdSkillRemove, cmdStatus, cmdTheme } from "../src/admin.ts"
+import { cmdDoctor, cmdMcpAdd, cmdMcpList, cmdModelGet, cmdModelProbe, cmdModelSet, cmdRolePromptGet, cmdSkillList, cmdSkillRemove, cmdStatus, cmdTheme } from "../src/admin.ts"
 import { memoryIO } from "../src/io.ts"
 
 const meta = { protocolVersion: "nexum.runtime.v1", traceId: "trace_test" } as const
@@ -77,8 +77,8 @@ test("cmdSkillList colors status and cmdMcpList maps protocol statuses", async (
 
   const io2 = memoryIO()
   const mcp = fakeClient(() => [
-    { id: "filesystem", name: "filesystem", status: "connected", url: "stdio:npx fs-server" },
-    { id: "github", name: "github", status: "needs_auth" },
+    { id: "filesystem", name: "filesystem", transport: "stdio", scope: { kind: "global" }, status: "connected", url: "stdio:npx fs-server" },
+    { id: "github", name: "github", transport: "http", scope: { kind: "session", sessionID: "session-a" }, status: "needs_auth" },
     { id: "legacy", name: "legacy", status: "failed", error: { code: "ECONNREFUSED", message: "refused" } },
   ])
   await cmdMcpList(mcp, io2)
@@ -86,6 +86,10 @@ test("cmdSkillList colors status and cmdMcpList maps protocol statuses", async (
   expect(out).toContain("connected")
   expect(out).toContain("needs_auth")
   expect(out).toContain("ECONNREFUSED")
+  expect(out).toContain("Global")
+  expect(out).toContain("Session:session-")
+  expect(out).toContain("stdio")
+  expect(out).toContain("3 total")
 })
 
 test("cmdSkillRemove deletes a built-in Skill source through the dedicated endpoint", async () => {
@@ -104,6 +108,24 @@ test("cmdSkillRemove deletes a built-in Skill source through the dedicated endpo
   expect(requests[0]?.url).toBe("http://nexum.test/api/nexum/skills/builtin-skill/source")
   expect(requests[0]?.method).toBe("DELETE")
   expect(io.plain()).toContain("已删除")
+})
+
+test("cmdMcpAdd registers a local stdio server through the shared Client API", async () => {
+  const io = memoryIO()
+  const bodies: string[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      bodies.push(await new Request(typeof input === "string" ? input : input.toString(), init).text())
+      return Response.json({ data: { id: "local", name: "Local", transport: "stdio", status: "pending" }, meta })
+    },
+  })
+  const answers = ["local", "Local", "stdio", "bun", "server.ts --fixture"]
+  await cmdMcpAdd(client, io, async () => answers.shift()!)
+
+  expect(JSON.parse(bodies[0]!)).toMatchObject({ id: "local", transport: "stdio", command: "bun", args: ["server.ts", "--fixture"] })
+  expect(io.plain()).toContain("stdio")
+  expect(io.plain()).toContain("Global")
 })
 
 test("cmdTheme writes config and notes next-launch effect", async () => {
@@ -125,7 +147,7 @@ test("cmdStatus prints server, model, theme and inventory overview", async () =>
     if (url.includes("/model")) return { baseUrl: "https://a", model: "kimi-k2", credentialConfigured: true }
     if (url.includes("/session")) return [{ id: "s1", name: "n", directory: "/tmp", status: "idle", createdAt: "", updatedAt: "2026-11-24T10:00:00Z" }]
     if (url.includes("/skills")) return [{ id: "tdd", name: "tdd", description: "", digest: "d", fileCount: 1, files: [], status: "ready", diagnostics: [] }]
-    if (url.includes("/mcp")) return [{ id: "fs", name: "fs", status: "connected" }]
+    if (url.includes("/mcp")) return [{ id: "fs", name: "fs", status: "connected" }, { id: "waiting", name: "waiting", status: "pending" }]
     return {}
   })
   await cmdStatus(client, io, { baseUrl: "http://nexum.test", file: join(tmpdir(), `nexum-cli-status-${Date.now()}.json`) })
@@ -135,7 +157,8 @@ test("cmdStatus prints server, model, theme and inventory overview", async () =>
   expect(out).toContain("kimi-k2")
   expect(out).toContain("1 个")
   expect(out).toContain("1 ready")
-  expect(out).toContain("1 connected")
+  expect(out).toContain("2 total / 1 connected")
+  expect(out).toContain("1 pending")
 })
 
 test("cmdDoctor reports problems and returns 1 when any check fails", async () => {
