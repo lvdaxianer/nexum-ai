@@ -605,7 +605,24 @@ export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Pr
     databasePath: options.databasePath ?? join(options.dataDirectory ?? join(process.cwd(), ".nexum"), "nexum.db"),
     locale: options.locale,
   })
-  const runtime = createEmbeddedRuntime({ ...options, persistence })
+  const localMcp = options.mcp ? undefined : createLocalMcpRuntime({
+    ...options,
+    persistence,
+    mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
+    mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
+  })
+  const runtime = createEmbeddedRuntime({
+    ...options,
+    persistence,
+    ...(localMcp
+      ? {
+          mcp: localMcp.mcp,
+          mcpOAuth: localMcp.mcpOAuth,
+          mcpReady: localMcp.mcpReady,
+          mcpConfigStore: localMcp.configStore,
+        }
+      : {}),
+  })
   const closeRuntime = runtime.close
   return Object.assign(runtime, {
     close: async () => {
@@ -618,7 +635,24 @@ export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Pr
 export async function createPostgresRuntime(options: NexumRuntimeOptions = {}): Promise<NexumDefaultRuntime> {
   if (options.persistence) return createEmbeddedRuntime(options)
   const persistence = await createPostgresPersistence({ databaseUrl: options.databaseUrl, locale: options.locale, maxConnections: options.maxConnections })
-  const runtime = createEmbeddedRuntime({ ...options, persistence })
+  const localMcp = options.mcp ? undefined : createLocalMcpRuntime({
+    ...options,
+    persistence,
+    mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
+    mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
+  })
+  const runtime = createEmbeddedRuntime({
+    ...options,
+    persistence,
+    ...(localMcp
+      ? {
+          mcp: localMcp.mcp,
+          mcpOAuth: localMcp.mcpOAuth,
+          mcpReady: localMcp.mcpReady,
+          mcpConfigStore: localMcp.configStore,
+        }
+      : {}),
+  })
   const closeRuntime = runtime.close
   return Object.assign(runtime, {
     close: async () => {

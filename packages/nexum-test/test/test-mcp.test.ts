@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test"
+import { createSqliteRuntime } from "@nexum/application"
 import { createMcpRegistry } from "@nexum/core"
+import { mkdtemp, rm } from "node:fs/promises"
+import { join } from "node:path"
+import { tmpdir } from "node:os"
 import { createTestMcpFixture, createTestMcpStdioConfig, parseTestMcpScenario } from "../src/test-mcp/index.ts"
 
 test("returns parameterized search results with structured content", async () => {
@@ -145,4 +149,34 @@ test("parses scenarios and creates an injectable stdio config", () => {
     cwd: "/tmp/test-mcp",
     env: { NEXUM_TEST_MCP_SCENARIO: "slow" },
   })
+})
+
+test("injects the stdio fixture into a real application runtime", async () => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "nexum-test-mcp-"))
+  const runtime = await createSqliteRuntime({
+    databasePath: join(dataDirectory, "nexum.db"),
+    mcpServers: [createTestMcpStdioConfig()],
+  })
+
+  try {
+    if (!runtime.mcp || !runtime.mcpReady) throw new Error("Runtime MCP 未初始化")
+    await runtime.mcpReady
+    await Bun.sleep(100)
+    const servers = await runtime.mcp.listServers()
+    const tools = await runtime.mcp.listTools("test-mcp")
+    const result = await runtime.mcp.callTool({
+      serverID: "test-mcp",
+      toolName: "calculate_metrics",
+      input: { projectID: "nexum", from: "2026-01-01", to: "2026-01-07", groupBy: "day" },
+    })
+
+    expect(servers).toMatchObject([{ id: "test-mcp", transport: "stdio", status: "connected" }])
+    expect(tools.map((tool) => tool.name)).toContain("calculate_metrics")
+    expect(result.ok).toBe(true)
+    expect(result.output).toContain('"projectID":"nexum"')
+    expect(result.output).toContain('"groupBy":"day"')
+  } finally {
+    await runtime.close()
+    await rm(dataDirectory, { recursive: true, force: true })
+  }
 })
