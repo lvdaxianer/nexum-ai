@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { createEventConnectionCoordinator } from "../src/chat-event-recovery.ts"
 import { rebuildChatSnapshot } from "../src/chat-surface.tsx"
+import type { ChatItem } from "../src/chat-surface.tsx"
 import type { ChatHistoryPage, ChatStateSnapshot } from "../src/index.ts"
 import { chatSurfaceText } from "../src/i18n.ts"
 
@@ -38,6 +39,50 @@ test("rebuilds ChatSurface messages and interaction state from a completed snaps
   expect(snapshot.lastSequence).toBe(111)
   expect(snapshot.items.some((item) => item.thinking)).toBe(false)
   expect(snapshot.items.map((item) => item.content)).toEqual(["请完成任务", "任务已完成"])
+})
+
+test("preserves an optimistic user prompt when the recovery page omits it", () => {
+  const current = [{
+    id: "user:optimistic",
+    kind: "user",
+    title: "你",
+    content: "刚刚的问题",
+    sourceContent: "刚刚的问题",
+    status: "completed",
+    localTime: "当前",
+    at: 100,
+  }] satisfies ChatItem[]
+  const snapshot = rebuildChatSnapshot({
+    history: {
+      messages: [{ index: 8, message: { role: "assistant", content: "回复已经开始" } }],
+      total: 9,
+      hasMore: true,
+      nextBefore: 8,
+      snapshotID: "snapshot_111",
+      lastSequence: 111,
+    },
+    state: {
+      session: {
+        id: "session_001",
+        name: "测试",
+        directory: "/tmp/nexum",
+        status: "running",
+        mode: "build",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:01.000Z",
+      },
+      canContinue: false,
+      canCancel: true,
+      pendingPermissions: [],
+      pendingQuestions: [],
+      lastSequence: 111,
+    } satisfies ChatStateSnapshot,
+    currentItems: current,
+    locale: "zh-CN",
+  })
+
+  expect(snapshot.items.filter((item) => item.kind === "user")).toHaveLength(1)
+  expect(snapshot.items).toContainEqual(expect.objectContaining({ id: "user:optimistic", content: "刚刚的问题" }))
 })
 
 test("rebuilds pending permissions and questions from the recovered state", () => {

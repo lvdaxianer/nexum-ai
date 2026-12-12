@@ -198,9 +198,11 @@ export type ChatSurfaceProps = {
 export function rebuildChatSnapshot(input: {
   readonly history: ChatHistoryPage
   readonly state: ChatStateSnapshot
+  readonly currentItems?: readonly ChatItem[]
   readonly locale?: string
 }) {
-  const items = mergePendingChatItems(historyItemsFromMessages(input.history.messages, input.locale), input.state, input.locale)
+  const recovered = mergePendingChatItems(historyItemsFromMessages(input.history.messages, input.locale), input.state, input.locale)
+  const items = mergeRecoveredChatItems(input.currentItems ?? [], recovered)
   return {
     items,
     status: input.state.session.status,
@@ -1176,7 +1178,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
       return { sequence: Math.max(state.lastSequence, eventSequences.get(id) ?? 0), terminal: true as const }
     }
     eventBatch.clear()
-    const snapshot = rebuildChatSnapshot({ history, state, locale: locale() })
+    const snapshot = rebuildChatSnapshot({ history, state, currentItems: chatItems(), locale: locale() })
     applyState(state)
     setChatItems(snapshot.items)
     setHistoryBefore(snapshot.nextBefore)
@@ -3258,6 +3260,19 @@ export function mergeHistoryItems(current: readonly ChatItem[], incoming: readon
     return false
   })
   return [...history, ...current]
+}
+
+/**
+ * 恢复事件间隙时保留当前界面中的用户 Prompt，并让权威快照继续覆盖 Agent 条目。
+ *
+ * @param current 当前已渲染的聊天项
+ * @param recovered 从历史与状态恢复的权威聊天项
+ * @returns 合并后的恢复聊天项
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function mergeRecoveredChatItems(current: readonly ChatItem[], recovered: readonly ChatItem[]): ChatItem[] {
+  return mergeHistoryItems(current.filter((item) => item.kind === "user"), recovered)
 }
 
 export function projectChatEvent(items: ChatItem[], event: NexumEvent, locale = "zh-CN"): ChatItem[] {
