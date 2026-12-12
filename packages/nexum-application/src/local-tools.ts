@@ -8,6 +8,7 @@
 import type {
   HostPort,
   McpPort,
+  McpServerScope,
   ModelToolDefinition,
   NexumSessionService,
   NexumSubagentCoordinator,
@@ -23,6 +24,12 @@ import type { NexumPluginRuntime } from "./plugin-runtime.ts"
 
 /** POC 首期内置工具名称。 */
 export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry" | "subagent" | "subagent_fork" | "subagent_collect"
+
+export type NexumToolSource =
+  | { readonly kind: "builtin" }
+  | { readonly kind: "local_function"; readonly providerID: string }
+  | { readonly kind: "mcp"; readonly serverID: string; readonly scope?: McpServerScope; readonly transport: "http" | "stdio" }
+  | { readonly kind: "plugin"; readonly pluginID: string }
 
 /** Nexum 工具注册配置。 */
 export interface NexumToolRegistryOptions {
@@ -48,6 +55,7 @@ export interface NexumToolRegistry {
   readonly ready: Promise<void>
   readonly refresh: () => Promise<void>
   readonly definitionsFor: (sessionID: string) => Promise<readonly ModelToolDefinition[]>
+  readonly sourcesFor: (sessionID: string) => Promise<ReadonlyMap<string, NexumToolSource>>
 }
 
 /**
@@ -153,7 +161,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
     ...(options.subagent ? [subagentDefinition, subagentForkDefinition] : []),
   ]
   const definitions: ModelToolDefinition[] = [...builtinDefinitions]
-  const mcpBindings = new Map<string, { serverID: string; toolName: string }>()
+  const mcpBindings = new Map<string, { serverID: string; toolName: string; scope?: McpServerScope }>()
   let mcpDefinitions: readonly ModelToolDefinition[] = []
   const localFunctionDefinitions = options.localFunctions?.definitions ?? []
   let refreshPromise: Promise<void> | undefined
@@ -172,6 +180,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
   return {
     names,
     definitions,
+    sourcesFor,
     port: {
       execute: async (request) => {
         const session = await options.sessions.get(request.sessionID)
@@ -199,10 +208,14 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
         }
         const pluginResult = await options.pluginRuntime?.executeTool(request)
         if (pluginResult) return pluginResult
-        const binding = mcpBindings.get(request.toolName)
+        const binding = mcpBindings.get(`${request.sessionID}:${request.toolName}`) ?? mcpBindings.get(`*:${request.toolName}`)
         if (binding && options.mcp) {
+          if (binding.scope?.kind === "session" && binding.scope.sessionID !== request.sessionID) {
+            return { ok: false, output: "MCP Tool 不属于当前 Session", errorCode: "tool_failed", status: "failed" }
+          }
           return options.mcp.callTool({
             serverID: binding.serverID,
+            ...(binding.scope ? { scope: binding.scope } : {}),
             toolName: binding.toolName,
             input: request.input,
             sessionID: request.sessionID,
@@ -214,10 +227,36 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
     },
     ready,
     refresh: refreshMcpTools,
-    definitionsFor: async (sessionID) => [
-      ...definitions,
-      ...(options.pluginRuntime ? await options.pluginRuntime.listTools(sessionID) : []),
-    ],
+    definitionsFor: async (sessionID) => {
+      const loaded = options.mcp ? await loadMcpTools(options.mcp, sessionID) : { definitions: [], bindings: new Map() }
+      loaded.bindings.forEach((binding, name) => mcpBindings.set(`${sessionID}:${name}`, binding))
+      const pluginDefinitions = options.pluginRuntime ? await options.pluginRuntime.listTools(sessionID) : []
+      return [...baseDefinitions(), ...loaded.definitions, ...pluginDefinitions]
+    },
+  }
+
+  async function sourcesFor(sessionID: string): Promise<ReadonlyMap<string, NexumToolSource>> {
+    const loaded = options.mcp ? await loadMcpTools(options.mcp, sessionID) : { definitions: [], bindings: new Map() }
+    const sources = new Map<string, NexumToolSource>(builtinDefinitions.map((definition) => [definition.name, { kind: "builtin" }]))
+    options.localFunctions?.sources.forEach((source, name) => sources.set(name, source))
+    loaded.bindings.forEach((binding, name) => {
+      sources.set(name, {
+        kind: "mcp",
+        serverID: binding.serverID,
+        transport: binding.transport,
+        ...(binding.scope ? { scope: binding.scope } : {}),
+      })
+    })
+    const pluginDefinitions = options.pluginRuntime ? await options.pluginRuntime.listTools(sessionID) : []
+    pluginDefinitions.forEach((definition) => {
+      const pluginID = pluginIDFromToolName(definition.name)
+      if (pluginID) sources.set(definition.name, { kind: "plugin", pluginID })
+    })
+    return sources
+  }
+
+  function baseDefinitions(): readonly ModelToolDefinition[] {
+    return [...builtinDefinitions, ...localFunctionDefinitions]
   }
 
   async function refreshMcpTools(): Promise<void> {
@@ -228,7 +267,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
         definitions.splice(builtinDefinitions.length, definitions.length - builtinDefinitions.length, ...loaded.definitions)
         mcpDefinitions = loaded.definitions
         mcpBindings.clear()
-        loaded.bindings.forEach((binding, name) => mcpBindings.set(name, binding))
+        loaded.bindings.forEach((binding, name) => mcpBindings.set(`*:${name}`, binding))
         refreshCatalog()
       })
       .finally(() => {
@@ -244,18 +283,24 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
   }
 }
 
-async function loadMcpTools(mcp: McpPort): Promise<{
+async function loadMcpTools(mcp: McpPort, sessionID?: string): Promise<{
   readonly definitions: readonly ModelToolDefinition[]
   readonly names: readonly string[]
-  readonly bindings: ReadonlyMap<string, { serverID: string; toolName: string }>
+  readonly bindings: ReadonlyMap<string, { serverID: string; toolName: string; scope?: McpServerScope; transport: "http" | "stdio" }>
 }> {
-  const servers = (await mcp.listServers()).filter((server) => server.status === "connected" || server.status === "available")
-  const groups = await Promise.all(servers.map(async (server) => ({ server, tools: await mcp.listTools(server.id) })))
-  const bindings = new Map<string, { serverID: string; toolName: string }>()
+  const servers = (await mcp.listServers(sessionID ? { sessionID } : undefined))
+    .filter((server) => (server.status === "connected" || server.status === "available") && isMcpServerVisible(server.scope, sessionID))
+  const groups = await Promise.all(servers.map(async (server) => ({ server, tools: await mcp.listTools(server.id, server.scope) })))
+  const bindings = new Map<string, { serverID: string; toolName: string; scope?: McpServerScope; transport: "http" | "stdio" }>()
   const definitions = groups.flatMap(({ server, tools }) =>
     tools.map((tool) => {
       const name = `mcp__${mcpNamespace(server.id, server.name)}__${mcpToolName(tool.name)}`
-      bindings.set(name, { serverID: server.id, toolName: tool.name })
+      bindings.set(name, {
+        serverID: server.id,
+        toolName: tool.name,
+        transport: server.transport ?? "http",
+        ...(server.scope ? { scope: server.scope } : {}),
+      })
       return {
         name,
         description: tool.description ?? `调用 ${server.name} 的 MCP 工具 ${tool.name}`,
@@ -264,6 +309,18 @@ async function loadMcpTools(mcp: McpPort): Promise<{
     }),
   )
   return { definitions, names: definitions.map((definition) => definition.name), bindings }
+}
+
+function isMcpServerVisible(scope: McpServerScope | undefined, sessionID: string | undefined): boolean {
+  if (!sessionID || !scope) return true
+  return scope.kind === "global" || scope.sessionID === sessionID
+}
+
+function pluginIDFromToolName(name: string): string | undefined {
+  if (!name.startsWith("plugin__")) return undefined
+  const separator = name.indexOf("__", "plugin__".length)
+  const pluginID = separator === -1 ? name.slice("plugin__".length) : name.slice("plugin__".length, separator)
+  return pluginID || undefined
 }
 
 function mcpNamespace(serverID: string, serverName: string): string {

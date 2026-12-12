@@ -149,11 +149,12 @@ export type {
   NexumPluginRuntimeOptions,
 } from "./plugin-runtime.ts"
 export { createNexumLocalFunctionRegistry } from "./local-functions.ts"
-export type { NexumLocalFunctionRegistry } from "./local-functions.ts"
+export type { NexumLocalFunctionRegistry, NexumLocalFunctionSource } from "./local-functions.ts"
 export type { FilePersistenceOptions } from "@nexum/persistence-file"
 export type { NexumPersistence } from "@nexum/persistence"
 export type { NexumSkillToolProvider } from "@nexum/core"
 export { createNexumToolRegistry } from "./local-tools.ts"
+export type { NexumBuiltinToolName, NexumToolRegistry, NexumToolRegistryOptions, NexumToolSource } from "./local-tools.ts"
 export { createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 export { createNexumConfiguredAttachmentInterpreter } from "./configured-loop.ts"
 export { createNexumSessionTitleGenerator } from "./session-title.ts"
@@ -429,13 +430,15 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     : sessionToolRuntime.port
   const sessionToolCatalog: NexumToolCatalogResolver = {
     resolve: async (input) => {
-      const sessionCatalog = await sessionToolRuntime.resolveCatalog(input)
+      const sessionCatalog = await sessionToolRuntime.resolveCatalog({
+        ...input,
+        globalDefinitions: await tools.definitionsFor(input.sessionID),
+      })
       const webDefinitions = web?.definitionsFor(input.sessionID, input.catalog) ?? []
       if (web) webCatalogs.set(input.sessionID, new Set(webDefinitions.map((definition) => definition.name)))
       return [
         ...sessionCatalog.definitions,
         ...webDefinitions,
-        ...(await pluginRuntime.listTools(input.sessionID)),
       ]
     },
   }
