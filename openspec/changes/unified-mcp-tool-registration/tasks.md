@@ -14,10 +14,10 @@
 
 ## 3. Protocol、Server 与 Client 注册适配器
 
-- [ ] 3.1 在 `packages/nexum-protocol/src/index.ts` 增加 MCP Scope、transport 和安全摘要类型，保持缺省 Scope/transport 的旧 Client 兼容；更新 `packages/nexum-protocol/test/protocol.test.ts` 验证 HTTP、stdio、Global、Session 和敏感字段契约。
-- [ ] 3.2 在 `packages/nexum-server/src/index.ts` 将 POST/GET/DELETE MCP API 映射到 Scope-aware Runtime，并仅对 Global 配置持久化；在 `packages/nexum-server/test/mcp-api.test.ts` 覆盖远程/本地、Global/Session、重复注册、冲突、删除和重启行为。
-- [ ] 3.3 在 `packages/nexum-client/src/index.ts` 暴露 Scope-aware MCP 注册与列表调用，更新 `packages/nexum-client/test/mcp.test.ts` 验证 CLI/Web 共用的请求路径、payload 和安全响应；若公共 HTTP 契约发生变化，同步 API 文档并执行项目要求的客户端生成检查。
-- [ ] 3.4 运行 Server/Client/Protocol 包级 typecheck 和测试，确认旧的无 Scope `mcp.add({ id, name, url })` 调用仍被解释为 Global HTTP 注册。
+- [x] 3.1 在 `packages/nexum-protocol/src/index.ts` 增加 MCP Scope、transport 和安全摘要类型，保持缺省 Scope/transport 的旧 Client 兼容；更新 `packages/nexum-protocol/test/protocol.test.ts` 验证 HTTP、stdio、Global、Session 和敏感字段契约。
+- [x] 3.2 在 `packages/nexum-server/src/index.ts` 将 POST/GET/DELETE MCP API 映射到 Scope-aware Runtime，并仅对 Global 配置持久化；在 `packages/nexum-server/test/mcp-api.test.ts` 覆盖远程/本地、Global/Session、重复注册、冲突、删除和重启行为。
+- [x] 3.3 在 `packages/nexum-client/src/index.ts` 暴露 Scope-aware MCP 注册与列表调用，更新 `packages/nexum-client/test/mcp.test.ts` 验证 CLI/Web 共用的请求路径、payload 和安全响应；本仓库不存在 `packages/client` 或 `generate` 脚本，权威客户端为手写的 `packages/nexum-client`，已通过其类型检查和契约测试核验。
+- [x] 3.4 运行 Server/Client/Protocol 包级 typecheck 和测试，确认旧的无 Scope `mcp.add({ id, name, url })` 调用仍被解释为 Global HTTP 注册。
 
 ## 4. Application Tool Catalog 与 Function Calling 桥接
 

@@ -888,14 +888,27 @@ export type NexumSessionSkillDisableResult = {
   readonly disabled: true
 }
 
+export type NexumMcpServerScope =
+  | { readonly kind: "global" }
+  | { readonly kind: "session"; readonly sessionID: string }
+
+export type NexumMcpTransport = "http" | "stdio"
+
+export type NexumMcpErrorSummary = {
+  readonly code: string
+  readonly message: string
+}
+
 export type NexumMcpServer = {
   readonly id: string
   readonly name: string
+  readonly transport?: NexumMcpTransport
+  readonly scope?: NexumMcpServerScope
   readonly status: "disabled" | "pending" | "retrying" | "connected" | "failed" | "needs_auth" | "available" | "unavailable"
   readonly url?: string
   readonly retryAttempt?: number
   readonly nextRetryAt?: number
-  readonly error?: { readonly code: string; readonly message: string }
+  readonly error?: NexumMcpErrorSummary
 }
 
 export type NexumMcpTool = {
@@ -920,6 +933,7 @@ export type NexumMcpPrompt = {
 export type NexumMcpOAuthAttempt = {
   readonly id: string
   readonly serverID: string
+  readonly serverScope?: NexumMcpServerScope
   readonly status: "starting" | "awaiting_user" | "authorized" | "failed" | "cancelled" | "expired"
   readonly authorizationUrl?: string
   readonly redirectUrl?: string
@@ -930,21 +944,35 @@ export type NexumMcpOAuthAttempt = {
 export type NexumMcpOAuthStartInput = {
   readonly id: string
   readonly url?: string
+  readonly scope?: NexumMcpServerScope
 }
 
 export type NexumMcpOAuthCompleteInput = {
   readonly redirectUrl: string
 }
 
-export type NexumMcpServerInput = {
+type NexumMcpServerInputBase = {
   readonly id: string
   readonly name: string
-  readonly url: string
-  readonly headers?: Readonly<Record<string, string>>
+  readonly scope?: NexumMcpServerScope
   readonly disabled?: boolean
   readonly timeoutMs?: number
-  readonly protocol?: "legacy" | "auto" | "2026-07-28"
 }
+
+export type NexumMcpServerInput =
+  | (NexumMcpServerInputBase & {
+      readonly transport?: "http"
+      readonly url: string
+      readonly headers?: Readonly<Record<string, string>>
+      readonly protocol?: "legacy" | "auto" | "2026-07-28"
+    })
+  | (NexumMcpServerInputBase & {
+      readonly transport: "stdio"
+      readonly command: string
+      readonly args: readonly string[]
+      readonly cwd?: string
+      readonly env?: Readonly<Record<string, string>>
+    })
 
 export type NexumSkillRegistryUpdateEventData = {
   readonly change: "registered" | "refreshed" | "validated" | "unregistered" | "removed"

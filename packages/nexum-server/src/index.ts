@@ -10,6 +10,7 @@ import {
   NexumPluginRuntimeError,
   type NexumApplicationPluginRegistry,
   type NexumDefaultRuntime,
+  type NexumMcpRuntime,
   type NexumPersistence,
   type NexumPluginRuntime,
   type NexumSessionSkillRuntime,
@@ -69,6 +70,7 @@ import {
   type McpRegistry,
   type McpServerConfigStore,
   type McpServerConfig,
+  type McpServerScope,
   type RuntimeEvent,
   type NexumSessionTitleGenerator,
   type NexumSubagentCoordinator,
@@ -258,6 +260,7 @@ export interface NexumServerOptions {
   readonly pluginRegistry?: NexumApplicationPluginRegistry
   readonly pluginRuntime?: NexumPluginRuntime
   readonly mcp?: McpRegistry
+  readonly mcpRuntime?: NexumMcpRuntime
   readonly mcpOAuth?: McpOAuthControlPort
   readonly mcpConfigStore?: McpServerConfigStore
   readonly eventHub?: NexumEventHub
@@ -356,6 +359,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
   const mcp = options.mcp ?? runtime.mcp
   const mcpOAuth = options.mcpOAuth ?? runtime.mcpOAuth
   const mcpConfigStore = options.mcpConfigStore ?? runtime.mcpConfigStore
+  const mcpRuntime = options.mcpRuntime ?? runtime.mcpRuntime
   const publishSkillUpdate = createSkillUpdatePublisher(sessionService, eventHub, logger)
   if (options.sessionStore) await options.sessionStore.list()
   if (runtimeInteractionStore) await runtimeInteractionStore.list()
@@ -404,6 +408,7 @@ export async function startNexumServer(options: NexumServerOptions = {}): Promis
                   mcp,
                   mcpOAuth,
                   mcpConfigStore,
+                  mcpRuntime,
                   requestId,
                   traceId,
                   options.sseHeartbeatMs,
@@ -544,6 +549,7 @@ async function handleRequest(
   mcp?: McpPort,
   mcpOAuth?: McpOAuthControlPort,
   mcpConfigStore?: McpServerConfigStore,
+  mcpRuntime?: NexumMcpRuntime,
   requestId?: string,
   requestTraceId?: string,
   sseHeartbeatMs?: number,
@@ -580,8 +586,8 @@ async function handleRequest(
   }
 
   if (url.pathname === `${NEXUM_EXPERIMENTAL_API_PREFIX}/mcp`) {
-    if (request.method === "GET") return listMcpServers(mcp, traceId)
-    if (request.method === "POST") return registerMcpServer(request, mcp, mcpConfigStore, traceId)
+    if (request.method === "GET") return listMcpServers(mcp, url.searchParams.get("sessionID") ?? undefined, traceId)
+    if (request.method === "POST") return registerMcpServer(request, mcp, mcpConfigStore, mcpRuntime, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 GET 或 POST 请求", traceId)
   }
 
@@ -624,7 +630,7 @@ async function handleRequest(
   )
   if (mcpOAuthAuthorizeMatch) {
     if (request.method !== "POST") return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "只支持 POST 请求", traceId)
-    return startMcpOAuth(request, decodeURIComponent(mcpOAuthAuthorizeMatch[1]!), mcp, mcpOAuth, traceId)
+    return startMcpOAuth(request, decodeURIComponent(mcpOAuthAuthorizeMatch[1]!), mcp, mcpOAuth, sessionScopeFromUrl(url), traceId)
   }
 
   const mcpOAuthAttemptMatch = url.pathname.match(
@@ -646,12 +652,13 @@ async function handleRequest(
   if (mcpMatch) {
     const serverID = decodeURIComponent(mcpMatch[1]!)
     const operation = mcpMatch[2]
-    if (!operation && request.method === "DELETE") return removeMcpServer(serverID, mcp, mcpConfigStore, traceId)
-    if (operation === "tools" && request.method === "GET") return listMcpTools(serverID, mcp, traceId)
-    if (operation === "resources" && request.method === "GET") return listMcpResources(serverID, mcp, traceId)
-    if (operation === "prompts" && request.method === "GET") return listMcpPrompts(serverID, mcp, traceId)
-    if (operation === "connect" && request.method === "POST") return connectMcpServer(serverID, mcp, traceId)
-    if (operation === "disconnect" && request.method === "POST") return disconnectMcpServer(serverID, mcp, traceId)
+    const scope = sessionScopeFromUrl(url)
+    if (!operation && request.method === "DELETE") return removeMcpServer(serverID, scope, mcp, mcpConfigStore, traceId)
+    if (operation === "tools" && request.method === "GET") return listMcpTools(serverID, scope, mcp, traceId)
+    if (operation === "resources" && request.method === "GET") return listMcpResources(serverID, scope, mcp, traceId)
+    if (operation === "prompts" && request.method === "GET") return listMcpPrompts(serverID, scope, mcp, traceId)
+    if (operation === "connect" && request.method === "POST") return connectMcpServer(serverID, scope, mcp, traceId)
+    if (operation === "disconnect" && request.method === "POST") return disconnectMcpServer(serverID, scope, mcp, traceId)
     return errorResponse(405, "NEXUM_METHOD_NOT_ALLOWED", "MCP 操作方法不匹配", traceId)
   }
 
@@ -1627,15 +1634,16 @@ function toPublicPromptProfile(profile: ReturnType<typeof createNexumPromptProfi
   }
 }
 
-async function listMcpServers(mcp: McpPort | undefined, traceId: string): Promise<Response> {
+async function listMcpServers(mcp: McpPort | undefined, sessionID: string | undefined, traceId: string): Promise<Response> {
   if (!mcp) return mcpUnavailable(traceId)
-  return jsonResponse({ data: await mcp.listServers() }, traceId)
+  return jsonResponse({ data: await mcp.listServers(sessionID ? { sessionID } : undefined) }, traceId)
 }
 
 async function registerMcpServer(
   request: Request,
   mcp: McpPort | undefined,
   configStore: McpServerConfigStore | undefined,
+  mcpRuntime: NexumMcpRuntime | undefined,
   traceId: string,
 ): Promise<Response> {
   const registry = requireMcpRegistry(mcp)
@@ -1645,11 +1653,17 @@ async function registerMcpServer(
   const config = parseMcpServerConfig(payload)
   if (!config) return errorResponse(400, "NEXUM_MCP_INVALID_CONFIG", "MCP Server 配置无效", traceId)
   try {
+    if (mcpRuntime) {
+      const server = config.scope?.kind === "session"
+        ? await mcpRuntime.registerSession(config.scope.sessionID, config)
+        : await mcpRuntime.registerGlobal(config)
+      return jsonResponse({ data: server }, traceId)
+    }
     const server = await registry.register(config)
     try {
       await configStore?.save(config)
     } catch {
-      await registry.remove(config.id)
+      await registry.remove(config.id, config.scope)
       return errorResponse(500, "NEXUM_MCP_CONFIG_SAVE_FAILED", "MCP Server 配置保存失败", traceId)
     }
     return jsonResponse({ data: server }, traceId)
@@ -1658,21 +1672,21 @@ async function registerMcpServer(
   }
 }
 
-async function connectMcpServer(serverID: string, mcp: McpPort | undefined, traceId: string): Promise<Response> {
+async function connectMcpServer(serverID: string, scope: McpServerScope | undefined, mcp: McpPort | undefined, traceId: string): Promise<Response> {
   const registry = requireMcpRegistry(mcp)
   if (!registry) return mcpControlUnavailable(traceId)
   try {
-    return jsonResponse({ data: await registry.connect(serverID) }, traceId)
+    return jsonResponse({ data: await registry.connect(serverID, scope) }, traceId)
   } catch (error) {
     return mcpErrorResponse(error, traceId)
   }
 }
 
-async function disconnectMcpServer(serverID: string, mcp: McpPort | undefined, traceId: string): Promise<Response> {
+async function disconnectMcpServer(serverID: string, scope: McpServerScope | undefined, mcp: McpPort | undefined, traceId: string): Promise<Response> {
   const registry = requireMcpRegistry(mcp)
   if (!registry) return mcpControlUnavailable(traceId)
   try {
-    const server = await registry.disconnect(serverID)
+    const server = await registry.disconnect(serverID, scope)
     return server
       ? jsonResponse({ data: server }, traceId)
       : errorResponse(404, "NEXUM_MCP_SERVER_NOT_FOUND", "MCP Server 不存在", traceId)
@@ -1683,6 +1697,7 @@ async function disconnectMcpServer(serverID: string, mcp: McpPort | undefined, t
 
 async function removeMcpServer(
   serverID: string,
+  scope: McpServerScope | undefined,
   mcp: McpPort | undefined,
   configStore: McpServerConfigStore | undefined,
   traceId: string,
@@ -1690,11 +1705,13 @@ async function removeMcpServer(
   const registry = requireMcpRegistry(mcp)
   if (!registry) return mcpControlUnavailable(traceId)
   try {
-    await registry.remove(serverID)
-    try {
-      await configStore?.remove(serverID)
-    } catch {
-      return errorResponse(500, "NEXUM_MCP_CONFIG_REMOVE_FAILED", "MCP Server 配置删除失败", traceId)
+    await registry.remove(serverID, scope)
+    if (scope?.kind !== "session") {
+      try {
+        await configStore?.remove(serverID)
+      } catch {
+        return errorResponse(500, "NEXUM_MCP_CONFIG_REMOVE_FAILED", "MCP Server 配置删除失败", traceId)
+      }
     }
     return jsonResponse({ data: { id: serverID, deleted: true } }, traceId)
   } catch (error) {
@@ -1702,28 +1719,28 @@ async function removeMcpServer(
   }
 }
 
-async function listMcpTools(serverID: string, mcp: McpPort | undefined, traceId: string): Promise<Response> {
+async function listMcpTools(serverID: string, scope: McpServerScope | undefined, mcp: McpPort | undefined, traceId: string): Promise<Response> {
   if (!mcp) return mcpUnavailable(traceId)
   try {
-    return jsonResponse({ data: await mcp.listTools(serverID) }, traceId)
+    return jsonResponse({ data: await mcp.listTools(serverID, scope) }, traceId)
   } catch (error) {
     return mcpErrorResponse(error, traceId)
   }
 }
 
-async function listMcpResources(serverID: string, mcp: McpPort | undefined, traceId: string): Promise<Response> {
+async function listMcpResources(serverID: string, scope: McpServerScope | undefined, mcp: McpPort | undefined, traceId: string): Promise<Response> {
   if (!mcp) return mcpUnavailable(traceId)
   try {
-    return jsonResponse({ data: await mcp.listResources(serverID) }, traceId)
+    return jsonResponse({ data: await mcp.listResources(serverID, scope) }, traceId)
   } catch (error) {
     return mcpErrorResponse(error, traceId)
   }
 }
 
-async function listMcpPrompts(serverID: string, mcp: McpPort | undefined, traceId: string): Promise<Response> {
+async function listMcpPrompts(serverID: string, scope: McpServerScope | undefined, mcp: McpPort | undefined, traceId: string): Promise<Response> {
   if (!mcp) return mcpUnavailable(traceId)
   try {
-    return jsonResponse({ data: await mcp.listPrompts(serverID) }, traceId)
+    return jsonResponse({ data: await mcp.listPrompts(serverID, scope) }, traceId)
   } catch (error) {
     return mcpErrorResponse(error, traceId)
   }
@@ -1734,6 +1751,7 @@ async function startMcpOAuth(
   serverID: string,
   mcp: McpPort | undefined,
   oauth: McpOAuthControlPort | undefined,
+  serverScope: McpServerScope | undefined,
   traceId: string,
 ): Promise<Response> {
   if (!oauth) return mcpOAuthUnavailable(traceId)
@@ -1742,13 +1760,13 @@ async function startMcpOAuth(
     return errorResponse(400, "NEXUM_INVALID_REQUEST", "url 必须是字符串", traceId)
   }
   const registry = requireMcpRegistry(mcp)
-  const server = await registry?.get(serverID)
+  const server = await registry?.get(serverID, serverScope)
   const serverUrl = server?.url ?? payload.url
   if (typeof serverUrl !== "string" || serverUrl.trim() === "") {
     return errorResponse(400, "NEXUM_MCP_INVALID_CONFIG", "MCP Server URL 不存在", traceId)
   }
   try {
-    return jsonResponse({ data: await oauth.start({ serverID, serverUrl }) }, traceId)
+    return jsonResponse({ data: await oauth.start({ serverID, serverUrl, ...(serverScope ? { serverScope } : {}) }) }, traceId)
   } catch (error) {
     return mcpErrorResponse(error, traceId)
   }
@@ -1827,6 +1845,8 @@ function parseMcpServerConfig(payload: Record<string, unknown>): McpServerConfig
   ) {
     return undefined
   }
+  const scope = parseMcpServerScope(payload.scope)
+  if (payload.scope !== undefined && !scope) return undefined
   if (payload.transport === "stdio") {
     if (
       typeof payload.command !== "string" ||
@@ -1844,6 +1864,7 @@ function parseMcpServerConfig(payload: Record<string, unknown>): McpServerConfig
       transport: "stdio",
       command: payload.command,
       args: payload.args,
+      ...(scope ? { scope } : {}),
       ...(payload.cwd !== undefined ? { cwd: payload.cwd } : {}),
       ...(payload.env !== undefined ? { env: payload.env } : {}),
       ...(payload.disabled !== undefined ? { disabled: payload.disabled } : {}),
@@ -1858,11 +1879,26 @@ function parseMcpServerConfig(payload: Record<string, unknown>): McpServerConfig
     name: payload.name,
     ...(payload.transport === "http" ? { transport: "http" as const } : {}),
     url: payload.url,
+    ...(scope ? { scope } : {}),
     ...(payload.headers !== undefined ? { headers: payload.headers } : {}),
     ...(payload.disabled !== undefined ? { disabled: payload.disabled } : {}),
     ...(payload.timeoutMs !== undefined ? { timeoutMs: payload.timeoutMs } : {}),
     ...(payload.protocol !== undefined ? { protocol: payload.protocol } : {}),
   }
+}
+
+function parseMcpServerScope(value: unknown): McpServerScope | undefined {
+  if (!isRecord(value)) return undefined
+  if (value.kind === "global") return { kind: "global" }
+  if (value.kind === "session" && typeof value.sessionID === "string" && value.sessionID.trim() !== "") {
+    return { kind: "session", sessionID: value.sessionID.trim() }
+  }
+  return undefined
+}
+
+function sessionScopeFromUrl(url: URL): McpServerScope | undefined {
+  const sessionID = url.searchParams.get("sessionID")?.trim()
+  return sessionID ? { kind: "session", sessionID } : undefined
 }
 
 function mcpUnavailable(traceId: string): Response {
@@ -1883,6 +1919,7 @@ function mcpErrorResponse(error: unknown, traceId: string): Response {
     invalid_config: 400,
     server_exists: 409,
     server_not_found: 404,
+    server_not_visible: 403,
     server_not_connected: 409,
     runtime_closed: 409,
     connection_failed: 502,
@@ -1892,6 +1929,7 @@ function mcpErrorResponse(error: unknown, traceId: string): Response {
     invalid_config: "NEXUM_MCP_INVALID_CONFIG",
     server_exists: "NEXUM_MCP_SERVER_EXISTS",
     server_not_found: "NEXUM_MCP_SERVER_NOT_FOUND",
+    server_not_visible: "NEXUM_MCP_SERVER_NOT_VISIBLE",
     server_not_connected: "NEXUM_MCP_SERVER_NOT_CONNECTED",
     runtime_closed: "NEXUM_RUNTIME_CLOSED",
     connection_failed: "NEXUM_MCP_CONNECTION_FAILED",
@@ -1901,6 +1939,7 @@ function mcpErrorResponse(error: unknown, traceId: string): Response {
     invalid_config: "MCP 配置无效",
     server_exists: "MCP Server 已存在",
     server_not_found: "MCP Server 不存在",
+    server_not_visible: "MCP Server 不属于当前作用域",
     server_not_connected: "MCP Server 尚未连接",
     runtime_closed: "Nexum Runtime 已关闭",
     connection_failed: "MCP Server 连接失败",
