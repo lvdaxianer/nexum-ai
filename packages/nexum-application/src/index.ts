@@ -12,6 +12,7 @@ import {
   McpError,
   NexumRunError,
   NexumSessionError,
+  canonicalizeMcpServerIdentity,
   normalizeMcpServerConfig,
   type EventSink,
   type RuntimeEvent,
@@ -75,6 +76,8 @@ import type { NexumApplicationPluginRegistry } from "./plugin-registry.ts"
 import type { NexumPluginRuntime } from "./plugin-runtime.ts"
 import { createNexumLocalFunctionRegistry, type NexumLocalFunctionRegistry } from "./local-functions.ts"
 import { createNexumToolRegistry } from "./local-tools.ts"
+import type { NexumMcpProviderResolver } from "./mcp-provider.ts"
+import { createNexumMcpProviderResolver } from "./mcp-provider.ts"
 import { createNexumConfiguredAttachmentInterpreter, createNexumConfiguredCodingLoop } from "./configured-loop.ts"
 import { createNexumSessionTitleGenerator } from "./session-title.ts"
 import { createNexumSessionToolRuntime, type NexumSessionToolRuntime } from "./session-tool-runtime.ts"
@@ -84,6 +87,8 @@ import {
   createNexumSessionSkillRuntime,
   type NexumSessionSkillRuntime,
 } from "./session-skill-runtime.ts"
+export { createNexumMcpProviderResolver }
+export type { NexumMcpProviderAdapter, NexumMcpProviderRequest, NexumMcpProviderResolver } from "./mcp-provider.ts"
 export { createNexumSessionToolRuntime } from "./session-tool-runtime.ts"
 export type { NexumSessionToolCatalog, NexumSessionToolRuntime, NexumSessionToolRuntimeOptions } from "./session-tool-runtime.ts"
 export { createNexumSessionSkillRuntime } from "./session-skill-runtime.ts"
@@ -216,6 +221,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly mcpCredentialStore?: McpCredentialStore
   readonly mcpConnector?: McpConnector
   readonly mcpRuntime?: NexumMcpRuntime
+  readonly mcpProviderResolver?: NexumMcpProviderResolver
   readonly mcpServers?: readonly McpServerConfig[]
   readonly mcpReady?: Promise<void>
   readonly localFunctions?: readonly NexumLocalFunctionProvider[]
@@ -241,7 +247,9 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
 export interface NexumMcpRuntime {
   readonly registerGlobal: (config: McpServerConfig) => Promise<McpServer>
   readonly registerSession: (sessionID: string, config: McpServerConfig) => Promise<McpServer>
+  readonly connect?: (serverID: string, scope: McpServerScope | undefined) => Promise<McpServer>
   readonly setDisabled: (serverID: string, scope: McpServerScope | undefined, disabled: boolean) => Promise<McpServer>
+  readonly remove?: (serverID: string, scope: McpServerScope | undefined) => Promise<void>
   readonly removeSession: (sessionID: string) => Promise<void>
 }
 
@@ -414,6 +422,8 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     localFunctions,
     subagent: subagentCoordinator,
     ...(options.mcp ? { mcp: options.mcp } : {}),
+    ...(options.mcpRuntime ? { mcpRuntime: options.mcpRuntime } : {}),
+    mcpProviderResolver: options.mcpProviderResolver ?? createNexumMcpProviderResolver(),
     pluginRuntime,
   })
   const sessionToolRuntime = options.sessionToolRuntime ?? createNexumSessionToolRuntime({
@@ -805,6 +815,9 @@ function createLocalMcpRuntime(options: NexumRuntimeOptions): {
     registerSession(sessionID, config) {
       return mcp.register({ ...config, scope: { kind: "session", sessionID } })
     },
+    connect(serverID, scope) {
+      return mcp.connect(serverID, scope)
+    },
     async setDisabled(serverID, scope, disabled) {
       const normalizedScope = scope ?? { kind: "global" as const }
       const previous = normalizedScope.kind === "global" ? await configStore.get(serverID) : undefined
@@ -818,6 +831,18 @@ function createLocalMcpRuntime(options: NexumRuntimeOptions): {
         throw error
       }
       return server
+    },
+    async remove(serverID, scope) {
+      const normalizedScope = scope ?? { kind: "global" as const }
+      const previous = normalizedScope.kind === "global" ? await configStore.get(serverID) : undefined
+      if (normalizedScope.kind === "global" && !previous) throw new McpError("server_not_found", `MCP Server 不存在: ${serverID}`)
+      if (previous) await configStore.remove(serverID)
+      try {
+        await mcp.remove(serverID, normalizedScope)
+      } catch (error) {
+        if (previous) await configStore.save(previous)
+        throw error
+      }
     },
     async removeSession(sessionID) {
       const servers = await mcp.listServers({ sessionID })
@@ -841,25 +866,26 @@ async function bootstrapMcpServers(
 ): Promise<void> {
   try {
     const existing = await configStore.list()
-    const storedByID = new Map(existing.map((config) => [config.id, config]))
+    const storedByID = new Map(existing.map((config) => [canonicalizeMcpServerIdentity(config.id), config]))
     const initial = initialConfigs.map(normalizeMcpServerConfig)
     const initialByID = new Map<string, McpServerConfig>()
     initial.forEach((config) => {
-      const previous = initialByID.get(config.id)
+      const identity = canonicalizeMcpServerIdentity(config.id)
+      const previous = initialByID.get(identity)
       if (previous && comparableMcpConfig(previous) !== comparableMcpConfig(config)) {
         throw new McpError("server_exists", `MCP Server 配置冲突: ${config.id}`)
       }
-      initialByID.set(config.id, config)
+      initialByID.set(identity, config)
     })
     initial.forEach((config) => {
-      const stored = storedByID.get(config.id)
+      const stored = storedByID.get(canonicalizeMcpServerIdentity(config.id))
       if (stored) {
         if (comparableMcpConfig(stored) !== comparableMcpConfig(config)) {
           throw new McpError("server_exists", `MCP Server 配置冲突: ${config.id}`)
         }
       }
     })
-    const missing = [...initialByID.values()].filter((config) => !storedByID.has(config.id))
+    const missing = [...initialByID.values()].filter((config) => !storedByID.has(canonicalizeMcpServerIdentity(config.id)))
     await missing.reduce((pending, config) => pending.then(() => configStore.save(config)), Promise.resolve())
     await restoreMcpServers(mcp, [...existing, ...missing])
   } catch (error) {
@@ -884,7 +910,11 @@ function stableStringify(value: unknown): string {
 }
 
 function comparableMcpConfig(config: McpServerConfig): string {
-  const value = { ...config } as Record<string, unknown>
+  const value = {
+    ...config,
+    id: canonicalizeMcpServerIdentity(config.id),
+    name: canonicalizeMcpServerIdentity(config.name),
+  } as Record<string, unknown>
   if (value.transport === "http") delete value.transport
   return stableStringify(value)
 }

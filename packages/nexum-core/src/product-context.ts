@@ -1,4 +1,6 @@
 // Nexum 的通用产品上下文。
+export const NEXUM_PRODUCT_CONTEXT_SOURCE_ID = "runtime:product-context"
+
 export const NEXUM_PRODUCT_CONTEXT = [
   "你正在协助 nexum-ai，这是一个统一产品。",
   "Core、Application、Protocol、Server、Client 和 Runtime 是产品内部层次或运行表面，不是独立产品。",

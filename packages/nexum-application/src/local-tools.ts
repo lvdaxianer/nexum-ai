@@ -8,6 +8,7 @@
 import type {
   HostPort,
   McpPort,
+  McpServer,
   McpServerScope,
   ModelToolDefinition,
   NexumSessionService,
@@ -17,13 +18,15 @@ import type {
   ToolRequest,
   ToolResult,
 } from "@nexum/core"
-import { NexumSkillRegistryError, NexumSubagentError } from "@nexum/core"
+import { canonicalizeMcpServerIdentity, McpError, NexumSkillRegistryError, NexumSubagentError } from "@nexum/core"
 import { createLocalHostAdapter, createSandboxHost, type NexumSandboxOptions } from "@nexum/integrations"
 import type { NexumLocalFunctionRegistry } from "./local-functions.ts"
 import type { NexumPluginRuntime } from "./plugin-runtime.ts"
+import type { NexumMcpProviderResolver } from "./mcp-provider.ts"
+import type { NexumMcpRuntime } from "./index.ts"
 
 /** POC 首期内置工具名称。 */
-export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry" | "subagent" | "subagent_fork" | "subagent_collect"
+export type NexumBuiltinToolName = "read" | "write" | "edit" | "shell" | "skill_registry" | "mcp_registry" | "subagent" | "subagent_fork" | "subagent_collect"
 
 export type NexumToolSource =
   | { readonly kind: "builtin" }
@@ -42,6 +45,8 @@ export interface NexumToolRegistryOptions {
   readonly shellCleanupTimeoutMs?: number
   readonly skillRegistry?: NexumSkillRegistry
   readonly mcp?: McpPort
+  readonly mcpRuntime?: NexumMcpRuntime
+  readonly mcpProviderResolver?: NexumMcpProviderResolver
   readonly localFunctions?: NexumLocalFunctionRegistry
   readonly pluginRuntime?: NexumPluginRuntime
   readonly subagent?: NexumSubagentCoordinator
@@ -108,6 +113,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
     "edit",
     "shell",
     ...(options.skillRegistry ? ["skill_registry" as const] : []),
+    ...(options.mcp && options.mcpRuntime && options.mcpProviderResolver ? ["mcp_registry" as const] : []),
     ...(options.subagent ? ["subagent" as const, "subagent_fork" as const] : []),
   ]
   const builtinDefinitions: readonly ModelToolDefinition[] = [
@@ -158,6 +164,7 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
       },
     },
     ...(options.skillRegistry ? [skillRegistryDefinition] : []),
+    ...(options.mcp && options.mcpRuntime && options.mcpProviderResolver ? [mcpRegistryDefinition] : []),
     ...(options.subagent ? [subagentDefinition, subagentForkDefinition] : []),
   ]
   const definitions: ModelToolDefinition[] = [...builtinDefinitions]
@@ -198,6 +205,11 @@ export function createNexumToolRegistry(options: NexumToolRegistryOptions): Nexu
           return options.skillRegistry
             ? executeSkillRegistryTool(options.skillRegistry, request)
             : { ok: false, output: "Skill 注册表未配置" }
+        }
+        if (request.toolName === "mcp_registry") {
+          return options.mcp && options.mcpRuntime && options.mcpProviderResolver
+            ? executeMcpRegistryTool(options.mcp, options.mcpRuntime, options.mcpProviderResolver, request)
+            : { ok: false, output: "MCP Runtime 未配置", errorCode: "tool_failed", status: "failed" }
         }
         if (request.toolName === "subagent" || request.toolName === "subagent_fork") {
           return executeSubagentTool(options.subagent, request)
@@ -350,6 +362,177 @@ const skillRegistryDefinition: ModelToolDefinition = {
     required: ["operation"],
     additionalProperties: false,
   },
+}
+
+const mcpRegistryDefinition: ModelToolDefinition = {
+  name: "mcp_registry",
+  description: "通过 nexum-ai Runtime MCP Registry 统一查看、注册、连接、重试、启用、禁用和移除 MCP Server。配置来源不是 MCP Server；请以 Runtime 返回的实际状态为准。注册时不要传入凭据，Context7 等 Provider 由 Runtime 适配器解析。禁用 Global MCP 前必须先取得用户确认。",
+  parameters: {
+    type: "object",
+    properties: {
+      operation: {
+        type: "string",
+        enum: ["list", "status", "register", "connect", "retry", "disable", "enable", "remove"],
+        description: "要执行的 Runtime Registry 操作",
+      },
+      provider: { type: "string", description: "MCP Provider 名称，例如 context7" },
+      name: { type: "string", description: "自定义 MCP Server 展示名称" },
+      url: { type: "string", description: "远程 MCP Server 的 HTTP(S) 地址" },
+      command: { type: "string", description: "本地 stdio MCP Server 启动命令" },
+      args: { type: "array", items: { type: "string" }, description: "本地 MCP Server 命令参数；禁止传入凭据" },
+      serverID: { type: "string", description: "Runtime Registry 中的 MCP Server 唯一名称" },
+      scope: { type: "string", enum: ["global", "session"], description: "注册或操作范围；省略时默认为 global" },
+      confirm: { type: "boolean", description: "对 Global 禁用操作的明确用户确认" },
+    },
+    required: ["operation"],
+    additionalProperties: false,
+  },
+}
+
+async function executeMcpRegistryTool(
+  mcp: McpPort,
+  runtime: NexumMcpRuntime,
+  providerResolver: NexumMcpProviderResolver,
+  request: ToolRequest,
+): Promise<ToolResult> {
+  const operation = request.input.operation
+  if (operation !== "list" && operation !== "status" && operation !== "register" && operation !== "connect" && operation !== "retry" && operation !== "disable" && operation !== "enable" && operation !== "remove") {
+    return { ok: false, output: "mcp_registry 工具参数无效", errorCode: "invalid_input", status: "failed" }
+  }
+  if (operation === "list" || operation === "status") return { ok: true, output: JSON.stringify(await mcpRegistryState(mcp, request.sessionID)) }
+  if (operation === "register") return registerMcpServer(runtime, providerResolver, mcp, request)
+  if (typeof request.input.serverID !== "string" || !request.input.serverID.trim()) {
+    return { ok: false, output: "mcp_registry 操作需要 serverID", errorCode: "invalid_input", status: "failed" }
+  }
+  const scope = parseMcpToolScope(request.input.scope, request.sessionID)
+  if (!scope) return { ok: false, output: "mcp_registry scope 参数无效", errorCode: "invalid_input", status: "failed" }
+  const requestedIdentity = canonicalizeMcpServerIdentity(request.input.serverID)
+  const target = (await mcp.listServers({ sessionID: request.sessionID })).find((server) => canonicalizeMcpServerIdentity(server.id) === requestedIdentity && sameMcpScope(server.scope, scope))
+  const serverID = target?.id ?? request.input.serverID.trim()
+  if (operation === "disable" && scope.kind === "global" && request.input.confirm !== true) {
+    return {
+      ok: true,
+      output: JSON.stringify({
+        requiresConfirmation: true,
+        operation,
+        serverID,
+        scope: scope.kind,
+        message: "禁用 Global MCP 会影响 nexum-ai 的其他 Session，请用户明确确认后再次调用。",
+      }),
+    }
+  }
+  try {
+    const server = operation === "connect" || operation === "retry"
+      ? runtime.connect
+        ? await runtime.connect(serverID, scope)
+        : await unsupportedMcpRuntimeOperation()
+      : operation === "disable" || operation === "enable"
+        ? await runtime.setDisabled(serverID, scope, operation === "disable")
+        : await removeMcpServer(mcp, runtime, serverID, scope)
+    return { ok: true, output: JSON.stringify({ operation, server: serializeMcpServer(server), ...(await mcpRegistryState(mcp, request.sessionID)) }) }
+  } catch (error) {
+    return mcpRegistryErrorResult(error)
+  }
+}
+
+async function registerMcpServer(
+  runtime: NexumMcpRuntime,
+  providerResolver: NexumMcpProviderResolver,
+  mcp: McpPort,
+  request: ToolRequest,
+): Promise<ToolResult> {
+  const scope = parseMcpToolScope(request.input.scope, request.sessionID)
+  if (!scope) return { ok: false, output: "mcp_registry scope 参数无效", errorCode: "invalid_input", status: "failed" }
+  if (request.input.args !== undefined && (!Array.isArray(request.input.args) || request.input.args.some((argument) => typeof argument !== "string"))) {
+    return { ok: false, output: "mcp_registry args 参数无效", errorCode: "invalid_input", status: "failed" }
+  }
+  try {
+    const config = providerResolver.resolve({
+      ...(typeof request.input.provider === "string" ? { provider: request.input.provider } : {}),
+      ...(typeof request.input.name === "string" ? { name: request.input.name } : {}),
+      ...(typeof request.input.url === "string" ? { url: request.input.url } : {}),
+      ...(typeof request.input.command === "string" ? { command: request.input.command } : {}),
+      ...(Array.isArray(request.input.args) ? { args: request.input.args } : {}),
+      scope,
+    })
+    const server = scope.kind === "global"
+      ? await runtime.registerGlobal(config)
+      : await runtime.registerSession(request.sessionID, config)
+    return { ok: true, output: JSON.stringify({ operation: "register", server: serializeMcpServer(server), ...(await mcpRegistryState(mcp, request.sessionID)) }) }
+  } catch (error) {
+    return mcpRegistryErrorResult(error)
+  }
+}
+
+function parseMcpToolScope(value: unknown, sessionID: string): McpServerScope | undefined {
+  if (value === undefined || value === "global") return { kind: "global" }
+  if (value === "session") return { kind: "session", sessionID }
+  return undefined
+}
+
+async function removeMcpServer(
+  mcp: McpPort,
+  runtime: NexumMcpRuntime,
+  serverID: string,
+  scope: McpServerScope,
+): Promise<McpServer> {
+  const server = (await mcp.listServers()).find((item) => item.id === serverID && sameMcpScope(item.scope, scope))
+  if (!server) throw new McpError("server_not_found", `MCP Server 不存在: ${serverID}`)
+  const remove = runtime.remove
+  if (!remove) await unsupportedMcpRuntimeOperation()
+  await remove!(serverID, scope)
+  return server
+}
+
+function unsupportedMcpRuntimeOperation(): never {
+  throw new McpError("runtime_closed", "MCP Runtime 未提供该控制操作")
+}
+
+async function mcpRegistryState(mcp: McpPort, sessionID: string): Promise<{
+  readonly registry: "runtime"
+  readonly total: number
+  readonly connected: number
+  readonly servers: readonly ReturnType<typeof serializeMcpServer>[]
+}> {
+  const servers = await mcp.listServers({ sessionID })
+  return {
+    registry: "runtime",
+    total: servers.length,
+    connected: servers.filter((server) => server.status === "connected").length,
+    servers: servers.map(serializeMcpServer),
+  }
+}
+
+function serializeMcpServer(server: McpServer): {
+  readonly id: string
+  readonly name: string
+  readonly transport?: "http" | "stdio"
+  readonly scope?: McpServerScope
+  readonly status: McpServer["status"]
+  readonly retryAttempt?: number
+  readonly nextRetryAt?: number
+  readonly error?: McpServer["error"]
+} {
+  return {
+    id: server.id,
+    name: server.name,
+    ...(server.transport ? { transport: server.transport } : {}),
+    ...(server.scope ? { scope: server.scope } : {}),
+    status: server.status,
+    ...(server.retryAttempt !== undefined ? { retryAttempt: server.retryAttempt } : {}),
+    ...(server.nextRetryAt !== undefined ? { nextRetryAt: server.nextRetryAt } : {}),
+    ...(server.error ? { error: server.error } : {}),
+  }
+}
+
+function sameMcpScope(left: McpServerScope | undefined, right: McpServerScope): boolean {
+  if (right.kind === "global") return !left || left.kind === "global"
+  return left?.kind === "session" && left.sessionID === right.sessionID
+}
+
+function mcpRegistryErrorResult(error: unknown): ToolResult {
+  if (error instanceof McpError) return { ok: false, output: `MCP Registry 操作失败：${error.message}`, errorCode: "tool_failed", status: "failed" }
+  return { ok: false, output: "MCP Registry 操作失败", errorCode: "tool_failed", status: "failed" }
 }
 
 const subagentParameters = {

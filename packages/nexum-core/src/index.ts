@@ -65,7 +65,7 @@ import { normalizeNexumToolRequest } from "./tools.js"
 import { NexumSkillInvocationError } from "./skill-invocation.js"
 import type { NexumSkillActivationTools, NexumSkillInvocationPort, NexumSkillReference } from "./skill-invocation.js"
 import type { NexumPluginInvocationPort } from "./plugin-invocation.js"
-import { NEXUM_PRODUCT_CONTEXT } from "./product-context.js"
+import { NEXUM_PRODUCT_CONTEXT, NEXUM_PRODUCT_CONTEXT_SOURCE_ID } from "./product-context.js"
 export {
   NEXUM_DEFAULT_ROLE_PROMPT,
   NexumRolePromptError,
@@ -73,7 +73,7 @@ export {
   type NexumRolePromptSource,
   type NexumRolePromptStore,
 } from "./role-prompt.js"
-export { NEXUM_PRODUCT_CONTEXT } from "./product-context.js"
+export { NEXUM_PRODUCT_CONTEXT, NEXUM_PRODUCT_CONTEXT_SOURCE_ID } from "./product-context.js"
 export type {
   NexumLocalFunction,
   NexumLocalFunctionContext,
@@ -1149,7 +1149,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
       const productSystemMessages = [{
         role: "system" as const,
         content: NEXUM_PRODUCT_CONTEXT,
-        sourceID: "runtime:product-context",
+        sourceID: NEXUM_PRODUCT_CONTEXT_SOURCE_ID,
       }]
       const rolePrompt = options.rolePrompt ? await options.rolePrompt.get() : undefined
       const roleSystemMessages = rolePrompt
@@ -2245,12 +2245,16 @@ async function compactMessagesIfNeeded(
   const compaction = options.contextCompaction
   const threshold = options.compactionThreshold
   if (!compaction || (!force && threshold === undefined)) return { messages: [...messages], compacted: false }
-  const estimatedTokens = compaction.estimate(messages)
+  // 产品上下文是每次模型调用临时注入的公共上下文，不应改变压缩阈值或被摘要持久化。
+  const compactableMessages = messages.filter(
+    (message) => message.role !== "system" || message.sourceID !== NEXUM_PRODUCT_CONTEXT_SOURCE_ID,
+  )
+  const estimatedTokens = compaction.estimate(compactableMessages)
   if (!force && threshold !== undefined && estimatedTokens < threshold) {
     return { messages: [...messages], compacted: false }
   }
   await publish("context.compaction.started", { estimatedTokens, ...(force ? { reason: "context_overflow" } : {}) })
-  const compacted = await compactWithEvents(compaction, messages, options.compactionKeepRecent ?? 4, publish)
+  const compacted = await compactWithEvents(compaction, compactableMessages, options.compactionKeepRecent ?? 4, publish)
   return { messages: compacted, compacted: true }
 }
 
@@ -2684,7 +2688,7 @@ export type {
   McpTool,
   McpToolCall,
 } from "./mcp.js"
-export { isUnsafeMcpHostname, normalizeMcpServerConfig, normalizeMcpServerScope, validateMcpServerConfig } from "./mcp.js"
+export { canonicalizeMcpServerIdentity, isUnsafeMcpHostname, normalizeMcpServerConfig, normalizeMcpServerScope, validateMcpServerConfig } from "./mcp.js"
 export { createNexumRuntime, NexumRuntimeError } from "./runtime.js"
 export type {
   NexumCapability,

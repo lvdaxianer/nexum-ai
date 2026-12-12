@@ -32,6 +32,8 @@ export function normalizeNexumToolRequest(
       ? "write"
       : toolName === "skill_registry"
         ? skillRegistryPermissionAction(input.operation)
+        : toolName === "mcp_registry"
+          ? mcpRegistryPermissionAction(input.operation)
         : toolName === "web_search"
           ? "web.search"
           : toolName === "web_fetch"
@@ -77,4 +79,10 @@ function skillRegistryPermissionAction(operation: unknown): "skill.manage" | "sk
   return operation === "register" || operation === "refresh" || operation === "unregister" || operation === "remove"
     ? "skill.manage"
     : "skill.read"
+}
+
+function mcpRegistryPermissionAction(operation: unknown): "mcp.manage" | "mcp.read" {
+  return operation === "register" || operation === "connect" || operation === "retry" || operation === "disable" || operation === "enable" || operation === "remove"
+    ? "mcp.manage"
+    : "mcp.read"
 }
