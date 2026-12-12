@@ -14,6 +14,7 @@ const config: McpServerConfig = {
   id: "remote",
   name: "Remote MCP",
   url: "https://mcp.example.test/server",
+  scope: { kind: "global" },
   headers: { "X-Tenant": "tenant-a" },
 }
 
@@ -69,4 +70,19 @@ test("rejects invalid credential records before they reach storage", async () =>
 
   await expect(credentials.save({ ...credential, accessToken: "" })).rejects.toMatchObject({ code: "invalid_credential" })
   await expect(credentials.save({ ...credential, expiresAt: 0 })).rejects.toMatchObject({ code: "invalid_credential" })
+})
+
+test("isolates OAuth credentials by MCP server scope", async () => {
+  const credentials = createInMemoryMcpCredentialStore()
+  const sessionCredential = { ...credential, serverScope: { kind: "session" as const, sessionID: "session-a" }, accessToken: "session-secret" }
+
+  await credentials.save(credential)
+  await credentials.save(sessionCredential)
+
+  await expect(credentials.get(config.id)).resolves.toEqual(credential)
+  await expect(credentials.get(config.id, { kind: "session", sessionID: "session-a" })).resolves.toEqual(sessionCredential)
+  await expect(credentials.get(config.id, { kind: "session", sessionID: "session-b" })).resolves.toBeUndefined()
+  await credentials.remove(config.id, { kind: "session", sessionID: "session-a" })
+  await expect(credentials.get(config.id, { kind: "session", sessionID: "session-a" })).resolves.toBeUndefined()
+  await expect(credentials.get(config.id)).resolves.toEqual(credential)
 })

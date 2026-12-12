@@ -8,9 +8,9 @@
 
 ## 2. Application Runtime 持久化与生命周期
 
-- [ ] 2.1 为 Global MCP 保留现有 ConfigStore 恢复路径，为 Session MCP 增加临时 Registry 入口；补充 `packages/nexum-application/test/mcp-tools.test.ts` 的 Global/Session 恢复与可见性测试，并运行 `bun test packages/nexum-application/test/mcp-tools.test.ts`。
-- [ ] 2.2 在 Session 关闭路径释放 Session MCP：取消重试、关闭 HTTP/stdio transport、清理 Registry entry 和 Tool binding；新增“关闭 Session 后不可执行且不恢复”的测试并运行 Application 包测试。
-- [ ] 2.3 保持 HTTP 与 stdio 由同一个 Runtime Registry 组合，覆盖远程连接、本地子进程、OAuth CredentialStore 和 Scope-aware credential key；运行 `bun typecheck` 与 Application MCP 测试验证。
+- [x] 2.1 为 Global MCP 保留现有 ConfigStore 恢复路径，为 Session MCP 增加临时 Registry 入口；补充 `packages/nexum-application/test/mcp-tools.test.ts` 的 Global/Session 恢复与可见性测试，并运行 `bun test packages/nexum-application/test/mcp-tools.test.ts`。
+- [x] 2.2 在 Session 关闭路径释放 Session MCP：取消重试、关闭 HTTP/stdio transport、清理 Registry entry 和 Tool binding；新增“关闭 Session 后不可执行且不恢复”的测试并运行 Application 包测试。
+- [x] 2.3 保持 HTTP 与 stdio 由同一个 Runtime Registry 组合，覆盖远程连接、本地子进程、OAuth CredentialStore 和 Scope-aware credential key；运行 `bun typecheck` 与 Application MCP 测试验证。
 
 ## 3. Protocol、Server 与 Client 注册适配器
 

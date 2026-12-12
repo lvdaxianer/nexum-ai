@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { McpError, type McpCredentialStore, type McpOAuthAttempt, type McpOAuthControlPort, type McpOAuthCredential } from "@nexum/core"
+import { McpError, normalizeMcpServerScope, type McpCredentialStore, type McpOAuthAttempt, type McpOAuthControlPort, type McpOAuthCredential, type McpServerScope } from "@nexum/core"
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js"
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js"
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js"
@@ -12,6 +12,7 @@ import type {
 export interface McpOAuthProviderOptions {
   readonly serverID: string
   readonly serverUrl: string
+  readonly serverScope?: McpServerScope
   readonly credentialStore: McpCredentialStore
   readonly redirectUrl: string
   readonly clientMetadata?: OAuthClientMetadata
@@ -23,12 +24,13 @@ export interface McpOAuthManagerOptions {
   readonly credentialStore: McpCredentialStore
   readonly fetch?: FetchLike
   readonly expiresInMs?: number
-  readonly onAuthorized?: (serverID: string) => Promise<void>
+  readonly onAuthorized?: (serverID: string, serverScope?: McpServerScope) => Promise<void>
 }
 
 interface McpOAuthAttemptRecord {
   readonly id: string
   readonly serverID: string
+  readonly serverScope?: McpServerScope
   readonly serverUrl: string
   readonly provider: OAuthClientProvider
   readonly redirectUrl: string
@@ -49,7 +51,7 @@ export function createMcpOAuthManager(options: McpOAuthManagerOptions): McpOAuth
   const manager: McpOAuthControlPort = {
     async start(input) {
       if (closed) throw new McpError("runtime_closed", "MCP OAuth 管理器已关闭")
-      const activeID = activeByServer.get(input.serverID)
+      const activeID = activeByServer.get(oauthServerKey(input.serverID, input.serverScope))
       if (activeID) {
         const active = attempts.get(activeID)
         if (active && (active.snapshot.status === "starting" || active.snapshot.status === "awaiting_user")) return active.snapshot
@@ -84,6 +86,7 @@ export function createMcpOAuthManager(options: McpOAuthManagerOptions): McpOAuth
       const provider = createMcpOAuthProvider({
         serverID: input.serverID,
         serverUrl: input.serverUrl,
+        ...(input.serverScope ? { serverScope: input.serverScope } : {}),
         credentialStore: options.credentialStore,
         redirectUrl,
         onState: (state) => {
@@ -102,16 +105,17 @@ export function createMcpOAuthManager(options: McpOAuthManagerOptions): McpOAuth
       record = {
         id,
         serverID: input.serverID,
+        ...(input.serverScope ? { serverScope: input.serverScope } : {}),
         serverUrl: input.serverUrl,
         provider,
         redirectUrl,
         callbackServer,
         expiresAt,
-        snapshot: { id, serverID: input.serverID, status: "starting", redirectUrl, expiresAt },
+        snapshot: { id, serverID: input.serverID, ...(input.serverScope ? { serverScope: input.serverScope } : {}), status: "starting", redirectUrl, expiresAt },
         timer,
       }
       attempts.set(id, record)
-      activeByServer.set(input.serverID, id)
+      activeByServer.set(oauthServerKey(input.serverID, input.serverScope), id)
       void begin(record)
       await Bun.sleep(0)
       return record.snapshot
@@ -146,7 +150,7 @@ export function createMcpOAuthManager(options: McpOAuthManagerOptions): McpOAuth
       if (result !== "AUTHORIZED") throw new McpError("needs_auth", "MCP OAuth 授权未完成")
       record.snapshot = { ...record.snapshot, status: "authorized" }
       await closeAttempt(record)
-      await options.onAuthorized?.(record.serverID)
+      await options.onAuthorized?.(record.serverID, record.serverScope)
       return record.snapshot
     },
     async cancel(attemptID) {
@@ -173,7 +177,7 @@ export function createMcpOAuthManager(options: McpOAuthManagerOptions): McpOAuth
       if (result === "AUTHORIZED") {
         record.snapshot = { ...record.snapshot, status: "authorized" }
         await closeAttempt(record)
-        await options.onAuthorized?.(record.serverID)
+        await options.onAuthorized?.(record.serverID, record.serverScope)
         return
       }
       if (record.snapshot.status === "starting") record.snapshot = { ...record.snapshot, status: "awaiting_user" }
@@ -198,7 +202,7 @@ export function createMcpOAuthManager(options: McpOAuthManagerOptions): McpOAuth
 
   async function closeAttempt(record: McpOAuthAttemptRecord): Promise<void> {
     clearTimeout(record.timer)
-    if (activeByServer.get(record.serverID) === record.id) activeByServer.delete(record.serverID)
+    if (activeByServer.get(oauthServerKey(record.serverID, record.serverScope)) === record.id) activeByServer.delete(oauthServerKey(record.serverID, record.serverScope))
     if (record.deferClose) return
     await record.callbackServer.stop(true)
   }
@@ -256,6 +260,7 @@ export function createMcpOAuthProvider(options: McpOAuthProviderOptions): OAuthC
       const current = await loadCredential()
       const next: McpOAuthCredential = {
         serverID: options.serverID,
+        ...(options.serverScope ? { serverScope: options.serverScope } : {}),
         accessToken: tokens.access_token,
         ...(tokens.refresh_token ? { refreshToken: tokens.refresh_token } : current?.refreshToken ? { refreshToken: current.refreshToken } : {}),
         ...(tokens.expires_in !== undefined ? { expiresAt: Date.now() + tokens.expires_in * 1000 } : current?.expiresAt ? { expiresAt: current.expiresAt } : {}),
@@ -288,7 +293,7 @@ export function createMcpOAuthProvider(options: McpOAuthProviderOptions): OAuthC
       if (scope === "all") {
         cached = undefined
         codeVerifier = undefined
-        await options.credentialStore.remove(options.serverID)
+        await options.credentialStore.remove(options.serverID, options.serverScope)
         return
       }
       if (scope === "verifier") {
@@ -300,14 +305,16 @@ export function createMcpOAuthProvider(options: McpOAuthProviderOptions): OAuthC
       if (scope === "tokens") {
         const next = clientOnlyCredential(current)
         if (next) await options.credentialStore.save(next)
-        else await options.credentialStore.remove(options.serverID)
+        else await options.credentialStore.remove(options.serverID, options.serverScope)
         cached = next
         return
       }
       if (scope === "client") {
-        const next = current.accessToken ? { serverID: current.serverID, accessToken: current.accessToken, ...(current.refreshToken ? { refreshToken: current.refreshToken } : {}) } : undefined
+        const next = current.accessToken
+          ? { serverID: current.serverID, ...(current.serverScope ? { serverScope: current.serverScope } : {}), accessToken: current.accessToken, ...(current.refreshToken ? { refreshToken: current.refreshToken } : {}) }
+          : undefined
         if (next) await options.credentialStore.save(next)
-        else await options.credentialStore.remove(options.serverID)
+        else await options.credentialStore.remove(options.serverID, options.serverScope)
         cached = next
       }
     },
@@ -315,7 +322,7 @@ export function createMcpOAuthProvider(options: McpOAuthProviderOptions): OAuthC
 
   async function loadCredential(): Promise<McpOAuthCredential | undefined> {
     if (cached) return cached
-    cached = await options.credentialStore.get(options.serverID)
+    cached = await options.credentialStore.get(options.serverID, options.serverScope)
     return cached
   }
 
@@ -323,6 +330,7 @@ export function createMcpOAuthProvider(options: McpOAuthProviderOptions): OAuthC
     const current = await loadCredential()
     const next: McpOAuthCredential = {
       serverID: options.serverID,
+      ...(options.serverScope ? { serverScope: options.serverScope } : {}),
       ...(current?.accessToken ? { accessToken: current.accessToken } : {}),
       ...(current?.refreshToken ? { refreshToken: current.refreshToken } : {}),
       ...(current?.expiresAt ? { expiresAt: current.expiresAt } : {}),
@@ -365,6 +373,7 @@ function clientOnlyCredential(credential: McpOAuthCredential): McpOAuthCredentia
   if (!credential.clientId) return undefined
   return {
     serverID: credential.serverID,
+    ...(credential.serverScope ? { serverScope: credential.serverScope } : {}),
     clientId: credential.clientId,
     ...(credential.clientSecret ? { clientSecret: credential.clientSecret } : {}),
     ...(credential.issuer ? { issuer: credential.issuer } : {}),
@@ -373,4 +382,9 @@ function clientOnlyCredential(credential: McpOAuthCredential): McpOAuthCredentia
 
 function normalizeUrl(value: string | URL): URL {
   return new URL(value.toString())
+}
+
+function oauthServerKey(serverID: string, serverScope?: McpServerScope): string {
+  const scope = normalizeMcpServerScope(serverScope)
+  return JSON.stringify([scope.kind, scope.kind === "session" ? scope.sessionID : "", serverID])
 }

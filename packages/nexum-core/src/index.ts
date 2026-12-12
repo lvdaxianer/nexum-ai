@@ -2674,7 +2674,7 @@ export type {
   McpTool,
   McpToolCall,
 } from "./mcp.js"
-export { isUnsafeMcpHostname, normalizeMcpServerConfig, validateMcpServerConfig } from "./mcp.js"
+export { isUnsafeMcpHostname, normalizeMcpServerConfig, normalizeMcpServerScope, validateMcpServerConfig } from "./mcp.js"
 export { createNexumRuntime, NexumRuntimeError } from "./runtime.js"
 export type {
   NexumCapability,

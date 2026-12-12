@@ -61,6 +61,35 @@ test("debounces MCP catalog changes into a refreshed definition set", async () =
   expect(registry.names).not.toContain("mcp__remote__search")
 })
 
+test("drops MCP tool bindings when a scoped server is removed", async () => {
+  let notify: (() => void) | undefined
+  let servers = [
+    { id: "global", name: "Global", status: "connected" as const },
+    { id: "session", name: "Session", scope: { kind: "session" as const, sessionID: "session-a" }, status: "connected" as const },
+  ]
+  const mcp: McpPort = {
+    async listServers() { return servers },
+    async listTools(serverID) { return [{ name: `${serverID}-search` }] },
+    async listResources() { return [] },
+    async listPrompts() { return [] },
+    async callTool() { return { ok: true, output: "ok" } },
+    subscribeToolsChanged(listener) {
+      notify = () => listener("session", { kind: "session", sessionID: "session-a" })
+      return () => {}
+    },
+  }
+  const registry = createNexumToolRegistry({ sessions: createNexumSessionService(), mcp })
+  await registry.ready
+  expect(registry.names).toContain("mcp__session__session-search")
+
+  servers = servers.filter((server) => server.id !== "session")
+  notify?.()
+  await Bun.sleep(100)
+
+  expect(registry.names).not.toContain("mcp__session__session-search")
+  expect(registry.names).toContain("mcp__global__global-search")
+})
+
 test("adds local JS functions to the same model tool catalog and executes them", async () => {
   const sessions = createNexumSessionService()
   const session = await sessions.create({ directory: process.cwd() })

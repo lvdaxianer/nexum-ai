@@ -720,6 +720,78 @@ test("cancels MCP configuration restoration when the runtime closes first", asyn
   expect(await runtime.mcp?.listServers()).toEqual([])
 })
 
+test("persists global MCP registrations and cleans session registrations on delete", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-scoped-mcp-"))
+  directories.push(directory)
+  const configs = createInMemoryMcpServerConfigStore()
+  let closed = 0
+  const transports: string[] = []
+  const connector = {
+    async connect(config: { readonly transport?: string }) {
+      transports.push(config.transport ?? "http")
+      return { ...createConnection(), close: async () => { closed += 1 } }
+    },
+  }
+  const options = {
+    dataDirectory: join(directory, ".nexum"),
+    mcpConfigStore: configs,
+    mcpConnector: connector,
+  }
+  const first = createLocalRuntime(options)
+  await first.mcpReady
+  const session = await first.sessions.create({ directory })
+  if (!first.mcp || !first.mcpRuntime) throw new Error("Scoped MCP Runtime 未初始化")
+
+  await first.mcpRuntime.registerGlobal({ id: "global", name: "Global MCP", url: "https://global.example.test/mcp" })
+  await first.mcpRuntime.registerSession(session.sessionID, {
+    id: "session", name: "Session MCP", transport: "stdio", command: "bun", args: ["session-server.ts"],
+  })
+  await Bun.sleep(0)
+
+  await expect(configs.list()).resolves.toMatchObject([{ id: "global", name: "Global MCP" }])
+  await expect(first.mcp.listServers({ sessionID: session.sessionID })).resolves.toHaveLength(2)
+  expect(transports).toEqual(["http", "stdio"])
+  await first.sessions.delete(session.sessionID)
+  await expect(first.mcp.listServers()).resolves.toMatchObject([{ id: "global" }])
+  expect(closed).toBe(1)
+  await first.close()
+
+  const second = createLocalRuntime(options)
+  await second.mcpReady
+  await expect(second.mcp?.listServers()).resolves.toMatchObject([{ id: "global" }])
+  await second.close()
+})
+
+test("cancels Session MCP retries when the Session is deleted", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-session-mcp-retry-"))
+  directories.push(directory)
+  let calls = 0
+  const runtime = createLocalRuntime({
+    dataDirectory: join(directory, ".nexum"),
+    mcpConfigStore: createInMemoryMcpServerConfigStore(),
+    mcpConnector: {
+      async connect() {
+        calls += 1
+        throw new Error("temporary network failure")
+      },
+    },
+  })
+  await runtime.mcpReady
+  const session = await runtime.sessions.create({ directory })
+  if (!runtime.mcpRuntime) throw new Error("Session MCP Runtime 未初始化")
+
+  await runtime.mcpRuntime.registerSession(session.sessionID, {
+    id: "flaky-session", name: "Flaky Session MCP", url: "https://session.example.test/mcp",
+  })
+  await Bun.sleep(20)
+  await runtime.sessions.delete(session.sessionID)
+  await Bun.sleep(400)
+
+  expect(calls).toBe(1)
+  await expect(runtime.mcp?.listServers()).resolves.toEqual([])
+  await runtime.close()
+})
+
 test("persists Skill registrations in the local runtime data directory", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-local-skill-"))
   directories.push(directory)
