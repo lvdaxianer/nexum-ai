@@ -1,0 +1,118 @@
+# MCP Runtime Registration
+
+## Purpose
+
+Define the unified Runtime registration model for remote HTTP and local stdio MCP
+servers, including Global and Session scope, lifecycle, safe snapshots, and
+scoped identity.
+
+## Requirements
+
+### Requirement: Runtime SHALL register both remote and local MCP servers
+
+Runtime SHALL accept remote HTTP MCP configurations and local stdio MCP configurations
+through the same registration capability, while selecting the transport-specific
+connector from the configuration.
+
+#### Scenario: Register a remote HTTP MCP server
+
+- **WHEN** a caller registers a valid MCP server with an HTTP URL
+- **THEN** Runtime stores the safe configuration and starts the remote HTTP connection
+- **AND** the server appears in the MCP status snapshot
+
+#### Scenario: Register a local stdio MCP server
+
+- **WHEN** a caller registers a valid MCP server with a command and argument list
+- **THEN** Runtime starts the local stdio connection on the Runtime host
+- **AND** the server appears in the same MCP status snapshot as remote servers
+
+### Requirement: MCP registration SHALL support Global and Session scopes
+
+Runtime SHALL support a Global scope visible to all Sessions and a Session scope visible
+only to the specified Session. A registration without an explicit scope SHALL use Global.
+
+#### Scenario: Global registration is visible to all Sessions
+
+- **WHEN** a caller registers an MCP server with Global scope
+- **THEN** every Session can resolve Tools from that connected server
+- **AND** the registration can be restored from Runtime persistence
+
+#### Scenario: Session registration is isolated
+
+- **WHEN** a caller registers an MCP server with Session scope for Session A
+- **THEN** Session A can resolve its MCP Tools
+- **AND** Session B cannot see or execute those MCP Tools
+
+### Requirement: Session-scoped MCP registrations SHALL follow Session cleanup
+
+Runtime SHALL disconnect and remove Session-scoped MCP registrations when their owning
+Session is closed, and SHALL NOT persist executable connections or credentials as Session
+registration metadata.
+
+#### Scenario: Closing a Session releases its MCP connection
+
+- **WHEN** the owner closes a Session containing a Session-scoped MCP registration
+- **THEN** Runtime closes the transport and removes the registration from the active catalog
+- **AND** a later Session cannot resolve the released MCP Tool
+
+#### Scenario: Runtime restart does not restore a transient Session registration
+
+- **WHEN** Runtime restarts after a Session-scoped MCP registration was created without durable Session state
+- **THEN** the registration is absent from the restored Global MCP list
+
+### Requirement: MCP status snapshots SHALL expose unified safe state
+
+Runtime SHALL expose the same status vocabulary for HTTP and stdio MCP servers, including
+scope, transport, connection state, retry information and safe error summaries.
+
+#### Scenario: Snapshot distinguishes transport and scope
+
+- **WHEN** Runtime lists one Global HTTP server and one Session stdio server
+- **THEN** the snapshot identifies each server's transport and scope
+- **AND** the snapshot does not include command environment secrets or authorization credentials
+
+#### Scenario: Snapshot reports connection progress
+
+- **WHEN** an MCP connection is pending, retrying, connected, awaiting authorization or failed
+- **THEN** the snapshot reports the corresponding state and any safe retry or error details
+
+### Requirement: MCP registration SHALL be idempotent by scoped identity
+
+Runtime SHALL treat a repeated registration with the same scope, server ID and equivalent
+configuration as idempotent, and SHALL reject a conflicting configuration instead of
+silently replacing the active registration.
+
+#### Scenario: Repeated Global registration is idempotent
+
+- **WHEN** the same Global server ID is registered with an equivalent normalized configuration
+- **THEN** Runtime keeps one registration and returns its current lifecycle state
+
+#### Scenario: Global and Session registrations do not collide
+
+- **WHEN** the same server ID is registered once globally and once for a Session
+- **THEN** Runtime treats them as distinct scoped registrations
+- **AND** each registration has its own visibility and lifecycle
+
+#### Scenario: Conflicting registration is rejected
+
+- **WHEN** an existing scoped server ID is registered with a different normalized configuration
+- **THEN** Runtime returns a stable conflict error
+- **AND** the existing registration remains unchanged
+
+### Requirement: MCP public views SHALL never expose credentials
+
+Runtime SHALL reject credential-shaped values in public MCP configuration and SHALL omit
+OAuth tokens, Authorization headers, cookies, secrets, API keys and credential contents
+from status snapshots, events, directory listings and ordinary logs.
+
+#### Scenario: Credential-shaped HTTP configuration is rejected
+
+- **WHEN** a caller attempts to register an HTTP MCP configuration containing an Authorization header or credential-shaped value
+- **THEN** Runtime rejects the registration with a stable validation error
+- **AND** the rejected secret value is absent from the error response
+
+#### Scenario: OAuth state remains in the credential store
+
+- **WHEN** an OAuth-enabled MCP connection obtains an access or refresh token
+- **THEN** Runtime stores it only in the credential store
+- **AND** MCP list, status and tool responses do not contain the token
