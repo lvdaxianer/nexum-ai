@@ -7,6 +7,27 @@ connects it when needed, discovers tools/resources/prompts, and forwards calls
 through the Runtime. The UI should show the current status and authorization
 state rather than managing a raw JSON-RPC connection.
 
+## Unified registration model
+
+Registration has two independent dimensions:
+
+- **Transport**: HTTP is a remote MCP server. Stdio is a local MCP server whose
+  child process is started and owned by the Runtime. Both transports use the
+  same Runtime Registry, status, retry, discovery, permission, and cleanup
+  paths.
+- **Scope**: Global is visible to every Session and persists in the Runtime
+  configuration. Session is visible only to one Session and is removed when
+  that Session closes. The identity is `scope + serverID`, so the same `id` may
+  exist once globally and once in a Session.
+
+CLI, Client, and Web are adapters over the Runtime: CLI registers and diagnoses,
+Client calls the HTTP API, and Web renders the snapshot. None of them owns an
+MCP transport or a second connection state machine. MCP Server counts are kept
+separate from MCP Tool counts and local Function Calling tools. A tool returned
+by an MCP server's `tools/list` is an MCP Tool and is called through
+`tools/call`; a function declared directly by the application is a local Tool,
+even though both can be exposed to a model as Function Calling definitions.
+
 ## Lifecycle
 
 1. Register an HTTP or stdio configuration.

@@ -35,9 +35,9 @@
 
 ## 6. 文档、端到端验证与交付
 
-- [ ] 6.1 更新 `docs/zh-CN/capabilities/mcp.md`、`docs/capabilities/mcp.md` 和 `packages/nexum-test/README.md`，说明 MCP 与 Function Calling 的区别、远程/本地 transport、Global/Session Scope、CLI/Client/Runtime 统一入口和凭据边界；运行 `bun run verify:docs`。
-- [ ] 6.2 在测试 Runtime 中同时注册 HTTP Global、stdio Global 和 Session MCP，验证 CLI/Client/Web 读取同一快照、Session 隔离、Tool Catalog 和 Session 关闭清理；运行相关包测试和一条真实 HTTP API 集成测试。
-- [ ] 6.3 运行 `bun run check`、`bun run typecheck:tsc`、所有受影响包测试和 OpenSpec 严格校验，完成代码审查、计划一致性审计、敏感信息检查后再标记任务完成并提交。
+- [x] 6.1 更新 `docs/zh-CN/capabilities/mcp.md`、`docs/capabilities/mcp.md` 和 `packages/nexum-test/README.md`，说明 MCP 与 Function Calling 的区别、远程/本地 transport、Global/Session Scope、CLI/Client/Runtime 统一入口和凭据边界；运行 `bun run verify:docs`。
+- [x] 6.2 在测试 Runtime 中同时注册 HTTP Global、stdio Global 和 Session MCP，验证 CLI/Client/Web 读取同一快照、Session 隔离、Tool Catalog 和 Session 关闭清理；运行相关包测试和一条真实 HTTP API 集成测试。
+- [x] 6.3 运行 `bun run check`、`bun run typecheck:tsc`、所有受影响包测试和 OpenSpec 严格校验，完成代码审查、计划一致性审计、敏感信息检查后再标记任务完成并提交。
 
 ## Workflow follow-up
 
