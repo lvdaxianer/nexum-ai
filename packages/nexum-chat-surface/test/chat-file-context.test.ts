@@ -35,3 +35,13 @@ test("文本附件转为 Prompt 上下文，图片附件保持为独立多模态
     attachments: [{ name: "diagram.png", mime: "image/png", base64: "AQID" }],
   })
 })
+
+test("composer wires image paste into the existing attachment path without preventing text paste", async () => {
+  const source = await Bun.file(`${import.meta.dir}/../src/chat-surface.tsx`).text()
+
+  expect(source).toContain("onPaste={(event) => void handleComposerPaste(event)}")
+  expect(source).toContain("createClipboardImageFile(Array.from(event.clipboardData?.items ?? []))")
+  expect(source).toContain("if (!props.sessionID || busy() || fileBusy() || inputLocked() || props.composerDisabledHint) return")
+  expect(source).toContain("setAttachmentFile(file)")
+  expect(source).toContain('setFileError(messageFrom(error, copy("attachmentReadFailed")))')
+})

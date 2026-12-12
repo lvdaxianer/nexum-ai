@@ -23,7 +23,7 @@ import type {
 } from "./index"
 import { Marked } from "marked"
 import DOMPurify from "dompurify"
-import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, parseAttachmentFile, validateAttachmentFile } from "./attachment-context"
+import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, createClipboardImageFile, parseAttachmentFile, validateAttachmentFile } from "./attachment-context"
 import type { AttachmentContext } from "./attachment-context"
 import { createEventConnectionCoordinator } from "./chat-event-recovery"
 import { chatSurfaceText, normalizeChatSurfaceLocale, type ChatSurfaceCopyKey } from "./i18n"
@@ -1666,6 +1666,19 @@ export function ChatSurface(props: ChatSurfaceProps) {
     await parseSelectedFile(file)
   }
 
+  /**
+   * 处理 composer 的剪贴板图片，并保留普通文字粘贴的浏览器行为。
+   *
+   * @param event - composer 的剪贴板事件
+   * @author lvdaxianer@yeah.net
+   * @date 2026-12-12
+   */
+  function handleComposerPaste(event: ClipboardEvent) {
+    if (!props.sessionID || busy() || fileBusy() || inputLocked() || props.composerDisabledHint) return
+    const file = createClipboardImageFile(Array.from(event.clipboardData?.items ?? []))
+    if (file) void parseSelectedFile(file)
+  }
+
   async function parseSelectedFile(file: File) {
     setAttachmentFile(file)
     setFileError("")
@@ -2193,7 +2206,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
                 </div>
               </Show>
             </div>
-            <textarea aria-label={copy("codingPrompt")} ref={(element) => { composerTextarea = element; resizeComposerToContent(element) }} rows={3} value={prompt()} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setActiveSuggestion(0); setSuggestionsDismissed(false); setPrompt(nextValue) }} onKeyDown={(event) => {
+            <textarea aria-label={copy("codingPrompt")} ref={(element) => { composerTextarea = element; resizeComposerToContent(element) }} rows={3} value={prompt()} onPaste={(event) => void handleComposerPaste(event)} onInput={(event) => { const nextValue = event.currentTarget.value; const nextReferences = rebaseSkillReferences(prompt(), nextValue, selectedSkillReferences()); setSelectedSkillReferences(nextReferences); setActiveSkillIDs(nextReferences.map((skill) => skill.id)); setActiveSuggestion(0); setSuggestionsDismissed(false); setPrompt(nextValue) }} onKeyDown={(event) => {
               const suggestions = skillSuggestions()
               if (suggestions.length > 0 && !event.isComposing) {
                 if (event.key === "ArrowDown") { event.preventDefault(); setActiveSuggestion((index) => (index + 1) % suggestions.length); return }

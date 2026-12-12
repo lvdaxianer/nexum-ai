@@ -4,6 +4,8 @@ const TEXT_EXTENSIONS = new Set([".md", ".txt"])
 const DOCUMENT_EXTENSIONS = new Set([".pdf", ".docx"])
 const TABLE_EXTENSIONS = new Set([".csv", ".xlsx"])
 const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"])
+const IMAGE_MIME_PREFIX = "image/"
+const PASTED_IMAGE_BASENAME = "pasted-image"
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp"
 
 export const ATTACHMENT_ACCEPT = ".md,.txt,.pdf,.docx,.csv,.xlsx,image/png,image/jpeg,image/gif,image/webp"
@@ -29,6 +31,31 @@ export type AttachmentContext =
       mime: ImageMime
       base64: string
     }
+
+type ClipboardImageItem = Pick<DataTransferItem, "kind" | "type" | "getAsFile">
+
+/**
+ * 从剪贴板条目创建可交给附件解析器的图片文件。
+ *
+ * @param items - 浏览器提供的剪贴板条目
+ * @returns 图片文件；没有图片条目时返回 undefined
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+export function createClipboardImageFile(items: readonly ClipboardImageItem[]) {
+  const item = items.find((candidate) => candidate.kind === "file" && candidate.type.toLowerCase().startsWith(IMAGE_MIME_PREFIX))
+  const type = item?.type.toLowerCase()
+  const mime = type ? supportedImageMime(type) : undefined
+  const source = item?.getAsFile()
+  if (!type || !source) return
+
+  const name = mime
+    ? source.name && mimeOf(source.name) === mime
+      ? source.name
+      : `pasted-image.${imageExtensionOf(mime)}`
+    : PASTED_IMAGE_BASENAME
+  return new File([source], name, { type, lastModified: source.lastModified })
+}
 
 export function validateAttachmentFile(file: Pick<File, "name" | "size">) {
   const extension = extensionOf(file.name)
@@ -133,6 +160,31 @@ function mimeOf(name: string) {
   if (extension === ".gif") return "image/gif"
   if (extension === ".webp") return "image/webp"
   return ""
+}
+
+/**
+ * 识别当前附件管线支持的图片 MIME 类型。
+ *
+ * @param value - 待识别的 MIME 类型
+ * @returns 支持的图片 MIME 类型，否则返回 undefined
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function supportedImageMime(value: string): ImageMime | undefined {
+  if (value === "image/png" || value === "image/jpeg" || value === "image/gif" || value === "image/webp") return value
+}
+
+/**
+ * 将图片 MIME 类型转换为附件文件扩展名。
+ *
+ * @param mime - 已确认支持的图片 MIME 类型
+ * @returns 用于附件文件名的扩展名
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function imageExtensionOf(mime: ImageMime) {
+  if (mime === "image/jpeg") return "jpg"
+  return mime.slice(IMAGE_MIME_PREFIX.length)
 }
 
 function bytesToBase64(bytes: Uint8Array) {

@@ -3,9 +3,40 @@ import { utils, write } from "xlsx"
 import {
   ATTACHMENT_ACCEPT,
   ATTACHMENT_LIMITS,
+  createClipboardImageFile,
   parseAttachmentFile,
   validateAttachmentFile,
 } from "../src/attachment-context.ts"
+
+test("creates a supported pasted image File with a MIME-derived name", async () => {
+  const source = new File([Uint8Array.of(1, 2, 3)], "", { type: "image/png" })
+  const result = createClipboardImageFile([{ kind: "file", type: "image/png", getAsFile: () => source }])
+
+  expect(result?.name).toBe("pasted-image.png")
+  expect(result?.type).toBe("image/png")
+  expect(new Uint8Array(await result!.arrayBuffer())).toEqual(Uint8Array.of(1, 2, 3))
+})
+
+test("ignores text-only clipboard items and keeps a valid image beside text", () => {
+  const textOnly = createClipboardImageFile([{ kind: "string", type: "text/plain", getAsFile: () => null }])
+  const source = new File([Uint8Array.of(4)], "clipboard.jpg", { type: "image/jpeg" })
+  const withText = createClipboardImageFile([
+    { kind: "string", type: "text/plain", getAsFile: () => null },
+    { kind: "file", type: "image/jpeg", getAsFile: () => source },
+  ])
+
+  expect(textOnly).toBeUndefined()
+  expect(withText?.name).toBe("clipboard.jpg")
+  expect(withText?.type).toBe("image/jpeg")
+})
+
+test("keeps unsupported pasted images visible to the existing attachment validator", async () => {
+  const source = new File([Uint8Array.of(5)], "clipboard.bmp", { type: "image/bmp" })
+  const result = createClipboardImageFile([{ kind: "file", type: "image/bmp", getAsFile: () => source }])
+
+  expect(result?.name).toBe("pasted-image")
+  await expect(parseAttachmentFile(result!)).rejects.toThrow("不支持的附件类型")
+})
 
 test("parses plain text into a text attachment context", async () => {
   const result = await parseAttachmentFile(new File(["标题\n正文"], "notes.txt", { type: "text/plain" }))
