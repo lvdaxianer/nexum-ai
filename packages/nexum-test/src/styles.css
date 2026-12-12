@@ -794,18 +794,36 @@ input[aria-invalid="true"]:focus {
   background: #fbfcfd;
 }
 
+.mcp-row-main,
 .mcp-row-head,
 .mcp-row-meta,
-.mcp-row-action {
+.mcp-row-side {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+
+.mcp-row-main {
+  justify-content: space-between;
+}
+
+.mcp-row-head {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.mcp-row-side {
+  flex: 0 0 auto;
+  gap: 6px;
 }
 
 .mcp-row-meta {
   justify-content: flex-start;
   gap: 6px;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
 .mcp-row-meta span {
@@ -814,6 +832,7 @@ input[aria-invalid="true"]:focus {
 }
 
 .mcp-row-head strong {
+  flex: 0 1 auto;
   overflow: hidden;
   color: #30465d;
   font-size: 12px;
@@ -822,8 +841,7 @@ input[aria-invalid="true"]:focus {
 }
 
 .mcp-status,
-.mcp-row-detail,
-.mcp-row-url {
+.mcp-row-detail {
   color: #74839a;
   font-size: 10px;
 }
@@ -872,12 +890,6 @@ input[aria-invalid="true"]:focus {
 .mcp-row-needs_auth .mcp-status {
   background: #eeeafd;
   color: #6655a8;
-}
-
-.mcp-row-url {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mcp-action-button {
@@ -2979,8 +2991,7 @@ footer {
 }
 
 :root[data-theme="dark"] .mcp-status,
-:root[data-theme="dark"] .mcp-row-detail,
-:root[data-theme="dark"] .mcp-row-url {
+:root[data-theme="dark"] .mcp-row-detail {
   color: var(--d-muted);
 }
 

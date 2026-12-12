@@ -2132,44 +2132,41 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                     <For each={mcpServers()}>
                       {(server) => (
                         <article class={`mcp-row mcp-row-${server.status}`}>
-                          <div class="mcp-row-head">
-                            <strong>{server.name}</strong>
-                            <span class="mcp-status">{mcpRuntimeUnavailable() ? "Runtime 不可用" : mcpStatusLabel(server.status)}</span>
+                          <div class="mcp-row-main">
+                            <div class="mcp-row-head">
+                              <strong title={server.url ?? server.name}>{server.name}</strong>
+                              <span class="mcp-row-meta">
+                                <span>{mcpScopeLabel(server)}</span>
+                                <span>{mcpTransportLabel(server)}</span>
+                                <Show when={!mcpRuntimeUnavailable() && server.status === "connected"}>
+                                  <span>工具 {mcpToolCounts()[mcpServerActionKey(server)] ?? "…"}</span>
+                                </Show>
+                              </span>
+                            </div>
+                            <div class="mcp-row-side">
+                              <Show when={!mcpRuntimeUnavailable() && server.status === "needs_auth"}>
+                                <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void authorizeMcp(server)}>
+                                  {mcpActionID() === mcpServerActionKey(server) ? "打开授权…" : "授权"}
+                                </button>
+                              </Show>
+                              <Show when={!mcpRuntimeUnavailable() && server.status === "failed"}>
+                                <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void retryMcp(server)}>
+                                  {mcpActionID() === mcpServerActionKey(server) ? "重试中…" : "重试"}
+                                </button>
+                              </Show>
+                              <span class="mcp-status">{mcpRuntimeUnavailable() ? "Runtime 不可用" : mcpStatusLabel(server.status)}</span>
+                              <Show when={!mcpRuntimeUnavailable()}>
+                                <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void toggleMcpDisabled(server)}>
+                                  {mcpActionID() === mcpServerActionKey(server) ? "处理中…" : server.status === "disabled" ? "启用" : "禁用"}
+                                </button>
+                              </Show>
+                            </div>
                           </div>
-                          <div class="mcp-row-meta">
-                            <span>{mcpScopeLabel(server)}</span>
-                            <span>{mcpTransportLabel(server)}</span>
-                              <Show when={!mcpRuntimeUnavailable() && server.status === "connected"}>
-                              <span>工具 {mcpToolCounts()[mcpServerActionKey(server)] ?? "…"}</span>
-                            </Show>
-                          </div>
-                          <Show when={server.url}>
-                            <small class="mcp-row-url" title={server.url}>{server.url}</small>
-                          </Show>
                           <Show when={!mcpRuntimeUnavailable() && server.status === "retrying"}>
                             <small class="mcp-row-detail">第 {server.retryAttempt ?? 0} 次重试，Runtime 将自动恢复</small>
                           </Show>
-                          <Show when={!mcpRuntimeUnavailable() && server.status === "failed"}>
-                            <div class="mcp-row-action">
-                              <Show when={server.error?.message}>
-                                <small class="mcp-row-detail">{server.error?.message}</small>
-                              </Show>
-                              <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void retryMcp(server)}>
-                                {mcpActionID() === mcpServerActionKey(server) ? "重试中…" : "重试"}
-                              </button>
-                            </div>
-                          </Show>
-                          <Show when={!mcpRuntimeUnavailable() && server.status === "needs_auth"}>
-                            <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => void authorizeMcp(server)}>
-                              {mcpActionID() === mcpServerActionKey(server) ? "打开授权…" : "授权"}
-                            </button>
-                          </Show>
-                          <Show when={!mcpRuntimeUnavailable()}>
-                            <div class="mcp-row-action">
-                              <button class="mcp-action-button" type="button" disabled={Boolean(mcpActionID())} onClick={() => toggleMcpDisabled(server)}>
-                                {mcpActionID() === mcpServerActionKey(server) ? "处理中…" : server.status === "disabled" ? "启用" : "禁用"}
-                              </button>
-                            </div>
+                          <Show when={!mcpRuntimeUnavailable() && server.status === "failed" && server.error?.message}>
+                            <small class="mcp-row-detail">{server.error?.message}</small>
                           </Show>
                         </article>
                       )}
