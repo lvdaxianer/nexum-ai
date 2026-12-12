@@ -43,3 +43,43 @@ test("exposes MCP lifecycle and catalog controls under the experimental client n
   expect(await requests[1]?.json()).toEqual({ id: "remote", name: "Remote", url: "https://mcp.example.test" })
   expect(await requests[8]?.json()).toEqual({ redirectUrl: "http://127.0.0.1/callback?code=one" })
 })
+
+test("serializes session MCP scope and local transport through the shared client namespace", async () => {
+  const requests: Request[] = []
+  const client = Nexum.make({
+    baseUrl: "http://nexum.test",
+    fetch: async (input, init) => {
+      const request = new Request(typeof input === "string" ? input : input.toString(), init)
+      requests.push(request)
+      return Response.json({ data: [], meta: { protocolVersion: "nexum.runtime.v1", traceId: "trace_scope" } })
+    },
+  })
+  const scope = { kind: "session" as const, sessionID: "session-a" }
+
+  await client.experimental.nexum.mcp.list({ scope })
+  await client.experimental.nexum.mcp.add({
+    id: "local",
+    name: "Local MCP",
+    transport: "stdio",
+    command: "bun",
+    args: ["server.ts"],
+    scope,
+  })
+  await client.experimental.nexum.mcp.connect({ id: "local", scope })
+  await client.experimental.nexum.mcp.remove({ id: "local", scope })
+
+  expect(requests.map((request) => [request.method, request.url])).toEqual([
+    ["GET", "http://nexum.test/api/experimental/nexum/mcp?sessionID=session-a"],
+    ["POST", "http://nexum.test/api/experimental/nexum/mcp"],
+    ["POST", "http://nexum.test/api/experimental/nexum/mcp/local/connect?sessionID=session-a"],
+    ["DELETE", "http://nexum.test/api/experimental/nexum/mcp/local?sessionID=session-a"],
+  ])
+  expect(await requests[1]?.json()).toEqual({
+    id: "local",
+    name: "Local MCP",
+    transport: "stdio",
+    command: "bun",
+    args: ["server.ts"],
+    scope,
+  })
+})

@@ -48,6 +48,7 @@ import {
   type NexumSessionSkill,
   type NexumSessionSkillDisableResult,
   type NexumMcpServer,
+  type NexumMcpServerScope,
   type NexumMcpServerInput,
   type NexumMcpTool,
   type NexumMcpResource,
@@ -130,6 +131,7 @@ export type {
   NexumSessionSkill,
   NexumSessionSkillDisableResult,
   NexumMcpServer,
+  NexumMcpServerScope,
   NexumMcpServerInput,
   NexumMcpTool,
   NexumMcpResource,
@@ -153,6 +155,7 @@ export type {
   NexumSubagentPermissionRequest,
   NexumSubagentPermissionDecision,
 } from "@nexum/protocol"
+export type { NexumMcpTransport, NexumMcpErrorSummary } from "@nexum/protocol"
 
 export type { NexumInteractionRecovery } from "@nexum/protocol"
 
@@ -528,23 +531,23 @@ export const Nexum = {
               }),
           },
           mcp: {
-            list: () => experimentalRequest<readonly NexumMcpServer[]>("/mcp"),
+            list: (input?: { readonly scope?: NexumMcpServerScope }) => experimentalRequest<readonly NexumMcpServer[]>(`/mcp${mcpScopeQuery(input?.scope)}`),
             add: (input: NexumMcpServerInput) =>
               experimentalRequest<NexumMcpServer>("/mcp", { method: "POST", body: JSON.stringify(input) }),
-            connect: (input: { readonly id: string }) =>
-              experimentalRequest<NexumMcpServer>(`/mcp/${encodeURIComponent(input.id)}/connect`, { method: "POST", body: "{}" }),
-            disconnect: (input: { readonly id: string }) =>
-              experimentalRequest<NexumMcpServer>(`/mcp/${encodeURIComponent(input.id)}/disconnect`, { method: "POST", body: "{}" }),
-            remove: (input: { readonly id: string }) =>
-              experimentalRequest<{ readonly id: string; readonly deleted: true }>(`/mcp/${encodeURIComponent(input.id)}`, { method: "DELETE" }),
-            tools: (input: { readonly id: string }) =>
-              experimentalRequest<readonly NexumMcpTool[]>(`/mcp/${encodeURIComponent(input.id)}/tools`),
-            resources: (input: { readonly id: string }) =>
-              experimentalRequest<readonly NexumMcpResource[]>(`/mcp/${encodeURIComponent(input.id)}/resources`),
-            prompts: (input: { readonly id: string }) =>
-              experimentalRequest<readonly NexumMcpPrompt[]>(`/mcp/${encodeURIComponent(input.id)}/prompts`),
+            connect: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<NexumMcpServer>(`/mcp/${encodeURIComponent(input.id)}/connect${mcpScopeQuery(input.scope)}`, { method: "POST", body: "{}" }),
+            disconnect: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<NexumMcpServer>(`/mcp/${encodeURIComponent(input.id)}/disconnect${mcpScopeQuery(input.scope)}`, { method: "POST", body: "{}" }),
+            remove: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<{ readonly id: string; readonly deleted: true }>(`/mcp/${encodeURIComponent(input.id)}${mcpScopeQuery(input.scope)}`, { method: "DELETE" }),
+            tools: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<readonly NexumMcpTool[]>(`/mcp/${encodeURIComponent(input.id)}/tools${mcpScopeQuery(input.scope)}`),
+            resources: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<readonly NexumMcpResource[]>(`/mcp/${encodeURIComponent(input.id)}/resources${mcpScopeQuery(input.scope)}`),
+            prompts: (input: { readonly id: string; readonly scope?: NexumMcpServerScope }) =>
+              experimentalRequest<readonly NexumMcpPrompt[]>(`/mcp/${encodeURIComponent(input.id)}/prompts${mcpScopeQuery(input.scope)}`),
             authorize: (input: NexumMcpOAuthStartInput) =>
-              experimentalRequest<NexumMcpOAuthAttempt>(`/mcp/${encodeURIComponent(input.id)}/oauth/authorize`, {
+              experimentalRequest<NexumMcpOAuthAttempt>(`/mcp/${encodeURIComponent(input.id)}/oauth/authorize${mcpScopeQuery(input.scope)}`, {
                 method: "POST",
                 body: JSON.stringify(input.url ? { url: input.url } : {}),
               }),
@@ -565,6 +568,12 @@ export const Nexum = {
       },
     }
   },
+}
+
+function mcpScopeQuery(scope?: NexumMcpServerScope): string {
+  if (!scope || scope.kind === "global") return ""
+  const query = new URLSearchParams({ sessionID: scope.sessionID })
+  return `?${query.toString()}`
 }
 
 function eventStreamUrl(baseUrl: string, sessionID: string, afterSequence: number | undefined): URL {

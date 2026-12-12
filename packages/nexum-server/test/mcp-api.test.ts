@@ -144,6 +144,55 @@ test("registers a local stdio MCP server through the experimental API", async ()
   expect(body.data.url).toBeUndefined()
 })
 
+test("keeps global and session MCP registrations in one scoped runtime registry", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-server-mcp-scope-"))
+  directories.push(directory)
+  const configs = createInMemoryMcpServerConfigStore()
+  const runtime = createLocalRuntime({
+    dataDirectory: join(directory, ".nexum"),
+    mcpConfigStore: configs,
+    mcpConnector: { connect: async () => createConnection() },
+  })
+  const server = await startNexumServer({ port: 0, runtime })
+  servers.push(server)
+
+  const globalResponse = await fetch(new URL("/api/experimental/nexum/mcp", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "shared", name: "Global MCP", url: "https://global.example.test/mcp", disabled: true }),
+  })
+  const sessionResponse = await fetch(new URL("/api/experimental/nexum/mcp", server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id: "shared",
+      name: "Session MCP",
+      transport: "stdio",
+      command: "bun",
+      args: ["session-server.ts"],
+      disabled: true,
+      scope: { kind: "session", sessionID: "session-a" },
+    }),
+  })
+  const globalListResponse = await fetch(new URL("/api/experimental/nexum/mcp?sessionID=session-b", server.url))
+  const sessionListResponse = await fetch(new URL("/api/experimental/nexum/mcp?sessionID=session-a", server.url))
+  const removeSessionResponse = await fetch(new URL("/api/experimental/nexum/mcp/shared?sessionID=session-a", server.url), { method: "DELETE" })
+  const remainingSessionListResponse = await fetch(new URL("/api/experimental/nexum/mcp?sessionID=session-a", server.url))
+
+  expect(globalResponse.status).toBe(200)
+  expect(sessionResponse.status).toBe(200)
+  expect(await globalListResponse.json()).toMatchObject({ data: [{ id: "shared", scope: { kind: "global" } }] })
+  expect(await sessionListResponse.json()).toMatchObject({
+    data: [
+      { id: "shared", scope: { kind: "global" } },
+      { id: "shared", scope: { kind: "session", sessionID: "session-a" } },
+    ],
+  })
+  expect(removeSessionResponse.status).toBe(200)
+  expect(await remainingSessionListResponse.json()).toMatchObject({ data: [{ id: "shared", scope: { kind: "global" } }] })
+  await expect(configs.get("shared")).resolves.toMatchObject({ scope: { kind: "global" } })
+})
+
 test("rejects malformed local stdio MCP registrations", async () => {
   const mcp = createMcpRegistry({ autoConnect: false, connector: { connect: async () => createConnection() } })
   const server = await startNexumServer({ port: 0, mcp })

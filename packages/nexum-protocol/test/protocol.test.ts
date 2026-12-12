@@ -44,6 +44,7 @@ import type {
   NexumRunSettledEventData,
   NexumSessionNameUpdatedEventData,
   NexumMcpServer,
+  NexumMcpServerInput,
   NexumPlugin,
   NexumPluginActivationResult,
   NexumPluginLifecycleEventData,
@@ -405,6 +406,36 @@ test("types MCP retry snapshots without exposing connection credentials", () => 
   expect(server.status).toBe("retrying")
   expect(server.retryAttempt).toBe(1)
   expect(JSON.stringify(server)).not.toContain("token")
+})
+
+test("types HTTP and stdio MCP registrations with global and session scopes", () => {
+  const remote: NexumMcpServerInput = {
+    id: "remote",
+    name: "Remote MCP",
+    url: "https://mcp.example.test/server",
+    scope: { kind: "session", sessionID: "session-a" },
+  }
+  const local: NexumMcpServerInput = {
+    id: "local",
+    name: "Local MCP",
+    transport: "stdio",
+    command: "bun",
+    args: ["server.ts"],
+    scope: { kind: "global" },
+    env: { MCP_MODE: "test" },
+  }
+  const snapshot: NexumMcpServer = {
+    id: "local",
+    name: "Local MCP",
+    transport: "stdio",
+    scope: { kind: "global" },
+    status: "pending",
+  }
+
+  expect(remote.scope?.kind).toBe("session")
+  expect(local.transport).toBe("stdio")
+  expect(snapshot.scope).toEqual({ kind: "global" })
+  expect(JSON.stringify(snapshot)).not.toContain("MCP_MODE")
 })
 
 test("types safe Plugin control snapshots and lifecycle events", () => {
