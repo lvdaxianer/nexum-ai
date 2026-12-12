@@ -34,3 +34,18 @@ NEXUM_AI_USE=sk-... bun run dev
 - `web_fetch` 使用本地安全 HTTP Provider，不会把 DeepSeek API Key 发送给网页。
 
 凭据不会写入 Session 持久化数据或 Web metadata。未设置或为空时，两个 Web Tool 都不会注册。
+
+## Test MCP fixture
+
+Test Workbench 默认注入一个本地 `test-mcp`，通过真实 stdio MCP 进程提供确定性 Tools、Resources 和 Prompts。工具返回会根据参数变化：`search_documents` 支持关键词、分类、分页和全文，`create_test_record` 会影响后续搜索，`calculate_metrics` 接受项目、日期范围和分组方式；资源包含目录、周报和 `test://records/{id}`，Prompt 会展开传入的文档、问题或项目参数。
+
+需要测试异常路径时设置场景变量：
+
+```bash
+NEXUM_TEST_MCP_SCENARIO=slow bun run dev
+NEXUM_TEST_MCP_SCENARIO=flaky bun run dev
+NEXUM_TEST_MCP_SCENARIO=error bun run dev
+NEXUM_TEST_MCP_SCENARIO=needs-auth bun run dev
+```
+
+支持的场景是 `normal`、`slow`、`flaky`、`error` 和 `needs-auth`；未识别的值安全回退为 `normal`。测试代码可使用 `createTestMcpFixture()` 注入进程内 Connector，或使用 `startTestMcpStdio()`、`startTestMcpHttp()` 验证真实协议。HTTP fixture 只监听本机随机端口，所有真实传输都必须在测试结束时调用返回的 `close()`；stdio 客户端关闭后会回收子进程。
