@@ -49,6 +49,7 @@ test("normalizes local stdio server definitions without accepting remote fields"
   })).toMatchObject({
     id: "local",
     transport: "stdio",
+    scope: { kind: "global" },
     command: "bun",
     args: ["run", "server.ts"],
     cwd: "/workspace/tools",
@@ -71,6 +72,72 @@ test("normalizes local stdio server definitions without accepting remote fields"
     args: ["server.ts"],
     env: { API_TOKEN: "secret" },
   })).toThrow("不得持久化凭据环境变量")
+})
+
+test("isolates same-id MCP registrations by global and session scope", async () => {
+  const calls: string[] = []
+  const changes: string[] = []
+  const registry = createMcpRegistry({
+    connector: {
+      connect: async (input) => {
+        calls.push(`${input.id}:${input.scope?.kind ?? "global"}`)
+        return connection()
+      },
+    },
+    autoConnect: false,
+  })
+  const unsubscribe = registry.subscribeToolsChanged((serverID, scope) => changes.push(`${serverID}:${scope?.kind ?? "global"}`))
+  const global = await registry.register({ ...config, id: "shared" })
+  const session = await registry.register({ ...config, id: "shared", scope: { kind: "session", sessionID: "session-a" } })
+
+  expect(global.scope).toEqual({ kind: "global" })
+  expect(session.scope).toEqual({ kind: "session", sessionID: "session-a" })
+  expect((await registry.listServers()).map((server) => server.scope)).toEqual([
+    { kind: "global" },
+    { kind: "session", sessionID: "session-a" },
+  ])
+  expect((await registry.listServers({ sessionID: "session-a" })).length).toBe(2)
+  expect((await registry.listServers({ sessionID: "session-b" })).map((server) => server.scope)).toEqual([{ kind: "global" }])
+
+  await registry.connect("shared")
+  await registry.connect("shared", { kind: "session", sessionID: "session-a" })
+  await expect(registry.callTool({
+    serverID: "shared",
+    scope: { kind: "session", sessionID: "session-a" },
+    toolName: "search",
+    input: {},
+    sessionID: "session-b",
+  })).rejects.toMatchObject({ code: "server_not_visible" })
+  expect(calls).toEqual(["shared:global", "shared:session"])
+  expect(changes).toEqual(["shared:global", "shared:session"])
+  unsubscribe()
+  await registry.close()
+})
+
+test("rejects malformed MCP registration scopes with a stable error", () => {
+  expect(() => normalizeMcpServerConfig({ ...config, scope: { kind: "unknown" } as never })).toThrow("MCP Session Scope")
+  expect(() => normalizeMcpServerConfig({ ...config, scope: { kind: "session", sessionID: "" } })).toThrow("MCP Session Scope")
+})
+
+test("keeps transport configuration and credentials out of MCP snapshots", async () => {
+  const registry = createMcpRegistry({ connector: { connect: async () => connection() }, autoConnect: false })
+  await registry.register({
+    ...config,
+    headers: { "X-Workspace": "demo" },
+  })
+  const local = await registry.register({
+    id: "local",
+    name: "Local MCP",
+    transport: "stdio",
+    command: "bun",
+    args: ["server.ts"],
+    env: { MODE: "test" },
+  })
+
+  expect(await registry.get(config.id)).not.toHaveProperty("headers")
+  expect(local).not.toHaveProperty("env")
+  expect(local).not.toHaveProperty("MODE")
+  await registry.close()
 })
 
 test("rejects MCP URLs that can target local resources or carry hidden state", async () => {

@@ -2667,6 +2667,8 @@ export type {
   McpServer,
   McpServerConfig,
   McpServerConfigStore,
+  McpServerListInput,
+  McpServerScope,
   McpServerStatus,
   McpStdioServerConfig,
   McpTool,
