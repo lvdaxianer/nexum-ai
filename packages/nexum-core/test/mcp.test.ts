@@ -35,7 +35,22 @@ test("registers remote servers and rejects invalid or duplicate definitions", as
   await expect(registry.register({ ...config, id: "other", name: "", url: "file:///tmp/mcp" })).rejects.toMatchObject({
     code: "invalid_config",
   })
-  await expect(registry.register(config)).rejects.toMatchObject({ code: "server_exists" })
+  await expect(registry.register(config)).resolves.toMatchObject({ id: "remote", status: "pending" })
+})
+
+test("deduplicates equivalent MCP identities and rejects conflicting configuration", async () => {
+  const registry = createMcpRegistry({ connector: { connect: async () => connection() }, autoConnect: false })
+  await registry.register({ ...config, id: "context7", name: "Context 7" })
+  await expect(registry.register({ ...config, id: "context-7", name: "context7" })).resolves.toMatchObject({
+    id: "context7",
+    name: "Context 7",
+    status: "pending",
+  })
+  await expect(registry.listServers()).resolves.toHaveLength(1)
+  await expect(registry.register({ ...config, id: "context7", name: "context7", url: "https://other.example.test/mcp" })).rejects.toMatchObject({
+    code: "server_exists",
+  })
+  await registry.close()
 })
 
 test("normalizes local stdio server definitions without accepting remote fields", () => {

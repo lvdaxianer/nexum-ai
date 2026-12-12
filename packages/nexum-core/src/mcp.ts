@@ -222,7 +222,14 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
     async register(config: McpServerConfig): Promise<McpServer> {
       assertOpen()
       const normalized = normalizeMcpServerConfig(config)
-      if (entries.has(entryKey(normalized.id, normalized.scope!))) throw new McpError("server_exists", `MCP Server 已存在: ${normalized.id}`)
+      const key = entryKey(normalized.id, normalized.scope!)
+      const existing = entries.get(key)
+      if (existing) {
+        if (!areEquivalentMcpServerConfigs(existing.config, normalized)) {
+          throw new McpError("server_exists", `MCP Server 配置冲突: ${normalized.id}`)
+        }
+        return existing.server
+      }
       const entry: McpEntry = {
         config: normalized,
         server: snapshot(normalized, normalized.disabled ? "disabled" : "pending"),
@@ -475,6 +482,20 @@ export function normalizeMcpServerConfig(config: McpServerConfig): McpServerConf
 }
 
 /**
+ * 规范化 MCP Server 的稳定身份。
+ *
+ * @param value - 用户输入的 Server ID 或名称
+ * @returns 去除展示差异后的身份值
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+export function canonicalizeMcpServerIdentity(value: string): string {
+  const identity = value.trim().toLocaleLowerCase().replace(/[\s._/-]+/g, "")
+  if (!identity) throw new McpError("invalid_config", "MCP Server identity 不能为空")
+  return identity
+}
+
+/**
  * 规范化远程 HTTP MCP Server 配置。
  *
  * @param config - 待规范化的远程 MCP 配置
@@ -529,6 +550,38 @@ function normalizeStdioServerConfig(config: McpStdioServerConfig): McpStdioServe
   }
 }
 
+function areEquivalentMcpServerConfigs(left: McpServerConfig, right: McpServerConfig): boolean {
+  return mcpServerConfigFingerprint(left) === mcpServerConfigFingerprint(right)
+}
+
+function mcpServerConfigFingerprint(config: McpServerConfig): string {
+  return JSON.stringify({
+    id: canonicalizeMcpServerIdentity(config.id),
+    name: canonicalizeMcpServerIdentity(config.name),
+    scope: config.scope,
+    disabled: config.disabled ?? false,
+    timeoutMs: config.timeoutMs,
+    transport: config.transport ?? "http",
+    ...(config.transport === "stdio"
+      ? {
+          command: config.command,
+          args: config.args,
+          cwd: config.cwd,
+          env: sortMcpStringRecord(config.env),
+        }
+      : {
+          url: config.url,
+          headers: sortMcpStringRecord(config.headers),
+          protocol: config.protocol,
+        }),
+  })
+}
+
+function sortMcpStringRecord(record?: Readonly<Record<string, string>>): Readonly<Record<string, string>> | undefined {
+  if (!record) return undefined
+  return Object.fromEntries(Object.entries(record).sort(([left], [right]) => left.localeCompare(right)))
+}
+
 /**
  * 规范化 MCP Server 的注册范围。
  *
@@ -555,7 +608,7 @@ export function normalizeMcpServerScope(scope?: McpServerScope): McpServerScope 
  * @date 2026-12-12
  */
 function entryKey(serverID: string, scope: McpServerScope): string {
-  return `${scopeKey(scope)}:${serverID}`
+  return `${scopeKey(scope)}:${canonicalizeMcpServerIdentity(serverID)}`
 }
 
 /**

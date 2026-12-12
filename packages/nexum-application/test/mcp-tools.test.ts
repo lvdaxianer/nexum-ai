@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
-import { createNexumToolRegistry } from "../src/index.ts"
+import { createNexumMcpProviderResolver, createNexumToolRegistry, type NexumMcpRuntime } from "../src/index.ts"
 import { createNexumLocalFunctionRegistry } from "../src/local-functions.ts"
-import { type McpPort, type McpServer } from "@nexum/core"
+import { type McpPort, type McpServer, type McpServerConfig, type McpServerScope } from "@nexum/core"
 import { createNexumSessionService } from "../../nexum-core/test/test-ports.ts"
 import { normalizeNexumToolRequest } from "@nexum/core"
 
@@ -194,3 +194,78 @@ test("keeps local Function sources separate from MCP server sources", async () =
   expect(sources.get("local__local_tools__echo")).toEqual({ kind: "local_function", providerID: "local-tools" })
   expect([...sources.values()].filter((source) => source.kind === "mcp")).toHaveLength(0)
 })
+
+test("lets the Agent register Context7 through the Runtime MCP Registry", async () => {
+  const sessions = createNexumSessionService()
+  const session = await sessions.create({ directory: process.cwd() })
+  const servers: McpServer[] = []
+  const configs: McpServerConfig[] = []
+  const mcp: McpPort = {
+    async listServers() { return servers },
+    async listTools() { return [] },
+    async listResources() { return [] },
+    async listPrompts() { return [] },
+    async callTool() { return { ok: true, output: "unused" } },
+  }
+  const runtime: NexumMcpRuntime = {
+    async registerGlobal(config) {
+      configs.push(config)
+      const server = { id: config.id, name: config.name, transport: "http" as const, scope: { kind: "global" as const }, status: "pending" as const }
+      servers.push(server)
+      return server
+    },
+    async registerSession() { throw new Error("unused") },
+    async connect(serverID, scope) {
+      const server = requireTestServer(servers, serverID, scope)
+      const connected = { ...server, status: "connected" as const }
+      servers.splice(servers.indexOf(server), 1, connected)
+      return connected
+    },
+    async setDisabled(serverID, scope, disabled) {
+      const server = requireTestServer(servers, serverID, scope)
+      const next = { ...server, status: disabled ? "disabled" as const : "connected" as const }
+      servers.splice(servers.indexOf(server), 1, next)
+      return next
+    },
+    async remove(serverID, scope) {
+      const server = requireTestServer(servers, serverID, scope)
+      servers.splice(servers.indexOf(server), 1)
+    },
+    async removeSession() {},
+  }
+  const registry = createNexumToolRegistry({
+    sessions,
+    mcp,
+    mcpRuntime: runtime,
+    mcpProviderResolver: createNexumMcpProviderResolver(),
+  })
+  await registry.ready
+
+  expect(registry.names).toContain("mcp_registry")
+  const register = await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", {
+    operation: "register",
+    provider: "Context 7",
+  }))
+  expect(register.ok).toBe(true)
+  expect(configs).toMatchObject([{ id: "context7", name: "Context7", url: "https://mcp.context7.com/mcp" }])
+
+  const pendingList = JSON.parse((await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "list" }))).output) as { total: number; connected: number }
+  expect(pendingList).toMatchObject({ total: 1, connected: 0 })
+
+  const confirmation = await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "disable", serverID: "context-7" }))
+  expect(JSON.parse(confirmation.output)).toMatchObject({ requiresConfirmation: true, serverID: "context7" })
+  expect(servers[0]?.status).toBe("pending")
+
+  await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "disable", serverID: "context7", confirm: true }))
+  expect(servers[0]?.status).toBe("disabled")
+  await registry.port.execute(normalizeNexumToolRequest(session.sessionID, "mcp_registry", { operation: "retry", serverID: "context7" }))
+  expect(servers[0]?.status).toBe("connected")
+})
+
+function requireTestServer(servers: readonly McpServer[], serverID: string, scope: McpServerScope | undefined): McpServer {
+  const server = servers.find((item) => item.id === serverID && (scope?.kind === "session"
+    ? item.scope?.kind === "session" && item.scope.sessionID === scope.sessionID
+    : !item.scope || item.scope.kind === "global"))
+  if (!server) throw new Error(`missing server ${serverID}`)
+  return server
+}

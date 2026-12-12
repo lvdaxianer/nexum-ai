@@ -139,6 +139,7 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   let skillReloadQueued = false
   let mcpPollingActive = false
   let mcpRefreshTimer: ReturnType<typeof setTimeout> | undefined
+  let mcpPollingTimer: ReturnType<typeof setInterval> | undefined
 
   onMount(() => {
     document.documentElement.dataset.theme = WORKBENCH_THEME
@@ -202,9 +203,13 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
 
     document.addEventListener("visibilitychange", handleVisibilityChange)
     void refreshMcpServers()
+    mcpPollingTimer = setInterval(() => {
+      if (document.visibilityState === "visible") void refreshMcpServers()
+    }, 3000)
     onCleanup(() => {
       mcpPollingActive = false
       if (mcpRefreshTimer) clearTimeout(mcpRefreshTimer)
+      if (mcpPollingTimer) clearInterval(mcpPollingTimer)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
     })
   })
