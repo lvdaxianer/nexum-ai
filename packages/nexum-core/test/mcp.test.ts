@@ -116,6 +116,35 @@ test("isolates same-id MCP registrations by global and session scope", async () 
   await registry.close()
 })
 
+test("updates disabled state by scoped identity and reconnects only when enabled", async () => {
+  const calls: string[] = []
+  let closed = 0
+  const registry = createMcpRegistry({
+    connector: {
+      connect: async (input) => {
+        calls.push(`${input.id}:${input.scope?.kind ?? "global"}`)
+        return connection({ close: async () => { closed += 1 } })
+      },
+    },
+    autoConnect: false,
+  })
+  const sessionScope = { kind: "session" as const, sessionID: "session-a" }
+  await registry.register({ ...config, id: "shared" })
+  await registry.register({ ...config, id: "shared", scope: sessionScope })
+  await registry.connect("shared")
+  await registry.connect("shared", sessionScope)
+
+  await expect(registry.setDisabled("shared", undefined, true)).resolves.toMatchObject({ status: "disabled" })
+  await expect(registry.get("shared", sessionScope)).resolves.toMatchObject({ status: "connected" })
+  expect(closed).toBe(1)
+
+  await expect(registry.setDisabled("shared", undefined, false)).resolves.toMatchObject({ status: "connected" })
+  await expect(registry.setDisabled("shared", sessionScope, true)).resolves.toMatchObject({ status: "disabled" })
+  expect(calls).toEqual(["shared:global", "shared:session", "shared:global"])
+  expect(closed).toBe(2)
+  await registry.close()
+})
+
 test("rejects malformed MCP registration scopes with a stable error", () => {
   expect(() => normalizeMcpServerConfig({ ...config, scope: { kind: "unknown" } as never })).toThrow("MCP Session Scope")
   expect(() => normalizeMcpServerConfig({ ...config, scope: { kind: "session", sessionID: "" } })).toThrow("MCP Session Scope")

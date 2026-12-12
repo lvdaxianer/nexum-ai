@@ -185,6 +185,7 @@ export interface McpRegistry extends McpPort {
   readonly get: (serverID: string, scope?: McpServerScope) => Promise<McpServer | undefined>
   readonly connect: (serverID: string, scope?: McpServerScope) => Promise<McpServer>
   readonly disconnect: (serverID: string, scope?: McpServerScope) => Promise<McpServer | undefined>
+  readonly setDisabled: (serverID: string, scope: McpServerScope | undefined, disabled: boolean) => Promise<McpServer>
   readonly remove: (serverID: string, scope?: McpServerScope) => Promise<void>
   readonly subscribe: (listener: (server: McpServer) => void) => () => void
   readonly subscribeToolsChanged: (listener: (serverID: string, scope?: McpServerScope) => void) => () => void
@@ -197,7 +198,7 @@ export interface McpRegistryOptions {
 }
 
 interface McpEntry {
-  readonly config: McpServerConfig
+  config: McpServerConfig
   server: McpServer
   connection?: McpConnection
   generation: number
@@ -254,6 +255,17 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
       if (!entry) return undefined
       await stopEntry(entry)
       return entry.server
+    },
+
+    async setDisabled(serverID: string, scope: McpServerScope | undefined, disabled: boolean): Promise<McpServer> {
+      const normalizedScope = normalizeMcpServerScope(scope)
+      const entry = requireEntry(serverID, normalizedScope)
+      entry.config = { ...entry.config, disabled }
+      if (disabled) {
+        await stopEntry(entry)
+        return entry.server
+      }
+      return connectServer(serverID, normalizedScope, false)
     },
 
     async remove(serverID: string, scope?: McpServerScope): Promise<void> {

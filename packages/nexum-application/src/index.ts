@@ -31,6 +31,7 @@ import {
   type McpOAuthControlPort,
   type McpRegistry,
   type McpServer,
+  type McpServerScope,
   type McpServerConfigStore,
   type McpServerConfig,
   type NexumLocalFunctionProvider,
@@ -240,6 +241,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
 export interface NexumMcpRuntime {
   readonly registerGlobal: (config: McpServerConfig) => Promise<McpServer>
   readonly registerSession: (sessionID: string, config: McpServerConfig) => Promise<McpServer>
+  readonly setDisabled: (serverID: string, scope: McpServerScope | undefined, disabled: boolean) => Promise<McpServer>
   readonly removeSession: (sessionID: string) => Promise<void>
 }
 
@@ -802,6 +804,20 @@ function createLocalMcpRuntime(options: NexumRuntimeOptions): {
     },
     registerSession(sessionID, config) {
       return mcp.register({ ...config, scope: { kind: "session", sessionID } })
+    },
+    async setDisabled(serverID, scope, disabled) {
+      const normalizedScope = scope ?? { kind: "global" as const }
+      const previous = normalizedScope.kind === "global" ? await configStore.get(serverID) : undefined
+      if (normalizedScope.kind === "global" && !previous) throw new McpError("server_not_found", `MCP Server 不存在: ${serverID}`)
+      const server = await mcp.setDisabled(serverID, normalizedScope, disabled)
+      if (normalizedScope.kind !== "global" || !previous) return server
+      try {
+        await configStore.save({ ...previous, disabled })
+      } catch (error) {
+        await mcp.setDisabled(serverID, normalizedScope, !disabled)
+        throw error
+      }
+      return server
     },
     async removeSession(sessionID) {
       const servers = await mcp.listServers({ sessionID })

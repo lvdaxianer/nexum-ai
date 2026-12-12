@@ -762,6 +762,38 @@ test("persists global MCP registrations and cleans session registrations on dele
   await second.close()
 })
 
+test("persists Global MCP disable state without persisting Session disable state", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-scoped-mcp-disable-"))
+  directories.push(directory)
+  const configs = createInMemoryMcpServerConfigStore()
+  const runtime = createLocalRuntime({
+    dataDirectory: join(directory, ".nexum"),
+    mcpConfigStore: configs,
+    mcpConnector: { connect: async () => createConnection() },
+  })
+  await runtime.mcpReady
+  const session = await runtime.sessions.create({ directory })
+  if (!runtime.mcp || !runtime.mcpRuntime) throw new Error("MCP Runtime 未初始化")
+
+  await runtime.mcpRuntime.registerGlobal({ id: "global", name: "Global MCP", url: "https://global.example.test/mcp" })
+  await runtime.mcpRuntime.registerSession(session.sessionID, {
+    id: "session", name: "Session MCP", transport: "stdio", command: "bun", args: ["session-server.ts"],
+  })
+  await runtime.mcpRuntime.setDisabled("global", undefined, true)
+  await runtime.mcpRuntime.setDisabled("session", { kind: "session", sessionID: session.sessionID }, true)
+
+  await expect(configs.get("global")).resolves.toMatchObject({ disabled: true, scope: { kind: "global" } })
+  await expect(runtime.mcp.listServers()).resolves.toMatchObject([
+    { id: "global", status: "disabled" },
+    { id: "session", status: "disabled" },
+  ])
+  await expect(runtime.mcp.listServers({ sessionID: session.sessionID })).resolves.toMatchObject([
+    { id: "global", status: "disabled" },
+    { id: "session", status: "disabled" },
+  ])
+  await runtime.close()
+})
+
 test("cancels Session MCP retries when the Session is deleted", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-session-mcp-retry-"))
   directories.push(directory)

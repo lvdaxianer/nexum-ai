@@ -2,8 +2,8 @@
 
 ## 1. Core 与 Application 生命周期
 
-- [ ] 1.1 为 MCP Registry 增加 `setDisabled(serverID, scope, disabled)`，覆盖 Global/Session、停止连接、重新启用连接和 Scope+ID 隔离；运行 Core MCP 测试验证。
-- [ ] 1.2 为 `NexumMcpRuntime` 增加启用/禁用适配，Global 更新写入 ConfigStore，Session 更新保持临时；运行 Application Runtime MCP 测试和 typecheck 验证。
+- [x] 1.1 为 MCP Registry 增加 `setDisabled(serverID, scope, disabled)`，覆盖 Global/Session、停止连接、重新启用连接和 Scope+ID 隔离；运行 Core MCP 测试验证。
+- [x] 1.2 为 `NexumMcpRuntime` 增加启用/禁用适配，Global 更新写入 ConfigStore，Session 更新保持临时；运行 Application Runtime MCP 测试和 typecheck 验证。
 
 ## 2. Protocol、Server 与 Client 契约
 
