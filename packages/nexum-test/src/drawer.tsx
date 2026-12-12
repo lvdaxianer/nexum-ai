@@ -7,6 +7,8 @@ type DrawerProps = {
   onOpenChange: (open: boolean) => void
   /** Trigger 按钮的类名，复用侧栏导航项等现有样式。 */
   triggerClass?: string
+  /** Trigger 按钮的 hover 提示。 */
+  triggerTitle?: string
   trigger: JSXElement
   children: JSXElement
 }
@@ -45,6 +47,7 @@ export function Drawer(props: DrawerProps) {
       <button
         type="button"
         class={props.triggerClass ?? "drawer-trigger"}
+        title={props.triggerTitle}
         aria-expanded={open()}
         aria-haspopup="dialog"
         onClick={() => changeOpen(!open())}

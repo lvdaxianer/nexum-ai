@@ -63,7 +63,7 @@ describe("MCP state", () => {
   test("keeps the MCP control surface in the ChatSurface bottom-right footer", () => {
     expect(workbenchSource).not.toContain('id="mcp"')
     expect(workbenchSource).toContain('footerExtras={')
-    expect(workbenchSource).toContain('triggerClass="mcp-footer-trigger"')
+    expect(workbenchSource).toContain('mcp-footer-trigger is-${mcpHealth()}')
     expect(workbenchSource).toContain("client.experimental.nexum.mcp.update")
     expect(workbenchSource).toContain("影响全部 Session")
   })

@@ -113,6 +113,30 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
   const [mcpDisableConfirmID, setMcpDisableConfirmID] = createSignal("")
   const [mcpToolCounts, setMcpToolCounts] = createSignal<Record<string, number>>({})
   const mcpSummary = createMemo(() => summarizeMcpServers(mcpServers()))
+  /** 页脚 MCP 芯片的聚合健康态，驱动颜色与文案。 */
+  const mcpHealth = createMemo(() => {
+    if (mcpError()) return "error"
+    const summary = mcpSummary()
+    if (summary.total === 0) return "empty"
+    if (summary.failed > 0) return "failed"
+    if (summary.pending > 0 || summary.retrying > 0 || summary.needsAuth > 0) return "attention"
+    return "ok"
+  })
+  const mcpTriggerLabel = createMemo(() => {
+    const summary = mcpSummary()
+    switch (mcpHealth()) {
+      case "error": return "MCP 不可用"
+      case "empty": return "MCP 未配置"
+      case "ok": return "MCP 正常"
+      default: return `MCP ${summary.connected}/${summary.total}`
+    }
+  })
+  const mcpTriggerTitle = createMemo(() => {
+    if (mcpError()) return friendlyMcpError(mcpError())
+    const summary = mcpSummary()
+    if (summary.total === 0) return "尚未注册 MCP Server"
+    return `${summary.connected} 已连接 / ${summary.total} 个 Server`
+  })
   const mcpDisableTarget = createMemo(() => mcpServers().find((server) => mcpServerActionKey(server) === mcpDisableConfirmID()))
   const [rolePrompt, setRolePrompt] = createSignal<NexumRolePrompt | undefined>()
   const [rolePromptDraft, setRolePromptDraft] = createSignal("")
@@ -2069,8 +2093,9 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                   setMcpDrawerOpen(open)
                   if (open) void refreshMcpServers()
                 }}
-                triggerClass="mcp-footer-trigger"
-                trigger={<><span class="mcp-footer-dot" aria-hidden="true" />MCP {mcpSummary().connected}/{mcpSummary().total}</>}
+                triggerClass={`mcp-footer-trigger is-${mcpHealth()}`}
+                triggerTitle={mcpTriggerTitle()}
+                trigger={<><span class="mcp-footer-dot" aria-hidden="true" />{mcpTriggerLabel()}</>}
               >
                 <div class="drawer-toolbar">
                   <span class="helper-text">{mcpSummary().connected} 已连接 / {mcpSummary().total} 个 Server</span>
@@ -2079,11 +2104,22 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
                   </button>
                 </div>
                 <Show when={mcpError()}>
-                  <p class="field-error" role="alert">{mcpError()}</p>
+                  <div class="mcp-error-banner" role="alert">
+                    <span>{friendlyMcpError(mcpError())}</span>
+                    <button class="mcp-action-button" type="button" disabled={mcpLoading()} onClick={() => void refreshMcpServers()}>
+                      {mcpLoading() ? "重试中…" : "重试"}
+                    </button>
+                  </div>
                 </Show>
                 <Show
                   when={mcpServers().length > 0}
-                  fallback={<p class="empty-copy mcp-empty">{mcpLoading() ? "正在读取 MCP 状态…" : "暂无已注册 MCP Server"}</p>}
+                  fallback={mcpError() ? undefined : (
+                    <div class="mcp-empty-state">
+                      <span class="mcp-empty-icon" aria-hidden="true">🔌</span>
+                      <p class="empty-copy">{mcpLoading() ? "正在读取 MCP 状态…" : "暂无已注册 MCP Server"}</p>
+                      <small class="helper-text">注册 MCP Server 后点击「刷新」获取最新状态</small>
+                    </div>
+                  )}
                 >
                   <div class="mcp-list" aria-live="polite" aria-label="MCP Server 状态">
                     <For each={mcpServers()}>
@@ -2206,6 +2242,12 @@ export function NexumSurfaces(props: NexumSurfacesProps = {}) {
  */
 function messageFrom(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
+}
+
+/** 把底层网络错误翻译成用户可理解的文案，避免页脚直接暴露 "Failed to fetch"。 */
+function friendlyMcpError(message: string): string {
+  if (/failed to fetch|network\s?error|load failed|timeout/i.test(message)) return "无法连接 Runtime，MCP 状态不可用"
+  return message
 }
 
 function defaultApiBaseUrl() {
