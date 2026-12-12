@@ -8,6 +8,18 @@
 
 仓库内运行：`bun run dev`；自动化验证：在该包目录执行 `bun test` 和 `bun run typecheck:tsc`。用户不应从 `@nexum/test` 导入运行时能力。
 
+## MCP Runtime 验证
+
+MCP Server 在 Runtime 统一注册和管理，支持远程 HTTP 与本地 stdio；Global
+注册跨 Session 可见并持久化，Session 注册只对目标 Session 可见并在关闭时清理。
+CLI、Client 和这个 Web Workbench 读取同一份 Runtime 状态快照。页面中的 MCP
+Server 数量不等于 MCP Tool 数量，也不包含直接注册的本地 Function Calling Tool。
+
+MCP Tool 来自 Server 的 `tools/list`，调用时走 MCP `tools/call`；本地
+Function Calling Tool 直接执行应用函数。两者可以同时出现在模型工具目录中，
+但只有 MCP Server 会出现在 Runtime 的 MCP 状态卡片里。状态卡片只显示连接状态、
+Scope、transport 和安全错误摘要，不显示 HTTP headers、stdio 环境凭据或 OAuth token。
+
 ## DeepSeek Web Search / Web Fetch 联调
 
 测试工作台默认不注入 Web 能力。需要联网搜索和网页读取时，将 `NEXUM_AI_USE` 设置为 DeepSeek Search API Key 后重新启动：

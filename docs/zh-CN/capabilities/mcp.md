@@ -6,6 +6,17 @@
 
 权威来源：[`packages/nexum-core/src/mcp.ts`](../../../packages/nexum-core/src/mcp.ts)、[`packages/nexum-server/src/index.ts`](../../../packages/nexum-server/src/index.ts)、[`packages/nexum-integrations/src/oauth.ts`](../../../packages/nexum-integrations/src/oauth.ts)
 
+## 统一注册模型
+
+MCP 注册有两个正交维度：
+
+- **Transport**：HTTP 是远程 MCP；stdio 是 Runtime 在本机启动和托管的本地 MCP 子进程。两者都进入同一个 Runtime Registry，使用同一套状态、重试、目录发现、权限和清理流程。
+- **Scope**：Global 对所有 Session 可见并持久化到 Runtime 配置；Session 只对指定 Session 可见，随 Session 关闭清理，不写入 Global 配置。相同 `id` 在不同 Scope 下可以并存，真正的身份是 `scope + serverID`。
+
+CLI、Client 和 Web 都是 Runtime 的适配器：CLI 负责命令行注册和诊断，Client 负责 HTTP API 请求，Web 负责状态呈现；它们不各自维护 MCP 连接。Runtime 是唯一的 transport 所有者和连接状态来源。左侧的 MCP Server 统计只计算注册的 Server，不把 MCP Tool 或本地 Function Calling Tool 混入；工具目录会在 Application 层按当前 Session 合并。
+
+这里的“注册 Tool”需要区分两种情况：MCP Server 通过 `tools/list` 暴露的 Tool 属于 MCP；应用内直接声明的 Function Calling 函数属于本地 Tool，不是 MCP。两者都可以被模型看到并调用，但只有 MCP Tool 经过 MCP 的 `tools/call` 和 Server/Transport 生命周期。
+
 ## 生命周期
 
 MCP 支持远程 HTTP 和本地 stdio 两种 transport。配置先写入 Runtime 配置存储，再由 Local Runtime 在启动恢复阶段装配 Registry、异步发起连接。Server 启动只等待配置恢复，不等待连接成功；因此 Client 可以立即读取到 `pending` 状态，并由 Runtime 继续完成连接。
