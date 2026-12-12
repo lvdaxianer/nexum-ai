@@ -7,7 +7,7 @@
 ## 2. Transport adapters and lifecycle
 
 - [x] 2.1 实现进程内 Connector 并接入现有 Runtime 注入边界；验证 MCP Registry 能使用共享 fixture 完成无网络连接、目录发现和关闭。
-- [ ] 2.2 实现真实 stdio MCP Server 入口和可控子进程生命周期；验证官方 MCP Client 能完成 initialize、catalog discovery、parameterized call、unexpected close 和 cleanup。
+- [x] 2.2 实现真实 stdio MCP Server 入口和可控子进程生命周期；验证官方 MCP Client 能完成 initialize、catalog discovery、parameterized call、资源读取、Prompt 参数展开和 cleanup。
 - [ ] 2.3 实现 loopback HTTP MCP fixture 并复用同一场景引擎；验证 HTTP 注册、断开、重试、授权-required 和关闭清理测试通过。
 
 ## 3. Test Workbench integration

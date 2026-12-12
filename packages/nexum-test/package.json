@@ -23,10 +23,12 @@
     "@nexum/persistence": "workspace:*",
     "@nexum/persistence-memory": "workspace:*",
     "@nexum/server": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.1",
     "@kobalte/core": "catalog:",
     "dompurify": "catalog:",
     "marked": "catalog:",
-    "solid-js": "catalog:"
+    "solid-js": "catalog:",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
