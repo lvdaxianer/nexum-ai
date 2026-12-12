@@ -14,6 +14,10 @@ Nexum is not a complete chat product tied to one UI, and it is not a giant
 letting you replace the model, storage, host, MCP connection, protocol client,
 or UI.
 
+**Abstraction is the core.** Every concern — semantics, storage, model,
+protocol, UI — lives behind a replaceable port. You compose a Runtime by
+choosing implementations at the boundary, never by forking a framework.
+
 ![Nexum workbench: streaming answer with tool calls](docs/assets/readme/en-streaming.png)
 
 ## Highlights
@@ -26,6 +30,10 @@ independent child Sessions, tracks their live states, and collects the final
 results — all rendered by the embeddable ChatSurface.
 [MP4 version](docs/assets/readme/subagent-demo.mp4).
 
+- **Composable by design** — five layers (Core, Persistence, Integrations,
+  Application, Protocol/Surface), each behind a replaceable port; swap the
+  model, storage, transport, or UI without touching runtime semantics. See
+  [module boundaries](#how-the-modules-are-divided).
 - **Parallel subagents** — the main Agent delegates independent work to child
   Sessions (`subagent`, `subagent_fork`, `subagent_collect`); ChatSurface shows
   live child states, read-only transcripts, and collected results. See

@@ -8,6 +8,8 @@ Nexum 是一个 UI 无关、协议优先、可组合的 Agent Runtime。它把 A
 
 Nexum 不是绑定某个 UI 的完整聊天产品，也不是把所有能力塞进一个“大 Agent 类”。它提供可运行的默认组合，同时允许替换模型、存储、Host、MCP、协议客户端和 UI。
 
+**抽象是核心。**每个关注点——语义、存储、模型、协议、UI——都位于可替换的端口之后。你在边界上选择实现来组合 Runtime，而不是 fork 一个框架再改。
+
 ![Nexum 工作台:流式输出与工具调用](docs/assets/readme/zh-streaming.png)
 
 ## 亮点速览
@@ -18,6 +20,9 @@ Nexum 不是绑定某个 UI 的完整聊天产品，也不是把所有能力塞�
 Session,实时跟踪它们的状态并回收最终结果——全部由可嵌入的
 ChatSurface 渲染。[MP4 版本](docs/assets/readme/subagent-demo.mp4)。
 
+- **为组合而生** — Core、Persistence、Integrations、Application、
+  Protocol/Surface 五层架构，每层都在可替换的端口之后；替换模型、
+  存储、传输或 UI 都不触碰运行时语义。见[模块怎么划分](#模块怎么划分)。
 - **子代理并行委派** — 主 Agent 通过 `subagent`、`subagent_fork`、
   `subagent_collect` 把独立工作交给子 Session 并行执行;ChatSurface
   实时展示子代理状态、只读完整转录和回收结果。见[使用 Subagent 子代理](#使用-subagent-子代理)。
