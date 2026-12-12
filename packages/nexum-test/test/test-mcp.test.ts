@@ -1,0 +1,99 @@
+import { expect, test } from "bun:test"
+import { createTestMcpFixture } from "../src/test-mcp/index.ts"
+
+test("returns parameterized search results with structured content", async () => {
+  const fixture = createTestMcpFixture()
+
+  const result = await fixture.connection.callTool({
+    serverID: "test-mcp",
+    toolName: "search_documents",
+    input: { query: "retry", category: "architecture", limit: 1, includeContent: true },
+  })
+  const output = JSON.parse(result.output) as { structuredContent: { items: Array<{ category: string; content: string }>; nextCursor: string | null } }
+
+  expect(result.ok).toBe(true)
+  expect(output.structuredContent.items).toHaveLength(1)
+  expect(output.structuredContent.items[0]).toMatchObject({ category: "architecture" })
+  expect(output.structuredContent.items[0]?.content).toContain("retry")
+  expect(output.structuredContent.nextCursor).toBe("documents:1")
+  expect(fixture.controller.calls()).toHaveLength(1)
+})
+
+test("created records are returned by later parameterized searches", async () => {
+  const fixture = createTestMcpFixture()
+
+  const created = await fixture.connection.callTool({
+    serverID: "test-mcp",
+    toolName: "create_test_record",
+    input: { title: "Retry budget", category: "testing", tags: ["mcp", "retry"], metadata: { priority: "high" } },
+  })
+  const record = JSON.parse(created.output) as { structuredContent: { id: string } }
+  const searched = await fixture.connection.callTool({
+    serverID: "test-mcp",
+    toolName: "search_documents",
+    input: { query: "Retry budget", category: "testing", includeContent: false },
+  })
+  const output = JSON.parse(searched.output) as { structuredContent: { items: Array<{ id: string; tags: string[]; metadata: Record<string, string> }> } }
+
+  expect(created.ok).toBe(true)
+  expect(record.structuredContent.id).toBe("record-001")
+  expect(output.structuredContent.items).toEqual([
+    { id: "record-001", tags: ["mcp", "retry"], metadata: { priority: "high" } },
+  ])
+})
+
+test("uses the cursor parameter to return the next search page", async () => {
+  const fixture = createTestMcpFixture()
+
+  const result = await fixture.connection.callTool({
+    serverID: "test-mcp",
+    toolName: "search_documents",
+    input: { query: "retry", limit: 1, cursor: "documents:1" },
+  })
+  const output = JSON.parse(result.output) as { structuredContent: { items: Array<{ id: string }>; nextCursor: string | null } }
+
+  expect(output.structuredContent.items).toEqual([{ id: "doc-mcp-lifecycle", title: "MCP Lifecycle", category: "architecture", summary: "说明 MCP 注册、连接、发现和失败恢复。", score: 0.88 }])
+  expect(output.structuredContent.nextCursor).toBeNull()
+})
+
+test("rejects invalid tool arguments with a stable error result", async () => {
+  const fixture = createTestMcpFixture()
+
+  const result = await fixture.connection.callTool({
+    serverID: "test-mcp",
+    toolName: "calculate_metrics",
+    input: { projectID: "nexum", from: "2026-01-01", groupBy: "hour" },
+  })
+
+  expect(result).toMatchObject({ ok: false, errorCode: "invalid_input", status: "failed" })
+  expect(JSON.parse(result.output)).toMatchObject({ isError: true, code: "invalid_input" })
+})
+
+test("exposes rich tools, resources and prompts with argument schemas", async () => {
+  const fixture = createTestMcpFixture()
+
+  const [tools, resources, prompts] = await Promise.all([
+    fixture.connection.listTools(),
+    fixture.connection.listResources(),
+    fixture.connection.listPrompts(),
+  ])
+
+  expect(tools.map((tool) => tool.name)).toEqual([
+    "search_documents",
+    "get_document",
+    "calculate_metrics",
+    "create_test_record",
+    "slow_operation",
+    "flaky_operation",
+    "fail_operation",
+  ])
+  expect(tools.find((tool) => tool.name === "search_documents")?.inputSchema).toMatchObject({
+    required: ["query"],
+  })
+  expect(resources.map((resource) => resource.uri)).toEqual([
+    "test://catalog",
+    "test://reports/weekly",
+    "test://records/{id}",
+  ])
+  expect(prompts.find((prompt) => prompt.name === "summarize_document")?.arguments).toEqual(["documentID", "style"])
+})
