@@ -21,7 +21,7 @@ ChatSurface SHALL require a Session ID and SHALL not create, select, rename or d
 
 ### Requirement: ChatSurface SHALL provide complete chat runtime interactions
 
-ChatSurface SHALL expose the existing Protocol operations needed to load paginated history, send Prompt, continue or cancel a run, subscribe to ordered events, recover after reconnect, and surface stable errors. A submitted user Prompt SHALL remain rendered while asynchronous state, history, or event responses are applied. During streaming, ChatSurface SHALL preserve event order and SHALL coalesce multiple visual updates that occur within one browser frame without dropping or duplicating events. The host SHALL be able to configure the main Session history page size; when omitted, ChatSurface SHALL request 20 messages per page, and configured values SHALL be used consistently for initial loading, refresh, recovery, and loading earlier history.
+ChatSurface SHALL expose the existing Protocol operations needed to load paginated history, send Prompt, continue or cancel a run, subscribe to ordered events, recover after reconnect, and surface stable errors. A submitted user Prompt SHALL remain rendered while asynchronous state, history, or event responses are applied, including when a recovery page does not contain that Prompt. During streaming, ChatSurface SHALL preserve event order and SHALL coalesce multiple visual updates that occur within one browser frame without dropping or duplicating events. The host SHALL be able to configure the main Session history page size; when omitted, ChatSurface SHALL request 20 messages per page, and configured values SHALL be used consistently for initial loading, refresh, recovery, and loading earlier history.
 
 #### Scenario: Coalesce same-frame streamed events
 
@@ -47,6 +47,11 @@ ChatSurface SHALL expose the existing Protocol operations needed to load paginat
 
 - **WHEN** Session state or history completes after a user Prompt was rendered
 - **THEN** ChatSurface keeps the user Prompt visible and does not replace it with only pending interaction items or runtime status items
+
+#### Scenario: Recover with the Prompt outside the history page
+
+- **WHEN** event-gap recovery returns a bounded history page containing the current assistant/tool output but not the already-rendered user Prompt
+- **THEN** ChatSurface retains that user Prompt, places it in the conversation without a duplicate, and continues to show the recovered assistant/tool output
 
 #### Scenario: Preserve a streamed message
 
