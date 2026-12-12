@@ -56,7 +56,7 @@ export const USAGE = `Nexum CLI — 与 Web UI 同级的终端 Surface
   model get | model set | model probe
   role-prompt get | role-prompt set <文件> | role-prompt reset
   skill list | skill detail <id> | skill validate [id] | skill refresh [id] | skill register <地址> | skill unregister <id> | skill remove <id>
-  mcp list | mcp add | mcp connect <id> | mcp disconnect <id> | mcp remove <id> | mcp tools <id> | mcp resources <id> | mcp prompts <id>
+  mcp list | mcp add (http/stdio) | mcp connect <id> | mcp disconnect <id> | mcp remove <id> | mcp tools <id> | mcp resources <id> | mcp prompts <id>
   permission list | allow <动作> [范围] | deny <动作> [范围] | remove <id> | mode ask|allow
 
 选项:

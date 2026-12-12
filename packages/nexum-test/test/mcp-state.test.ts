@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { NexumMcpServer } from "@nexum/client"
-import { mergeMcpServers, mcpStatusLabel } from "../src/mcp-state"
+import { mergeMcpServers, mcpScopeLabel, mcpStatusLabel, mcpTransportLabel, summarizeMcpServers } from "../src/mcp-state"
 
 const connected: NexumMcpServer = {
   id: "remote",
@@ -33,5 +33,28 @@ describe("MCP state", () => {
   test("labels retry and authorization states for the control surface", () => {
     expect(mcpStatusLabel("retrying")).toBe("重试中")
     expect(mcpStatusLabel("needs_auth")).toBe("等待授权")
+  })
+
+  test("keeps same IDs separate across Global and Session scopes", () => {
+    const global = { ...connected, scope: { kind: "global" as const } }
+    const session = { ...connected, scope: { kind: "session" as const, sessionID: "session-a" }, transport: "stdio" as const }
+    const merged = mergeMcpServers([], [global, session])
+
+    expect(merged).toHaveLength(2)
+    expect(mcpScopeLabel(session)).toBe("Session · session-")
+    expect(mcpTransportLabel(session)).toBe("stdio")
+  })
+
+  test("derives status and scope counts from the Runtime snapshot", () => {
+    const summary = summarizeMcpServers([
+      { id: "global", name: "Global", scope: { kind: "global" }, status: "connected" },
+      { id: "session-a", name: "Session A", scope: { kind: "session", sessionID: "a" }, status: "pending" },
+      { id: "session-b", name: "Session B", scope: { kind: "session", sessionID: "b" }, status: "retrying" },
+      { id: "failed", name: "Failed", status: "failed" },
+      { id: "auth", name: "Auth", status: "needs_auth" },
+      { id: "disabled", name: "Disabled", status: "disabled" },
+    ])
+
+    expect(summary).toEqual({ total: 6, connected: 1, pending: 1, retrying: 1, needsAuth: 1, failed: 1, disabled: 1, global: 4, session: 2 })
   })
 })

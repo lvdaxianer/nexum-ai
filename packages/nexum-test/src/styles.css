@@ -719,6 +719,64 @@ input[aria-invalid="true"]:focus {
   margin-top: 13px;
 }
 
+.mcp-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px 13px;
+  border: 1px solid #dce8e6;
+  border-radius: 12px;
+  background: linear-gradient(120deg, #f5fbfa, #f8fafc 72%);
+}
+
+.mcp-summary-primary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: #167d70;
+}
+
+.mcp-summary-primary strong {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 22px;
+  letter-spacing: -0.04em;
+}
+
+.mcp-summary-primary span {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mcp-summary-primary small,
+.mcp-summary-secondary,
+.mcp-summary-line {
+  color: #74839a;
+  font-size: 10px;
+}
+
+.mcp-summary-secondary,
+.mcp-summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mcp-summary-secondary span,
+.mcp-summary-line span,
+.mcp-row-meta span {
+  padding: 3px 6px;
+  border: 1px solid #e1e8ed;
+  border-radius: 999px;
+  background: #ffffff;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.mcp-summary-line {
+  margin-top: 8px;
+}
+
 .mcp-list {
   display: grid;
   gap: 8px;
@@ -737,11 +795,22 @@ input[aria-invalid="true"]:focus {
 }
 
 .mcp-row-head,
+.mcp-row-meta,
 .mcp-row-action {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.mcp-row-meta {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.mcp-row-meta span {
+  color: #6c7d8f;
+  font-size: 9px;
 }
 
 .mcp-row-head strong {
@@ -2665,6 +2734,29 @@ footer {
 :root[data-theme="dark"] .session-list,
 :root[data-theme="dark"] .mcp-list {
   border-top-color: var(--d-border-soft);
+}
+
+:root[data-theme="dark"] .mcp-summary {
+  border-color: var(--d-border);
+  background: linear-gradient(120deg, var(--d-panel-2), var(--d-panel));
+}
+
+:root[data-theme="dark"] .mcp-summary-primary {
+  color: var(--d-accent);
+}
+
+:root[data-theme="dark"] .mcp-summary-primary small,
+:root[data-theme="dark"] .mcp-summary-secondary,
+:root[data-theme="dark"] .mcp-summary-line,
+:root[data-theme="dark"] .mcp-row-meta span {
+  color: var(--d-muted);
+}
+
+:root[data-theme="dark"] .mcp-summary-secondary span,
+:root[data-theme="dark"] .mcp-summary-line span,
+:root[data-theme="dark"] .mcp-row-meta span {
+  border-color: var(--d-border);
+  background: var(--d-panel);
 }
 
 :root[data-theme="dark"] .session-item {

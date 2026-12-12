@@ -1,15 +1,49 @@
 import type { NexumMcpServer } from "@nexum/client"
 
 export function mergeMcpServers(current: NexumMcpServer[], next: readonly NexumMcpServer[]): NexumMcpServer[] {
-  if (current.length === next.length && current.every((server, index) => server.id === next[index]?.id && sameMcpServer(server, next[index]!))) {
+  if (current.length === next.length && current.every((server, index) => mcpServerKey(server) === mcpServerKey(next[index]!) && sameMcpServer(server, next[index]!))) {
     return current
   }
 
-  const previous = new Map(current.map((server) => [server.id, server]))
+  const previous = new Map(current.map((server) => [mcpServerKey(server), server]))
   return next.map((server) => {
-    const existing = previous.get(server.id)
+    const existing = previous.get(mcpServerKey(server))
     return existing && sameMcpServer(existing, server) ? existing : server
   })
+}
+
+export type McpStatusSummary = {
+  readonly total: number
+  readonly connected: number
+  readonly pending: number
+  readonly retrying: number
+  readonly needsAuth: number
+  readonly failed: number
+  readonly disabled: number
+  readonly global: number
+  readonly session: number
+}
+
+export function summarizeMcpServers(servers: readonly NexumMcpServer[]): McpStatusSummary {
+  return {
+    total: servers.length,
+    connected: servers.filter((server) => server.status === "connected").length,
+    pending: servers.filter((server) => server.status === "pending").length,
+    retrying: servers.filter((server) => server.status === "retrying").length,
+    needsAuth: servers.filter((server) => server.status === "needs_auth").length,
+    failed: servers.filter((server) => server.status === "failed").length,
+    disabled: servers.filter((server) => server.status === "disabled").length,
+    global: servers.filter((server) => server.scope?.kind !== "session").length,
+    session: servers.filter((server) => server.scope?.kind === "session").length,
+  }
+}
+
+export function mcpScopeLabel(server: NexumMcpServer): string {
+  return server.scope?.kind === "session" ? `Session · ${server.scope.sessionID.slice(0, 8)}` : "Global"
+}
+
+export function mcpTransportLabel(server: NexumMcpServer): string {
+  return server.transport ?? "http"
 }
 
 export function mcpStatusLabel(status: NexumMcpServer["status"]) {
@@ -30,10 +64,24 @@ function sameMcpServer(left: NexumMcpServer, right: NexumMcpServer) {
     left.id === right.id &&
     left.name === right.name &&
     left.status === right.status &&
+    left.transport === right.transport &&
+    sameMcpScope(left, right) &&
     left.url === right.url &&
     left.retryAttempt === right.retryAttempt &&
     left.nextRetryAt === right.nextRetryAt &&
     left.error?.code === right.error?.code &&
     left.error?.message === right.error?.message
   )
+}
+
+function mcpServerKey(server: NexumMcpServer): string {
+  return `${mcpScopeKey(server)}:${server.id}`
+}
+
+function sameMcpScope(left: NexumMcpServer, right: NexumMcpServer): boolean {
+  return mcpScopeKey(left) === mcpScopeKey(right)
+}
+
+function mcpScopeKey(server: NexumMcpServer): string {
+  return server.scope?.kind === "session" ? `session:${server.scope.sessionID}` : "global"
 }
