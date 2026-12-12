@@ -49,3 +49,16 @@ NEXUM_TEST_MCP_SCENARIO=needs-auth bun run dev
 ```
 
 支持的场景是 `normal`、`slow`、`flaky`、`error` 和 `needs-auth`；未识别的值安全回退为 `normal`。测试代码可使用 `createTestMcpFixture()` 注入进程内 Connector，或使用 `startTestMcpStdio()`、`startTestMcpHttp()` 验证真实协议。HTTP fixture 只监听本机随机端口，所有真实传输都必须在测试结束时调用返回的 `close()`；stdio 客户端关闭后会回收子进程。
+
+## 滚动条样式约定
+
+WorkBench 内有两套滚动条定制，覆盖范围不同，新增滚动容器时按归属选用：
+
+- **标准属性**（`scrollbar-width` / `scrollbar-color`，`.drawer-body` 等）：右侧抽屉面板统一用这套，细滑块 + 透明轨道，暗色主题下换成 `--d-border`。这是默认选择，新抽屉/弹层滚动容器直接复用 `.drawer-body` 即可。
+- **WebKit 伪元素**（`::-webkit-scrollbar`，`.app-sidebar` / `.conversation-body` / `.timeline`）：8px 圆角滑块，只用于左侧导航、聊天主区域和时间线这三个长列表区域。
+
+改滚动条外观时先确认目标容器属于哪套；需要新增容器时优先挂到 `.drawer-body` 标准属性这套，避免再扩散 WebKit 伪元素规则。
+
+## 页脚状态抽屉
+
+ChatSurface 页脚的 `MCP N/M` 与 `Skills N/M` 触发芯片由本 Workbench 通过 `footerExtras` 注入（MCP 连接管理、Session Skill 启用/禁用），交互为右侧抽屉，样式复用 `.mcp-*` 与 `.drawer-*` 类。`Session Skills` 抽屉列出全局注册表 Skill 并显示其**当前 Session** 的绑定状态；`@` 引用发送后 ChatSurface 会自动启用为会话绑定（见 ChatSurface `sendPrompt`）。按会话启用的核心价值是上下文策展：全局注册不自动占上下文（模型经 `skill_registry` 工具按需查看列表，`@` 只影响当条消息），但每启用一个 Skill，其完整 SKILL.md 就会**每一轮**注入——启用越多、注意力越稀释，建议只启用本会话真正需要的。
