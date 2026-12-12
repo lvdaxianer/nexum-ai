@@ -559,6 +559,25 @@ test("creates a SQLite-backed runtime that closes its database", async () => {
   expect(runtime.status()).toBe("closed")
 })
 
+test("attaches the MCP Runtime to SQLite persistence", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nexum-sqlite-mcp-runtime-"))
+  directories.push(directory)
+  const runtime = await createSqliteRuntime({
+    databasePath: join(directory, "nexum.db"),
+    mcpConnector: { connect: async () => createConnection() },
+  })
+
+  expect(runtime.mcp).toBeDefined()
+  expect(runtime.mcpRuntime).toBeDefined()
+  if (!runtime.mcpRuntime || !runtime.mcpConfigStore) throw new Error("SQLite MCP Runtime 未初始化")
+  await runtime.mcpReady
+  await runtime.mcpRuntime.registerGlobal({ id: "context7", name: "Context7", url: "https://mcp.context7.com/mcp" })
+
+  await expect(runtime.mcpConfigStore.get("context7")).resolves.toMatchObject({ id: "context7", name: "Context7" })
+  await expect(runtime.mcp?.listServers()).resolves.toMatchObject([{ id: "context7" }])
+  await runtime.close()
+})
+
 test("restores MCP configurations and starts enabled connections in the background", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nexum-local-mcp-"))
   directories.push(directory)

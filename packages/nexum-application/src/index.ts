@@ -676,25 +676,7 @@ export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefa
     sessionToolBindingFile: options.sessionToolBindingFile,
     localeFile: options.localeFile,
   })
-  const localMcp = options.mcp ? undefined : createLocalMcpRuntime({
-    ...options,
-    persistence,
-    mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
-    mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
-  })
-  return createEmbeddedRuntime({
-    ...options,
-    persistence,
-    ...(localMcp
-      ? {
-          mcp: localMcp.mcp,
-          mcpOAuth: localMcp.mcpOAuth,
-          mcpReady: localMcp.mcpReady,
-          mcpConfigStore: localMcp.configStore,
-          mcpRuntime: localMcp.mcpRuntime,
-        }
-      : {}),
-  })
+  return createEmbeddedRuntime(withLocalMcpRuntime(options, persistence))
 }
 
 export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Promise<NexumDefaultRuntime> {
@@ -703,7 +685,7 @@ export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Pr
     databasePath: options.databasePath ?? join(options.dataDirectory ?? join(process.cwd(), ".nexum"), "nexum.db"),
     locale: options.locale,
   })
-  const runtime = createEmbeddedRuntime({ ...options, persistence })
+  const runtime = createEmbeddedRuntime(withLocalMcpRuntime(options, persistence))
   const closeRuntime = runtime.close
   return Object.assign(runtime, {
     close: async () => {
@@ -716,7 +698,7 @@ export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Pr
 export async function createPostgresRuntime(options: NexumRuntimeOptions = {}): Promise<NexumDefaultRuntime> {
   if (options.persistence) return createEmbeddedRuntime(options)
   const persistence = await createPostgresPersistence({ databaseUrl: options.databaseUrl, locale: options.locale, maxConnections: options.maxConnections })
-  const runtime = createEmbeddedRuntime({ ...options, persistence })
+  const runtime = createEmbeddedRuntime(withLocalMcpRuntime(options, persistence))
   const closeRuntime = runtime.close
   return Object.assign(runtime, {
     close: async () => {
@@ -724,6 +706,25 @@ export async function createPostgresRuntime(options: NexumRuntimeOptions = {}): 
       await persistence.close()
     },
   })
+}
+
+function withLocalMcpRuntime(options: NexumRuntimeOptions, persistence: NexumPersistence): NexumRuntimeOptions {
+  if (options.mcp) return { ...options, persistence }
+  const localMcp = createLocalMcpRuntime({
+    ...options,
+    persistence,
+    mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
+    mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
+  })
+  return {
+    ...options,
+    persistence,
+    mcp: localMcp.mcp,
+    mcpOAuth: localMcp.mcpOAuth,
+    mcpReady: localMcp.mcpReady,
+    mcpConfigStore: localMcp.configStore,
+    mcpRuntime: localMcp.mcpRuntime,
+  }
 }
 
 /** 为 Session 捕获不含凭据的模型配置身份，并在执行前验证其仍然可用。 */
