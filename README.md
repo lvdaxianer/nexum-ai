@@ -14,9 +14,11 @@ Nexum is not a complete chat product tied to one UI, and it is not a giant
 letting you replace the model, storage, host, MCP connection, protocol client,
 or UI.
 
-**Abstraction is the core.** Every concern — semantics, storage, model,
-protocol, UI — lives behind a replaceable port. You compose a Runtime by
-choosing implementations at the boundary, never by forking a framework.
+### Abstraction is the core
+
+Every concern — semantics, storage, model, protocol, UI — lives behind a
+replaceable port. You compose a Runtime by choosing implementations at the
+boundary, never by forking a framework.
 
 ![Nexum workbench: streaming answer with tool calls](docs/assets/readme/en-streaming.png)
 
