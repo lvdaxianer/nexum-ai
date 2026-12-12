@@ -12,10 +12,19 @@ const MCP_MAX_RETRY_ATTEMPTS = MCP_RETRY_DELAYS_MS.length
 
 export type McpServerStatus = "disabled" | "pending" | "retrying" | "connected" | "failed" | "needs_auth"
 export type McpLegacyServerStatus = "available" | "unavailable"
+export type McpServerScope =
+  | { readonly kind: "global" }
+  | { readonly kind: "session"; readonly sessionID: string }
+
+export interface McpServerListInput {
+  readonly sessionID?: string
+}
+
 export type McpConnectionErrorCode =
   | "invalid_config"
   | "server_exists"
   | "server_not_found"
+  | "server_not_visible"
   | "server_not_connected"
   | "runtime_closed"
   | "connection_failed"
@@ -36,6 +45,7 @@ export class McpError extends Error {
 interface McpServerConfigBase {
   readonly id: string
   readonly name: string
+  readonly scope?: McpServerScope
   readonly disabled?: boolean
   readonly timeoutMs?: number
 }
@@ -107,6 +117,8 @@ export interface McpServer {
   readonly id: string
   readonly name: string
   readonly transport?: "http" | "stdio"
+  /** 旧适配器可省略；Registry 生成的实际快照总是包含 Scope。 */
+  readonly scope?: McpServerScope
   readonly status: McpServerStatus | McpLegacyServerStatus
   readonly url?: string
   readonly retryAttempt?: number
@@ -116,6 +128,7 @@ export interface McpServer {
 
 export interface McpToolCall {
   readonly serverID: string
+  readonly scope?: McpServerScope
   readonly toolName: string
   readonly input: Record<string, unknown>
   readonly sessionID?: string
@@ -156,23 +169,23 @@ export interface McpConnector {
 }
 
 export interface McpPort {
-  readonly listServers: () => Promise<readonly McpServer[]>
-  readonly listTools: (serverID: string) => Promise<readonly McpTool[]>
-  readonly listResources: (serverID: string) => Promise<readonly McpResource[]>
-  readonly listPrompts: (serverID: string) => Promise<readonly McpPrompt[]>
+  readonly listServers: (input?: McpServerListInput) => Promise<readonly McpServer[]>
+  readonly listTools: (serverID: string, scope?: McpServerScope) => Promise<readonly McpTool[]>
+  readonly listResources: (serverID: string, scope?: McpServerScope) => Promise<readonly McpResource[]>
+  readonly listPrompts: (serverID: string, scope?: McpServerScope) => Promise<readonly McpPrompt[]>
   readonly callTool: (input: McpToolCall) => Promise<ToolResult>
-  readonly subscribeToolsChanged?: (listener: (serverID: string) => void) => () => void
+  readonly subscribeToolsChanged?: (listener: (serverID: string, scope?: McpServerScope) => void) => () => void
   readonly close?: () => Promise<void>
 }
 
 export interface McpRegistry extends McpPort {
   readonly register: (config: McpServerConfig) => Promise<McpServer>
-  readonly get: (serverID: string) => Promise<McpServer | undefined>
-  readonly connect: (serverID: string) => Promise<McpServer>
-  readonly disconnect: (serverID: string) => Promise<McpServer | undefined>
-  readonly remove: (serverID: string) => Promise<void>
+  readonly get: (serverID: string, scope?: McpServerScope) => Promise<McpServer | undefined>
+  readonly connect: (serverID: string, scope?: McpServerScope) => Promise<McpServer>
+  readonly disconnect: (serverID: string, scope?: McpServerScope) => Promise<McpServer | undefined>
+  readonly remove: (serverID: string, scope?: McpServerScope) => Promise<void>
   readonly subscribe: (listener: (server: McpServer) => void) => () => void
-  readonly subscribeToolsChanged: (listener: (serverID: string) => void) => () => void
+  readonly subscribeToolsChanged: (listener: (serverID: string, scope?: McpServerScope) => void) => () => void
   readonly close: () => Promise<void>
 }
 
@@ -200,73 +213,76 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
   let closed = false
   const entries = new Map<string, McpEntry>()
   const listeners = new Set<(server: McpServer) => void>()
-  const catalogListeners = new Set<(serverID: string) => void>()
+  const catalogListeners = new Set<(serverID: string, scope?: McpServerScope) => void>()
 
   const registry = {
     async register(config: McpServerConfig): Promise<McpServer> {
       assertOpen()
       const normalized = normalizeMcpServerConfig(config)
-      if (entries.has(normalized.id)) throw new McpError("server_exists", `MCP Server 已存在: ${normalized.id}`)
+      if (entries.has(entryKey(normalized.id, normalized.scope!))) throw new McpError("server_exists", `MCP Server 已存在: ${normalized.id}`)
       const entry: McpEntry = {
         config: normalized,
         server: snapshot(normalized, normalized.disabled ? "disabled" : "pending"),
         generation: 0,
         reconnectAttempts: 0,
       }
-      entries.set(normalized.id, entry)
+      entries.set(entryKey(normalized.id, normalized.scope!), entry)
       publish(entry.server)
       if (normalized.disabled || options.autoConnect === false) return entry.server
-      void registry.connect(normalized.id)
+      void registry.connect(normalized.id, normalized.scope)
       return entry.server
     },
 
-    async get(serverID: string): Promise<McpServer | undefined> {
-      return entries.get(serverID)?.server
+    async get(serverID: string, scope?: McpServerScope): Promise<McpServer | undefined> {
+      return entries.get(entryKey(serverID, normalizeMcpServerScope(scope)))?.server
     },
 
-    async listServers(): Promise<readonly McpServer[]> {
-      return [...entries.values()].map((entry) => entry.server)
+    async listServers(input?: McpServerListInput): Promise<readonly McpServer[]> {
+      return [...entries.values()]
+        .filter((entry) => isVisibleToSession(entry.config.scope!, input?.sessionID))
+        .map((entry) => entry.server)
     },
 
-    async connect(serverID: string): Promise<McpServer> {
-      return connectServer(serverID, false)
+    async connect(serverID: string, scope?: McpServerScope): Promise<McpServer> {
+      return connectServer(serverID, normalizeMcpServerScope(scope), false)
     },
 
-    async disconnect(serverID: string): Promise<McpServer | undefined> {
-      const entry = entries.get(serverID)
+    async disconnect(serverID: string, scope?: McpServerScope): Promise<McpServer | undefined> {
+      const entry = entries.get(entryKey(serverID, normalizeMcpServerScope(scope)))
       if (!entry) return undefined
       await stopEntry(entry)
       return entry.server
     },
 
-    async remove(serverID: string): Promise<void> {
-      const entry = entries.get(serverID)
+    async remove(serverID: string, scope?: McpServerScope): Promise<void> {
+      const entry = entries.get(entryKey(serverID, normalizeMcpServerScope(scope)))
       if (!entry) return
       await stopEntry(entry)
-      entries.delete(serverID)
+      entries.delete(entryKey(serverID, normalizeMcpServerScope(scope)))
     },
 
-    async listTools(serverID: string): Promise<readonly McpTool[]> {
-      return requireConnection(serverID).listTools()
+    async listTools(serverID: string, scope?: McpServerScope): Promise<readonly McpTool[]> {
+      return requireConnection(serverID, normalizeMcpServerScope(scope)).listTools()
     },
 
-    async listResources(serverID: string): Promise<readonly McpResource[]> {
-      return requireConnection(serverID).listResources()
+    async listResources(serverID: string, scope?: McpServerScope): Promise<readonly McpResource[]> {
+      return requireConnection(serverID, normalizeMcpServerScope(scope)).listResources()
     },
 
-    async listPrompts(serverID: string): Promise<readonly McpPrompt[]> {
-      return requireConnection(serverID).listPrompts()
+    async listPrompts(serverID: string, scope?: McpServerScope): Promise<readonly McpPrompt[]> {
+      return requireConnection(serverID, normalizeMcpServerScope(scope)).listPrompts()
     },
 
     async callTool(input: McpToolCall): Promise<ToolResult> {
-      const entry = requireEntry(input.serverID)
+      const scope = normalizeMcpServerScope(input.scope)
+      const entry = requireVisibleEntry(input.serverID, scope, input.sessionID)
       try {
-        return await requireConnection(input.serverID).callTool(input)
+        return await requireConnection(input.serverID, scope).callTool(input)
       } catch (error) {
         if (!isRecoverableConnectionError(error)) throw error
         await stopEntry(entry)
-        await registry.connect(input.serverID)
-        return requireConnection(input.serverID).callTool(input)
+        await registry.connect(input.serverID, scope)
+        return requireConnection(input.serverID, scope).callTool(input)
       }
     },
 
@@ -291,21 +307,27 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
     if (closed) throw new McpError("runtime_closed", "MCP Registry 已关闭")
   }
 
-  function requireEntry(serverID: string): McpEntry {
-    const entry = entries.get(serverID)
+  function requireEntry(serverID: string, scope: McpServerScope): McpEntry {
+    const entry = entries.get(entryKey(serverID, scope))
     if (!entry) throw new McpError("server_not_found", `MCP Server 不存在: ${serverID}`)
     return entry
   }
 
-  function requireConnection(serverID: string): McpConnection {
-    const entry = requireEntry(serverID)
+  function requireVisibleEntry(serverID: string, scope: McpServerScope, sessionID?: string): McpEntry {
+    const entry = requireEntry(serverID, scope)
+    if (!isVisibleToCaller(scope, sessionID)) throw new McpError("server_not_visible", `MCP Server 不对当前 Session 可见: ${serverID}`)
+    return entry
+  }
+
+  function requireConnection(serverID: string, scope: McpServerScope): McpConnection {
+    const entry = requireEntry(serverID, scope)
     if (!entry.connection) throw new McpError("server_not_connected", `MCP Server 尚未连接: ${serverID}`)
     return entry.connection
   }
 
-  async function connectServer(serverID: string, fromRetry: boolean): Promise<McpServer> {
+  async function connectServer(serverID: string, scope: McpServerScope, fromRetry: boolean): Promise<McpServer> {
     assertOpen()
-    const entry = requireEntry(serverID)
+    const entry = requireEntry(serverID, scope)
     if (entry.config.disabled) {
       entry.server = snapshot(entry.config, "disabled")
       publish(entry.server)
@@ -336,7 +358,7 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
         entry.cleanup = watchConnection(entry, connection, generation)
         entry.server = snapshot(entry.config, "connected")
         publish(entry.server)
-        publishToolsChanged(entry.config.id)
+        publishToolsChanged(entry.config.id, entry.config.scope!)
         return entry.server
       })
       .catch((error: unknown) => {
@@ -362,14 +384,14 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
     listeners.forEach((listener) => listener(server))
   }
 
-  function publishToolsChanged(serverID: string): void {
-    catalogListeners.forEach((listener) => listener(serverID))
+  function publishToolsChanged(serverID: string, scope: McpServerScope): void {
+    catalogListeners.forEach((listener) => listener(serverID, scope))
   }
 
   function watchConnection(entry: McpEntry, connection: McpConnection, generation: number): () => void {
     const cleanups = [
       connection.onToolsChanged?.(() => {
-        if (entry.generation === generation && entry.connection === connection) publishToolsChanged(entry.config.id)
+        if (entry.generation === generation && entry.connection === connection) publishToolsChanged(entry.config.id, entry.config.scope!)
       }),
       connection.onClose?.(() => {
         if (entry.generation !== generation || entry.connection !== connection || closed) return
@@ -402,7 +424,7 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
     entry.retryTimer = setTimeout(() => {
       entry.retryTimer = undefined
       if (closed || entry.generation !== generation || entry.connection || entry.operation) return
-      void connectServer(entry.config.id, true)
+      void connectServer(entry.config.id, entry.config.scope!, true)
     }, delay)
   }
 
@@ -431,8 +453,9 @@ export function validateMcpServerConfig(config: McpServerConfig): void {
 
 export function normalizeMcpServerConfig(config: McpServerConfig): McpServerConfig {
   if (!config.id.trim() || !config.name.trim()) throw new McpError("invalid_config", "MCP Server id/name 不能为空")
-  if (config.transport === "stdio") return normalizeStdioServerConfig(config)
-  return normalizeHttpServerConfig(config)
+  const scope = normalizeMcpServerScope(config.scope)
+  if (config.transport === "stdio") return { ...normalizeStdioServerConfig(config), scope }
+  return { ...normalizeHttpServerConfig(config), scope }
 }
 
 /**
@@ -490,6 +513,73 @@ function normalizeStdioServerConfig(config: McpStdioServerConfig): McpStdioServe
   }
 }
 
+/**
+ * 规范化 MCP Server 的注册范围。
+ *
+ * @param scope - 可选的 Global 或 Session 范围
+ * @returns 带有效 Session ID 或默认 Global 的范围
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function normalizeMcpServerScope(scope?: McpServerScope): McpServerScope {
+  if (!scope || scope.kind === "global") return { kind: "global" }
+  if (scope.kind !== "session" || typeof scope.sessionID !== "string" || !scope.sessionID.trim()) {
+    throw new McpError("invalid_config", "MCP Session Scope 需要有效的 sessionID")
+  }
+  return { kind: "session", sessionID: scope.sessionID.trim() }
+}
+
+/**
+ * 生成包含 Scope 的 MCP Server 稳定身份。
+ *
+ * @param serverID - MCP Server ID
+ * @param scope - MCP Server 注册范围
+ * @returns 用于 Registry 索引的稳定 key
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function entryKey(serverID: string, scope: McpServerScope): string {
+  return `${scopeKey(scope)}:${serverID}`
+}
+
+/**
+ * 生成 MCP Scope 的稳定前缀。
+ *
+ * @param scope - MCP Server 注册范围
+ * @returns Global 或 Session Scope 前缀
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function scopeKey(scope: McpServerScope): string {
+  return scope.kind === "global" ? "global" : `session:${scope.sessionID}`
+}
+
+/**
+ * 判断 Server 是否出现在带过滤条件的列表查询中。
+ *
+ * @param scope - MCP Server 注册范围
+ * @param sessionID - 可选的目标 Session ID
+ * @returns Server 是否对列表查询可见
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function isVisibleToSession(scope: McpServerScope, sessionID?: string): boolean {
+  return sessionID === undefined || scope.kind === "global" || scope.sessionID === sessionID
+}
+
+/**
+ * 判断调用者是否有权执行指定 Scope 的 MCP Tool。
+ *
+ * @param scope - MCP Server 注册范围
+ * @param sessionID - 调用请求的 Session ID
+ * @returns 调用者是否拥有该 MCP Server 的可见性
+ * @author lvdaxianer@yeah.net
+ * @date 2026-12-12
+ */
+function isVisibleToCaller(scope: McpServerScope, sessionID?: string): boolean {
+  return scope.kind === "global" || scope.sessionID === sessionID
+}
+
 function parseMcpUrl(value: string): URL {
   try {
     const url = new URL(value.trim())
@@ -539,6 +629,7 @@ function snapshot(config: McpServerConfig, status: McpServerStatus): McpServer {
     id: config.id,
     name: config.name,
     transport: config.transport === "stdio" ? "stdio" : "http",
+    scope: config.scope ?? { kind: "global" },
     status,
     ...(config.transport === "stdio" ? {} : { url: config.url }),
   }
