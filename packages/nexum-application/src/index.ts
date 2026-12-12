@@ -579,12 +579,14 @@ export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefa
     sessionToolBindingFile: options.sessionToolBindingFile,
     localeFile: options.localeFile,
   })
-  const localMcp = options.mcp ? undefined : createLocalMcpRuntime({
-    ...options,
-    persistence,
-    mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
-    mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
-  })
+  const localMcp = shouldCreateLocalMcp(options)
+    ? createLocalMcpRuntime({
+        ...options,
+        persistence,
+        mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
+        mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
+      })
+    : undefined
   return createEmbeddedRuntime({
     ...options,
     persistence,
@@ -605,12 +607,14 @@ export async function createSqliteRuntime(options: NexumRuntimeOptions = {}): Pr
     databasePath: options.databasePath ?? join(options.dataDirectory ?? join(process.cwd(), ".nexum"), "nexum.db"),
     locale: options.locale,
   })
-  const localMcp = options.mcp ? undefined : createLocalMcpRuntime({
-    ...options,
-    persistence,
-    mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
-    mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
-  })
+  const localMcp = shouldCreateLocalMcp(options)
+    ? createLocalMcpRuntime({
+        ...options,
+        persistence,
+        mcpConfigStore: options.mcpConfigStore ?? persistence.mcpConfigStore,
+        mcpCredentialStore: options.mcpCredentialStore ?? persistence.mcpCredentialStore,
+      })
+    : undefined
   const runtime = createEmbeddedRuntime({
     ...options,
     persistence,
@@ -740,6 +744,14 @@ function createLocalMcpRuntime(options: NexumRuntimeOptions): {
     mcpReady: bootstrapMcpServers(mcp, configStore, options.mcpServers ?? []),
     configStore,
   }
+}
+
+function shouldCreateLocalMcp(options: NexumRuntimeOptions): boolean {
+  return !options.mcp && (options.mcpServers !== undefined
+    || options.mcpConfigStore !== undefined
+    || options.mcpCredentialStore !== undefined
+    || options.mcpConnector !== undefined
+    || options.mcpOAuth !== undefined)
 }
 
 async function bootstrapMcpServers(
