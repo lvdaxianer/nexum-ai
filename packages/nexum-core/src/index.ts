@@ -65,6 +65,7 @@ import { normalizeNexumToolRequest } from "./tools.js"
 import { NexumSkillInvocationError } from "./skill-invocation.js"
 import type { NexumSkillActivationTools, NexumSkillInvocationPort, NexumSkillReference } from "./skill-invocation.js"
 import type { NexumPluginInvocationPort } from "./plugin-invocation.js"
+import { NEXUM_PRODUCT_CONTEXT } from "./product-context.js"
 export {
   NEXUM_DEFAULT_ROLE_PROMPT,
   NexumRolePromptError,
@@ -72,6 +73,7 @@ export {
   type NexumRolePromptSource,
   type NexumRolePromptStore,
 } from "./role-prompt.js"
+export { NEXUM_PRODUCT_CONTEXT } from "./product-context.js"
 export type {
   NexumLocalFunction,
   NexumLocalFunctionContext,
@@ -1144,6 +1146,11 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
     }
     /** 只用于本轮模型请求：临时注入 skill 与项目上下文，不影响落盘历史。 */
     const injectTemporaryContext = async (history: readonly ModelMessage[]): Promise<ModelMessage[]> => {
+      const productSystemMessages = [{
+        role: "system" as const,
+        content: NEXUM_PRODUCT_CONTEXT,
+        sourceID: "runtime:product-context",
+      }]
       const rolePrompt = options.rolePrompt ? await options.rolePrompt.get() : undefined
       const roleSystemMessages = rolePrompt
         ? [{ role: "system" as const, content: rolePrompt.prompt, sourceID: "runtime:default-role" }]
@@ -1164,6 +1171,9 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
             sourceID: "runtime:agent-mode",
           }]
         : []
+      for (const message of productSystemMessages) {
+        if (message.sourceID) temporarySourceIDs.add(message.sourceID)
+      }
       for (const message of roleSystemMessages) {
         if (message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
@@ -1180,7 +1190,7 @@ export function createNexumCodingLoop(options: NexumCodingLoopOptions): NexumCod
         if (message.role === "system" && message.sourceID) temporarySourceIDs.add(message.sourceID)
       }
       const withTemporarySystemMessages = insertSystemMessages(
-        [...roleSystemMessages, ...sessionSystemMessages, ...languageSystemMessages, ...agentModeMessages, ...skillSystemMessages],
+        [...productSystemMessages, ...roleSystemMessages, ...sessionSystemMessages, ...languageSystemMessages, ...agentModeMessages, ...skillSystemMessages],
         history,
       )
       return restoreProjectContext(
