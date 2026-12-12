@@ -15,6 +15,7 @@ export interface TestMcpCall {
 
 export interface TestMcpController {
   readonly calls: () => readonly TestMcpCall[]
+  readonly attempts: (operationID: string) => number
   readonly reset: () => void
   readonly setScenario: (scenario: TestMcpScenarioName) => void
 }
@@ -27,6 +28,24 @@ export interface TestMcpFixture {
 
 export interface TestMcpFixtureOptions {
   readonly scenario?: TestMcpScenarioName
+}
+
+export function parseTestMcpScenario(value: string | undefined): TestMcpScenarioName {
+  if (value === undefined || value === "") return "normal"
+  if (value === "normal" || value === "slow" || value === "flaky" || value === "error" || value === "needs-auth") return value
+  return "normal"
+}
+
+export function createTestMcpStdioConfig(options: { readonly cwd?: string; readonly scenario?: TestMcpScenarioName } = {}) {
+  return {
+    id: TEST_MCP_ID,
+    name: "Test MCP",
+    transport: "stdio" as const,
+    command: process.execPath,
+    args: [`${import.meta.dir}/stdio.ts`],
+    ...(options.cwd ? { cwd: options.cwd } : {}),
+    env: { NEXUM_TEST_MCP_SCENARIO: options.scenario ?? "normal" },
+  }
 }
 
 interface TestDocument {
@@ -52,6 +71,7 @@ interface FixtureState {
   calls: TestMcpCall[]
   records: TestRecord[]
   nextRecordNumber: number
+  attempts: Map<string, number>
 }
 
 interface SuccessEnvelope {
@@ -150,9 +170,10 @@ export function createTestMcpFixture(options: TestMcpFixtureOptions = {}): TestM
     calls: [],
     records: [],
     nextRecordNumber: 1,
+    attempts: new Map(),
   }
   const connection = createConnection(state)
-  const connector = createConnector(connection)
+  const connector = createConnector(connection, state)
   const controller = createController(state)
   return { connection, connector, controller }
 }
@@ -167,11 +188,12 @@ function createConnection(state: FixtureState): McpConnection {
   }
 }
 
-function createConnector(connection: McpConnection): McpConnector {
+function createConnector(connection: McpConnection, state: FixtureState): McpConnector {
   return {
     async connect(config, signal) {
       if (config.id !== TEST_MCP_ID) throw new McpError("server_not_found", `测试 MCP 不支持 Server: ${config.id}`)
       if (signal.aborted) throw new McpError("connection_failed", "测试 MCP 连接已取消")
+      if (state.scenario === "needs-auth") throw new McpError("needs_auth", "测试 MCP 需要授权")
       return connection
     },
   }
@@ -180,6 +202,7 @@ function createConnector(connection: McpConnection): McpConnector {
 function createController(state: FixtureState): TestMcpController {
   return {
     calls: () => state.calls.map((call) => ({ ...call, input: { ...call.input } })),
+    attempts: (operationID) => state.attempts.get(operationID) ?? 0,
     reset: () => resetState(state),
     setScenario: (scenario) => {
       state.scenario = scenario
@@ -191,6 +214,12 @@ async function callTool(state: FixtureState, input: McpToolCall): Promise<ToolRe
   const call = recordCall(state, input)
   const validation = validateCall(input)
   if (validation) return finishCall(state, call, validation)
+  if (state.scenario === "needs-auth") return finishCall(state, call, errorResult("tool_failed", "测试 MCP 需要授权"))
+  if (state.scenario === "error") return finishCall(state, call, errorResult("tool_failed", "测试 MCP 场景主动失败"))
+  if (state.scenario === "slow") {
+    const delayed = await scenarioDelay(input.signal)
+    if (delayed) return finishCall(state, call, delayed)
+  }
   const result = await dispatchTool(state, input.toolName, input.input, input.signal)
   return finishCall(state, call, result)
 }
@@ -294,8 +323,11 @@ async function slowOperation(input: Record<string, unknown>, signal?: AbortSigna
 function flakyOperation(state: FixtureState, input: Record<string, unknown>): ToolResult {
   const operationID = readRequiredString(input, "operationID")
   if (!operationID.ok) return operationID.error
-  if (state.scenario === "flaky") return errorResult("tool_failed", `操作暂时失败: ${operationID.value}`)
-  return successResult(`操作完成: ${operationID.value}`, { operationID: operationID.value, attempt: 1 })
+  const failUntilAttempt = readOptionalInteger(input, "failUntilAttempt") ?? 2
+  const attempt = (state.attempts.get(operationID.value) ?? 0) + 1
+  state.attempts.set(operationID.value, attempt)
+  if (state.scenario === "flaky" && attempt <= Math.max(0, failUntilAttempt)) return errorResult("tool_failed", `操作暂时失败: ${operationID.value}`)
+  return successResult(`操作完成: ${operationID.value}`, { operationID: operationID.value, attempt })
 }
 
 function failOperation(input: Record<string, unknown>): ToolResult {
@@ -328,6 +360,22 @@ function resetState(state: FixtureState): void {
   state.calls.length = 0
   state.records.length = 0
   state.nextRecordNumber = 1
+  state.attempts.clear()
+}
+
+async function scenarioDelay(signal?: AbortSignal): Promise<ToolResult | undefined> {
+  if (signal?.aborted) return cancelledResult()
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort)
+      resolve(undefined)
+    }, 100)
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve(cancelledResult())
+    }
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
 }
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: readonly string[]): McpTool {

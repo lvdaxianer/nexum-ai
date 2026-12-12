@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { createMcpRegistry } from "@nexum/core"
-import { createTestMcpFixture } from "../src/test-mcp/index.ts"
+import { createTestMcpFixture, createTestMcpStdioConfig, parseTestMcpScenario } from "../src/test-mcp/index.ts"
 
 test("returns parameterized search results with structured content", async () => {
   const fixture = createTestMcpFixture()
@@ -109,4 +109,40 @@ test("exposes the fixture as a network-free connector for Registry injection", a
 
   expect(tools.map((tool) => tool.name)).toContain("search_documents")
   await registry.close()
+})
+
+test("covers error, flaky recovery, cancellation and authorization scenarios", async () => {
+  const errorFixture = createTestMcpFixture({ scenario: "error" })
+  const error = await errorFixture.connection.callTool({ serverID: "test-mcp", toolName: "search_documents", input: { query: "retry" } })
+  expect(error).toMatchObject({ ok: false, errorCode: "tool_failed" })
+
+  const flakyFixture = createTestMcpFixture({ scenario: "flaky" })
+  const attempts = await Promise.all([
+    flakyFixture.connection.callTool({ serverID: "test-mcp", toolName: "flaky_operation", input: { operationID: "sync", failUntilAttempt: 2 } }),
+    flakyFixture.connection.callTool({ serverID: "test-mcp", toolName: "flaky_operation", input: { operationID: "sync", failUntilAttempt: 2 } }),
+    flakyFixture.connection.callTool({ serverID: "test-mcp", toolName: "flaky_operation", input: { operationID: "sync", failUntilAttempt: 2 } }),
+  ])
+  expect(attempts.map((attempt) => attempt.ok)).toEqual([false, false, true])
+  expect(JSON.parse(attempts[2]?.output ?? "{}")).toMatchObject({ structuredContent: { attempt: 3 } })
+
+  const slowFixture = createTestMcpFixture({ scenario: "slow" })
+  const abortController = new AbortController()
+  const pending = slowFixture.connection.callTool({ serverID: "test-mcp", toolName: "search_documents", input: { query: "retry" }, signal: abortController.signal })
+  abortController.abort()
+  expect(await pending).toMatchObject({ ok: false, status: "cancelled", errorCode: "cancelled" })
+
+  const authFixture = createTestMcpFixture({ scenario: "needs-auth" })
+  await expect(authFixture.connector.connect({ id: "test-mcp", name: "Test MCP", url: "http://test-mcp.local/mcp" }, new AbortController().signal)).rejects.toMatchObject({ code: "needs_auth" })
+})
+
+test("parses scenarios and creates an injectable stdio config", () => {
+  expect(parseTestMcpScenario(undefined)).toBe("normal")
+  expect(parseTestMcpScenario("flaky")).toBe("flaky")
+  expect(parseTestMcpScenario("unknown")).toBe("normal")
+  expect(createTestMcpStdioConfig({ cwd: "/tmp/test-mcp", scenario: "slow" })).toMatchObject({
+    id: "test-mcp",
+    transport: "stdio",
+    cwd: "/tmp/test-mcp",
+    env: { NEXUM_TEST_MCP_SCENARIO: "slow" },
+  })
 })

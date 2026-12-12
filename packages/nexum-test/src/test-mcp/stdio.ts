@@ -1,9 +1,9 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { z } from "zod"
 import type { ToolResult } from "@nexum/core"
-import { createTestMcpFixture, type TestMcpFixture } from "./index.ts"
+import { createTestMcpFixture, parseTestMcpScenario, type TestMcpFixture } from "./index.ts"
 
 const SERVER_INFO = { name: "nexum-test-mcp", version: "0.0.1" }
 
@@ -13,16 +13,20 @@ const SERVER_INFO = { name: "nexum-test-mcp", version: "0.0.1" }
  * @returns MCP Server 连接完成后的 Promise。
  */
 export async function startTestMcpStdio(): Promise<void> {
-  const fixture = createTestMcpFixture()
-  const server = new McpServer(SERVER_INFO)
-  registerTools(server, fixture)
-  registerResources(server, fixture)
-  registerPrompts(server)
+  const server = createTestMcpServer(createTestMcpFixture({ scenario: parseTestMcpScenario(process.env.NEXUM_TEST_MCP_SCENARIO) }))
   const transport = new StdioServerTransport()
   transport.onclose = () => {
     void server.close()
   }
   await server.connect(transport)
+}
+
+export function createTestMcpServer(fixture = createTestMcpFixture()): McpServer {
+  const server = new McpServer(SERVER_INFO)
+  registerTools(server, fixture)
+  registerResources(server, fixture)
+  registerPrompts(server)
+  return server
 }
 
 function registerTools(server: McpServer, fixture: TestMcpFixture): void {
@@ -69,6 +73,11 @@ function registerResources(server: McpServer, fixture: TestMcpFixture): void {
   server.registerResource("weekly-report", "test://reports/weekly", { description: "确定性的周报数据。", mimeType: "application/json" }, async (uri) => ({
     contents: [{ uri: uri.href, text: JSON.stringify({ projectID: "nexum", completed: 42, successRate: 0.93, trend: [5, 6, 8, 7, 9, 7] }) }],
   }))
+  server.registerResource("test-record", new ResourceTemplate("test://records/{id}", { list: undefined }), { description: "按 ID 读取测试记录。", mimeType: "application/json" }, async (uri, variables) => {
+    const id = variables.id
+    const result = await fixture.connection.callTool({ serverID: "test-mcp", toolName: "get_document", input: { documentID: id } })
+    return { contents: [{ uri: uri.href, text: result.output }] }
+  })
 }
 
 function registerPrompts(server: McpServer): void {
