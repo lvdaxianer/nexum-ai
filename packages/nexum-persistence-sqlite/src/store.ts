@@ -10,6 +10,8 @@ import {
   type MemoryPort,
   type McpCredentialStore,
   type McpOAuthCredential,
+  type McpServerScope,
+  normalizeMcpServerScope,
   type McpServerConfig,
   type McpServerConfigStore,
   type MessageStore,
@@ -528,19 +530,29 @@ export function createSqliteMcpServerConfigStore(database: Database): McpServerC
 
 export function createSqliteMcpCredentialStore(database: Database): McpCredentialStore {
   return {
-    async get(serverID) {
-      return readRecord<McpOAuthCredential>(database, "mcp-credential", serverID)
+    async get(serverID, serverScope) {
+      const key = mcpCredentialKey(serverID, serverScope)
+      return (await readRecord<McpOAuthCredential>(database, "mcp-credential", key)) ??
+        (serverScope?.kind === "global" || serverScope === undefined
+          ? readRecord<McpOAuthCredential>(database, "mcp-credential", serverID)
+          : undefined)
     },
     async save(credential) {
       if (!credential.serverID.trim() || (credential.accessToken !== undefined && !credential.accessToken.trim())) {
         throw new Error("MCP OAuth 凭据缺少 Server 或 access token")
       }
-      writeRecord(database, "mcp-credential", credential.serverID, credential)
+      writeRecord(database, "mcp-credential", mcpCredentialKey(credential.serverID, credential.serverScope), credential)
     },
-    async remove(serverID) {
-      deleteRecord(database, "mcp-credential", serverID)
+    async remove(serverID, serverScope) {
+      await deleteRecord(database, "mcp-credential", mcpCredentialKey(serverID, serverScope))
+      if (serverScope?.kind === "global" || serverScope === undefined) await deleteRecord(database, "mcp-credential", serverID)
     },
   }
+}
+
+function mcpCredentialKey(serverID: string, serverScope?: McpServerScope): string {
+  const scope = normalizeMcpServerScope(serverScope)
+  return JSON.stringify([scope.kind, scope.kind === "session" ? scope.sessionID : "", serverID])
 }
 
 function normalizePolicyInput(input: NexumPermissionPolicyRuleInput) {

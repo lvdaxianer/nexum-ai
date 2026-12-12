@@ -30,6 +30,7 @@ import {
   type McpCredentialStore,
   type McpOAuthControlPort,
   type McpRegistry,
+  type McpServer,
   type McpServerConfigStore,
   type McpServerConfig,
   type NexumLocalFunctionProvider,
@@ -212,6 +213,7 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly mcpConfigStore?: McpServerConfigStore
   readonly mcpCredentialStore?: McpCredentialStore
   readonly mcpConnector?: McpConnector
+  readonly mcpRuntime?: NexumMcpRuntime
   readonly mcpServers?: readonly McpServerConfig[]
   readonly mcpReady?: Promise<void>
   readonly localFunctions?: readonly NexumLocalFunctionProvider[]
@@ -231,6 +233,13 @@ export interface NexumRuntimeOptions extends NexumRuntimeStorageOptions {
   readonly persistence?: NexumPersistence
   readonly skillRegistrationStore?: NexumSkillRegistrationStore
   readonly web?: NexumWebBindingRegistry | NexumWebBindingRegistryOptions
+}
+
+/** Application 层的 MCP 注册适配器，统一 Global 持久化和 Session 临时生命周期。 */
+export interface NexumMcpRuntime {
+  readonly registerGlobal: (config: McpServerConfig) => Promise<McpServer>
+  readonly registerSession: (sessionID: string, config: McpServerConfig) => Promise<McpServer>
+  readonly removeSession: (sessionID: string) => Promise<void>
 }
 
 export interface NexumDefaultRuntime extends NexumRuntime {
@@ -257,6 +266,7 @@ export interface NexumDefaultRuntime extends NexumRuntime {
   readonly sessionSkillRuntime: NexumSessionSkillRuntime
   readonly mcpReady?: Promise<void>
   readonly mcpConfigStore?: McpServerConfigStore
+  readonly mcpRuntime?: NexumMcpRuntime
   readonly persistence: NexumPersistence
   readonly modelSnapshotPort: NexumModelSnapshotPort
   readonly subagentCoordinator: NexumSubagentCoordinator
@@ -287,12 +297,13 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     directoryValidator: createLocalDirectoryValidator(),
     ...(persistence.atomicDelete ? { atomicDelete: persistence.atomicDelete } : {}),
   })
-  const sessions: NexumSessionService = web
+  const sessions: NexumSessionService = web || options.mcpRuntime
     ? {
         ...rawSessions,
         delete: async (sessionID, beforeDelete) => {
           await rawSessions.delete(sessionID, beforeDelete)
-          web.clearSession(sessionID)
+          await options.mcpRuntime?.removeSession(sessionID)
+          web?.clearSession(sessionID)
           webCatalogs.delete(sessionID)
         },
       }
@@ -539,6 +550,7 @@ export function createEmbeddedRuntime(options: NexumRuntimeOptions = {}): NexumD
     modelSnapshotPort,
     ...(mcpReady ? { mcpReady } : {}),
     ...(options.mcpConfigStore ? { mcpConfigStore: options.mcpConfigStore } : {}),
+    ...(options.mcpRuntime ? { mcpRuntime: options.mcpRuntime } : {}),
     ...(web ? { web } : {}),
     createSession,
     bindWeb,
@@ -664,6 +676,7 @@ export function createLocalRuntime(options: NexumRuntimeOptions = {}): NexumDefa
           mcpOAuth: localMcp.mcpOAuth,
           mcpReady: localMcp.mcpReady,
           mcpConfigStore: localMcp.configStore,
+          mcpRuntime: localMcp.mcpRuntime,
         }
       : {}),
   })
@@ -743,6 +756,7 @@ function createLocalMcpRuntime(options: NexumRuntimeOptions): {
   readonly mcpOAuth: McpOAuthControlPort
   readonly mcpReady: Promise<void>
   readonly configStore: McpServerConfigStore
+  readonly mcpRuntime: NexumMcpRuntime
 } {
   const configStore = options.mcpConfigStore ?? createFileMcpServerConfigStore({ filePath: options.mcpConfigFile! })
   const credentialStore = options.mcpCredentialStore ?? createFileMcpCredentialStore({ filePath: options.mcpCredentialFile! })
@@ -752,29 +766,52 @@ function createLocalMcpRuntime(options: NexumRuntimeOptions): {
     oauth: (config) => config.transport === "stdio" ? undefined : createMcpOAuthProvider({
       serverID: config.id,
       serverUrl: config.url,
+      ...(config.scope ? { serverScope: config.scope } : {}),
       credentialStore,
       redirectUrl: MCP_OAUTH_REDIRECT_URL,
       onAuthorization: async () => {
-        await mcpOAuth?.start({ serverID: config.id, serverUrl: config.url })
+        await mcpOAuth?.start({ serverID: config.id, serverUrl: config.url, ...(config.scope ? { serverScope: config.scope } : {}) })
       },
     }),
     onAuthorizationRequired: async (config) => {
       if (config.transport === "stdio") return
-      await mcpOAuth?.start({ serverID: config.id, serverUrl: config.url })
+      await mcpOAuth?.start({ serverID: config.id, serverUrl: config.url, ...(config.scope ? { serverScope: config.scope } : {}) })
     },
   })
   mcpOAuth ??= createMcpOAuthManager({
     credentialStore,
-    onAuthorized: async (serverID) => {
-      await mcp.connect(serverID)
+    onAuthorized: async (serverID, serverScope) => {
+      await mcp.connect(serverID, serverScope)
     },
   })
   mcp = createMcpRegistry({ connector })
+  const mcpRuntime: NexumMcpRuntime = {
+    async registerGlobal(config) {
+      const normalized = normalizeMcpServerConfig({ ...config, scope: { kind: "global" } })
+      const server = await mcp.register(normalized)
+      try {
+        await configStore.save(normalized)
+      } catch (error) {
+        await mcp.remove(normalized.id, normalized.scope)
+        throw error
+      }
+      return server
+    },
+    registerSession(sessionID, config) {
+      return mcp.register({ ...config, scope: { kind: "session", sessionID } })
+    },
+    async removeSession(sessionID) {
+      const servers = await mcp.listServers({ sessionID })
+      const sessionServers = servers.filter((server) => server.scope?.kind === "session" && server.scope.sessionID === sessionID)
+      await Promise.all(sessionServers.map((server) => mcp.remove(server.id, server.scope)))
+    },
+  }
   return {
     mcp,
     mcpOAuth,
     mcpReady: bootstrapMcpServers(mcp, configStore, options.mcpServers ?? []),
     configStore,
+    mcpRuntime,
   }
 }
 

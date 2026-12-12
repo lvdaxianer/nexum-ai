@@ -104,6 +104,7 @@ test("persists OAuth provider tokens and supports redirect URL fallback state", 
   const provider = createMcpOAuthProvider({
     serverID: config.id,
     serverUrl: config.url,
+    serverScope: { kind: "session", sessionID: "session-a" },
     credentialStore: credentials,
     redirectUrl: "http://127.0.0.1:43123/oauth/callback",
     onAuthorization: (url) => {
@@ -118,6 +119,7 @@ test("persists OAuth provider tokens and supports redirect URL fallback state", 
   expect(provider.redirectUrl?.toString()).toBe("http://127.0.0.1:43123/oauth/callback")
   expect(await provider.clientInformation()).toMatchObject({ client_id: "client-id" })
   expect(await provider.tokens()).toMatchObject({ access_token: "access", refresh_token: "refresh" })
+  expect(credential?.serverScope).toEqual({ kind: "session", sessionID: "session-a" })
   expect(redirects[0]?.toString()).toContain("/authorize")
 })
 

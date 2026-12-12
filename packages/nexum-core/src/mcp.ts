@@ -76,6 +76,7 @@ export interface McpServerConfigStore {
 
 export interface McpOAuthCredential {
   readonly serverID: string
+  readonly serverScope?: McpServerScope
   readonly accessToken?: string
   readonly refreshToken?: string
   readonly expiresAt?: number
@@ -88,9 +89,9 @@ export interface McpOAuthCredential {
 }
 
 export interface McpCredentialStore {
-  readonly get: (serverID: string) => Promise<McpOAuthCredential | undefined>
+  readonly get: (serverID: string, serverScope?: McpServerScope) => Promise<McpOAuthCredential | undefined>
   readonly save: (credential: McpOAuthCredential) => Promise<void>
-  readonly remove: (serverID: string) => Promise<void>
+  readonly remove: (serverID: string, serverScope?: McpServerScope) => Promise<void>
 }
 
 export type McpOAuthAttemptStatus = "starting" | "awaiting_user" | "authorized" | "failed" | "cancelled" | "expired"
@@ -98,6 +99,7 @@ export type McpOAuthAttemptStatus = "starting" | "awaiting_user" | "authorized" 
 export interface McpOAuthAttempt {
   readonly id: string
   readonly serverID: string
+  readonly serverScope?: McpServerScope
   readonly status: McpOAuthAttemptStatus
   readonly authorizationUrl?: string
   readonly redirectUrl?: string
@@ -106,7 +108,7 @@ export interface McpOAuthAttempt {
 }
 
 export interface McpOAuthControlPort {
-  readonly start: (input: { readonly serverID: string; readonly serverUrl: string }) => Promise<McpOAuthAttempt>
+  readonly start: (input: { readonly serverID: string; readonly serverUrl: string; readonly serverScope?: McpServerScope }) => Promise<McpOAuthAttempt>
   readonly status: (attemptID: string) => Promise<McpOAuthAttempt | undefined>
   readonly complete: (attemptID: string, redirectUrl: string) => Promise<McpOAuthAttempt>
   readonly cancel: (attemptID: string) => Promise<McpOAuthAttempt | undefined>
@@ -255,10 +257,12 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
     },
 
     async remove(serverID: string, scope?: McpServerScope): Promise<void> {
-      const entry = entries.get(entryKey(serverID, normalizeMcpServerScope(scope)))
+      const normalizedScope = normalizeMcpServerScope(scope)
+      const entry = entries.get(entryKey(serverID, normalizedScope))
       if (!entry) return
       await stopEntry(entry)
-      entries.delete(entryKey(serverID, normalizeMcpServerScope(scope)))
+      entries.delete(entryKey(serverID, normalizedScope))
+      publishToolsChanged(serverID, normalizedScope)
     },
 
     async listTools(serverID: string, scope?: McpServerScope): Promise<readonly McpTool[]> {
@@ -291,7 +295,7 @@ export function createMcpRegistry(options: McpRegistryOptions): McpRegistry {
       return () => listeners.delete(listener)
     },
 
-    subscribeToolsChanged(listener: (serverID: string) => void): () => void {
+    subscribeToolsChanged(listener: (serverID: string, scope?: McpServerScope) => void): () => void {
       catalogListeners.add(listener)
       return () => catalogListeners.delete(listener)
     },
@@ -521,7 +525,7 @@ function normalizeStdioServerConfig(config: McpStdioServerConfig): McpStdioServe
  * @author lvdaxianer@yeah.net
  * @date 2026-12-12
  */
-function normalizeMcpServerScope(scope?: McpServerScope): McpServerScope {
+export function normalizeMcpServerScope(scope?: McpServerScope): McpServerScope {
   if (!scope || scope.kind === "global") return { kind: "global" }
   if (scope.kind !== "session" || typeof scope.sessionID !== "string" || !scope.sessionID.trim()) {
     throw new McpError("invalid_config", "MCP Session Scope 需要有效的 sessionID")

@@ -5,8 +5,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import {
   normalizeMcpServerConfig,
+  normalizeMcpServerScope,
   type McpCredentialStore,
   type McpOAuthCredential,
+  type McpServerScope,
   type McpServerConfig,
   type McpServerConfigStore,
 } from "@nexum/core"
@@ -64,16 +66,16 @@ export function createInMemoryMcpServerConfigStore(): McpServerConfigStore {
 export function createInMemoryMcpCredentialStore(): McpCredentialStore {
   const credentials = new Map<string, McpOAuthCredential>()
   return {
-    async get(serverID) {
-      const credential = credentials.get(serverID)
+    async get(serverID, serverScope) {
+      const credential = credentials.get(mcpCredentialKey(serverID, serverScope))
       return credential ? cloneCredential(credential) : undefined
     },
     async save(credential) {
       validateCredential(credential)
-      credentials.set(credential.serverID, cloneCredential(credential))
+      credentials.set(mcpCredentialKey(credential.serverID, credential.serverScope), cloneCredential(credential))
     },
-    async remove(serverID) {
-      credentials.delete(serverID)
+    async remove(serverID, serverScope) {
+      credentials.delete(mcpCredentialKey(serverID, serverScope))
     },
   }
 }
@@ -146,17 +148,15 @@ export function createFileMcpCredentialStore(options: FileMcpCredentialStoreOpti
 
   async function load(): Promise<void> {
     if (!loaded) {
-      loaded = readCredentialFile(options.filePath).then((items) => {
-        items.forEach((credential) => credentials.set(credential.serverID, credential))
-      })
+      loaded = readCredentialFile(options.filePath).then((items) => items.forEach((credential) => credentials.set(mcpCredentialKey(credential.serverID, credential.serverScope), credential)))
     }
     await loaded
   }
 
   return {
-    async get(serverID) {
+    async get(serverID, serverScope) {
       await load()
-      const credential = credentials.get(serverID)
+      const credential = credentials.get(mcpCredentialKey(serverID, serverScope))
       return credential ? cloneCredential(credential) : undefined
     },
     async save(credential) {
@@ -165,7 +165,7 @@ export function createFileMcpCredentialStore(options: FileMcpCredentialStoreOpti
       const next = cloneCredential(credential)
       const operation = writeQueue.then(async () => {
         const updated = new Map(credentials)
-        updated.set(next.serverID, next)
+        updated.set(mcpCredentialKey(next.serverID, next.serverScope), next)
         await persistCredentialFile(options.filePath, [...updated.values()])
         credentials.clear()
         updated.forEach((value, key) => credentials.set(key, value))
@@ -176,11 +176,11 @@ export function createFileMcpCredentialStore(options: FileMcpCredentialStoreOpti
       )
       await operation
     },
-    async remove(serverID) {
+    async remove(serverID, serverScope) {
       await load()
       const operation = writeQueue.then(async () => {
         const updated = new Map(credentials)
-        updated.delete(serverID)
+        updated.delete(mcpCredentialKey(serverID, serverScope))
         await persistCredentialFile(options.filePath, [...updated.values()])
         credentials.clear()
         updated.forEach((value, key) => credentials.set(key, value))
@@ -245,6 +245,11 @@ function validateCredential(credential: McpOAuthCredential): void {
   }
 }
 
+function mcpCredentialKey(serverID: string, serverScope?: McpServerScope): string {
+  const scope = normalizeMcpServerScope(serverScope)
+  return JSON.stringify([scope.kind, scope.kind === "session" ? scope.sessionID : "", serverID])
+}
+
 function cloneConfig(config: McpServerConfig): McpServerConfig {
   if (config.transport === "stdio") {
     return {
@@ -305,6 +310,7 @@ function isMcpOAuthCredential(value: unknown): value is McpOAuthCredential {
   return (
     isRecord(value) &&
     typeof value.serverID === "string" &&
+    (value.serverScope === undefined || isMcpServerScope(value.serverScope)) &&
     typeof value.accessToken === "string" &&
     (value.refreshToken === undefined || typeof value.refreshToken === "string") &&
     (value.expiresAt === undefined || typeof value.expiresAt === "number") &&
@@ -315,6 +321,12 @@ function isMcpOAuthCredential(value: unknown): value is McpOAuthCredential {
     (value.clientSecret === undefined || typeof value.clientSecret === "string") &&
     (value.issuer === undefined || typeof value.issuer === "string")
   )
+}
+
+function isMcpServerScope(value: unknown): value is McpServerScope {
+  if (!isRecord(value)) return false
+  if (value.kind === "global") return true
+  return value.kind === "session" && typeof value.sessionID === "string" && value.sessionID.trim().length > 0
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

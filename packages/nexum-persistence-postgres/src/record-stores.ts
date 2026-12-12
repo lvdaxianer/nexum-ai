@@ -8,8 +8,11 @@ import {
   redactNexumSensitiveText,
   requireNexumLocale,
   type McpCredentialStore,
+  type McpOAuthCredential,
+  normalizeMcpServerScope,
   type McpServerConfig,
   type McpServerConfigStore,
+  type McpServerScope,
   type MemoryItem,
   type MemoryPort,
   type MemoryQuery,
@@ -92,7 +95,25 @@ export function createPostgresMcpServerConfigStore(database: PostgresDatabase): 
 }
 
 export function createPostgresMcpCredentialStore(database: PostgresDatabase): McpCredentialStore {
-  return { get: (serverID) => readRecord(database, "mcp-credential", serverID), save: (credential) => writeRecord(database, "mcp-credential", credential.serverID, credential), remove: (serverID) => deleteRecord(database, "mcp-credential", serverID) }
+  return {
+    async get(serverID, serverScope) {
+      const key = mcpCredentialKey(serverID, serverScope)
+      return (await readRecord<McpOAuthCredential>(database, "mcp-credential", key)) ??
+        (serverScope?.kind === "global" || serverScope === undefined
+          ? readRecord<McpOAuthCredential>(database, "mcp-credential", serverID)
+          : undefined)
+    },
+    save: (credential) => writeRecord(database, "mcp-credential", mcpCredentialKey(credential.serverID, credential.serverScope), credential),
+    async remove(serverID, serverScope) {
+      await deleteRecord(database, "mcp-credential", mcpCredentialKey(serverID, serverScope))
+      if (serverScope?.kind === "global" || serverScope === undefined) await deleteRecord(database, "mcp-credential", serverID)
+    },
+  }
+}
+
+function mcpCredentialKey(serverID: string, serverScope?: McpServerScope): string {
+  const scope = normalizeMcpServerScope(serverScope)
+  return JSON.stringify([scope.kind, scope.kind === "session" ? scope.sessionID : "", serverID])
 }
 
 export function createPostgresPermissionPolicyStore(database: PostgresDatabase): NexumPermissionPolicyStore {
